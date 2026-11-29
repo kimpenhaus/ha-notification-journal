@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.7.0](https://github.com/kimpenhaus/ha-notification-journal/compare/v0.6.0...v0.7.0) (2026-11-29)
+
+
+### New
+
+* **i18n:** welcome translations into any language ([#166](https://github.com/kimpenhaus/ha-notification-journal/issues/166)) ([d50d61f](https://github.com/kimpenhaus/ha-notification-journal/commit/d50d61fe95100d1607bf0f6612209fcdf68c3d31))
+* **panel:** ask once before sending again ([#164](https://github.com/kimpenhaus/ha-notification-journal/issues/164)) ([2bd9bf2](https://github.com/kimpenhaus/ha-notification-journal/commit/2bd9bf211b08113350e0865a416f86cec997819a))
+* **panel:** frame title and text on each card ([#168](https://github.com/kimpenhaus/ha-notification-journal/issues/168)) ([62dc3ba](https://github.com/kimpenhaus/ha-notification-journal/commit/62dc3baceff6ce8846d10e946d7482812f02bf6a))
+* **panel:** gather actions in a toolbar menu ([#157](https://github.com/kimpenhaus/ha-notification-journal/issues/157)) ([a803f4e](https://github.com/kimpenhaus/ha-notification-journal/commit/a803f4eea655c2c983a5f0e0869369f0a99e276b))
+* **panel:** open the docs from the menu ([#162](https://github.com/kimpenhaus/ha-notification-journal/issues/162)) ([a5da8f6](https://github.com/kimpenhaus/ha-notification-journal/commit/a5da8f666afee39896398e782948634fabcfbb2d))
+* **panel:** put the message first on each card ([#155](https://github.com/kimpenhaus/ha-notification-journal/issues/155)) ([54b6c5d](https://github.com/kimpenhaus/ha-notification-journal/commit/54b6c5d84b70734d319db5793ee88f12620187cd))
+* **panel:** rework the send to dialog ([#159](https://github.com/kimpenhaus/ha-notification-journal/issues/159)) ([8730f47](https://github.com/kimpenhaus/ha-notification-journal/commit/8730f4727d7541ea9447280511c541877d4945a0))
+* **panel:** select a whole day at once ([#160](https://github.com/kimpenhaus/ha-notification-journal/issues/160)) ([6ddf58e](https://github.com/kimpenhaus/ha-notification-journal/commit/6ddf58e959990ce96bb858efb782510eb6483de3))
+* **panel:** send again with one button per card ([#158](https://github.com/kimpenhaus/ha-notification-journal/issues/158)) ([c6bdf7e](https://github.com/kimpenhaus/ha-notification-journal/commit/c6bdf7e22d9df4b68efd16cecfc725c5a63dbc65))
+* **panel:** set the message apart on each card ([#167](https://github.com/kimpenhaus/ha-notification-journal/issues/167)) ([3eff27c](https://github.com/kimpenhaus/ha-notification-journal/commit/3eff27c2eea21de35dba8c486af07d3412e55c1d))
+* **statistics:** lead with the period ([#161](https://github.com/kimpenhaus/ha-notification-journal/issues/161)) ([f0c161a](https://github.com/kimpenhaus/ha-notification-journal/commit/f0c161adb1730d0fee0d950e6a884cd13d894fca))
+
 ## [0.6.0](https://github.com/kimpenhaus/ha-notification-journal/compare/v0.5.0...v0.6.0) (2026-11-21)
 
 
