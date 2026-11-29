@@ -12,6 +12,7 @@ import {
   mdiCalendarClockOutline,
   mdiChartBar,
   mdiCheckboxMultipleMarkedOutline,
+  mdiDotsVertical,
   mdiChevronDown,
   mdiClose,
   mdiFilterRemoveOutline,
@@ -19,7 +20,6 @@ import {
   mdiMagnify,
   mdiMenu,
   mdiMessageBadgeOutline,
-  mdiRefresh,
   mdiRobotOutline,
   mdiSelectAll,
   mdiSelectRemove,
@@ -36,7 +36,7 @@ import { originGlyph, originName } from "./record";
 import type { NotificationJournalStatistics } from "./statistics";
 import "./send";
 import "./statistics";
-import { controlStyles } from "./styles";
+import { controlStyles, surface } from "./styles";
 import type {
   Day,
   Facets,
@@ -124,6 +124,7 @@ export class NotificationJournalPanel extends LitElement {
     _archived: { state: true },
     _selecting: { state: true },
     _exporting: { state: true },
+    _menuOpen: { state: true },
     _sending: { state: true },
     _selected: { state: true },
     _screen: { state: true },
@@ -153,6 +154,7 @@ export class NotificationJournalPanel extends LitElement {
   declare _archived: boolean;
   declare _selecting: boolean;
   declare _exporting: boolean;
+  declare _menuOpen: boolean;
   declare _sending: NotificationRecord | undefined;
   declare _selected: Set<string>;
   declare _screen: "list" | "statistics";
@@ -190,6 +192,7 @@ export class NotificationJournalPanel extends LitElement {
     this._archived = false;
     this._selecting = false;
     this._exporting = false;
+    this._menuOpen = false;
     this._selected = new Set();
     this._screen = "list";
     this._search = "";
@@ -768,8 +771,19 @@ export class NotificationJournalPanel extends LitElement {
     this._records = records;
   }
 
+  protected override willUpdate(changed: PropertyValues): void {
+    super.willUpdate(changed);
+    const shown =
+      this._screen === "list" && !this._selecting && (this._records.length > 0 || this._sections().length > 1);
+    if (this._menuOpen && !shown) this._menuOpen = false;
+  }
+
   protected override updated(changed: PropertyValues): void {
     super.updated(changed);
+    if (changed.has("_menuOpen")) {
+      const target = this._menuOpen ? ".menu-item:not([disabled])" : changed.get("_menuOpen") ? ".menu-trigger" : "";
+      if (target) this.renderRoot.querySelector<HTMLElement>(target)?.focus();
+    }
     if (this._days && !this._loading) void this._loadOpenDays();
     const sentinel = this.renderRoot.querySelector(".sentinel.auto");
     if (!sentinel) {
@@ -835,9 +849,6 @@ export class NotificationJournalPanel extends LitElement {
             ${icon(mdiArrowLeft, localize("back"))}
           </button>
           <h1>${localize("statistics")}</h1>
-          <button class="icon-button" title=${localize("refresh")} @click=${() => void this._statistics?.refresh()}>
-            ${icon(mdiRefresh, localize("refresh"))}
-          </button>
         </div>
         <div class="content">
           <div class="wrapper">
@@ -869,9 +880,7 @@ export class NotificationJournalPanel extends LitElement {
         <button class="icon-button" title=${localize("statistics")} @click=${() => this._showStatistics(true)}>
           ${icon(mdiChartBar, localize("statistics"))}
         </button>
-        <button class="icon-button" title=${localize("refresh")} @click=${() => this._refresh()}>
-          ${icon(mdiRefresh, localize("refresh"))}
-        </button>
+        ${this._menu(localize)}
       </div>
       <div class="content">
         <div class="wrapper">${this._filterBar(localize)} ${this._body(localize)}</div>
@@ -909,6 +918,34 @@ export class NotificationJournalPanel extends LitElement {
       </label>`;
     return html`
       <div class="filters">
+        <div class="tabs-row">
+          <div class="tabs" role="group" aria-label=${localize("archive_view")}>
+            ${[false, true].map(
+              (archived) =>
+                html`<button
+                  class=${this._archived === archived ? "selected" : ""}
+                  aria-pressed=${this._archived === archived ? "true" : "false"}
+                  @click=${() => this._setArchived(archived)}
+                >
+                  ${icon(archived ? mdiArchiveOutline : mdiInboxOutline)}
+                  <span>${localize(archived ? "tab_archived" : "tab_active")}</span>
+                </button>`,
+            )}
+          </div>
+          <div class="view" role="group" aria-label=${localize("view")}>
+            ${(["time", "origin"] as View[]).map(
+              (view) =>
+                html`<button
+                  class=${this._view === view ? "selected" : ""}
+                  aria-pressed=${this._view === view ? "true" : "false"}
+                  @click=${() => this._setView(view)}
+                >
+                  ${icon(view === "time" ? mdiCalendarClockOutline : mdiRobotOutline)}
+                  <span>${localize(view === "time" ? "view_time" : "view_origin")}</span>
+                </button>`,
+            )}
+          </div>
+        </div>
         <div class="search">
           ${icon(mdiMagnify)}
           <input
@@ -927,19 +964,6 @@ export class NotificationJournalPanel extends LitElement {
           }
         </div>
         <div class="selects">
-          <div class="view" role="group" aria-label=${localize("view")}>
-            ${(["time", "origin"] as View[]).map(
-              (view) =>
-                html`<button
-                  class=${this._view === view ? "selected" : ""}
-                  aria-pressed=${this._view === view ? "true" : "false"}
-                  @click=${() => this._setView(view)}
-                >
-                  ${icon(view === "time" ? mdiCalendarClockOutline : mdiRobotOutline)}
-                  <span>${localize(view === "time" ? "view_time" : "view_origin")}</span>
-                </button>`,
-            )}
-          </div>
           ${select(
             filters.status,
             "status",
@@ -999,21 +1023,6 @@ export class NotificationJournalPanel extends LitElement {
                 </button>`
               : nothing
           }
-        </div>
-        <div class="options">
-          <div class="view" role="group" aria-label=${localize("archive_view")}>
-            ${[false, true].map(
-              (archived) =>
-                html`<button
-                  class=${this._archived === archived ? "selected" : ""}
-                  aria-pressed=${this._archived === archived ? "true" : "false"}
-                  @click=${() => this._setArchived(archived)}
-                >
-                  ${icon(archived ? mdiArchiveOutline : mdiInboxOutline)}
-                  <span>${localize(archived ? "tab_archived" : "tab_active")}</span>
-                </button>`,
-            )}
-          </div>
           <button
             class="sort"
             title=${localize(filters.newestFirst ? "newest_first" : "oldest_first")}
@@ -1022,21 +1031,12 @@ export class NotificationJournalPanel extends LitElement {
             ${icon(filters.newestFirst ? mdiSortClockDescendingOutline : mdiSortClockAscendingOutline)}
             <span>${localize(filters.newestFirst ? "newest_first" : "oldest_first")}</span>
           </button>
-          <span class="spacer"></span>
-          ${this._selecting || !this._records.length ? nothing : this._exportMenu(localize)}
-          ${
-            this._selecting || !this._records.length
-              ? nothing
-              : html`<button class="text-button" ?disabled=${this._exporting} @click=${() => (this._selecting = true)}>
-                  ${icon(mdiCheckboxMultipleMarkedOutline)}${localize("select")}
-                </button>`
-          }
         </div>
         <div class="summary">
           <span>${this._error ? nothing : countText(localize, this._total, "count_one", "count")}</span>
+          ${this._exporting ? html`<span class="progress">${localize("exporting")}</span>` : nothing}
           ${this._notice ? html`<span class="notice">${this._notice}</span>` : nothing}
           <span class="spacer"></span>
-          ${this._foldAll(localize)}
           ${
             this._unfiltered
               ? nothing
@@ -1050,20 +1050,72 @@ export class NotificationJournalPanel extends LitElement {
     `;
   }
 
-  private _exportMenu(localize: Localize): TemplateResult {
-    const format = (kind: ExportFormat) =>
+  /** The toolbar's menu: select, fold every section, export; only what applies to the list as it stands. */
+  private _menu(localize: Localize): TemplateResult | typeof nothing {
+    const records = this._records.length > 0;
+    const sections = this._sections();
+    const fold = sections.length > 1;
+    if (!records && !fold) return nothing;
+    const expand = fold && sections.every((section) => this._isCollapsed(section));
+    const item = (label: string, path: string, action: () => void, disabled = false) =>
       html`<button
-        class="text-button"
-        title=${localize(kind === "csv" ? "export_csv" : "export_json")}
-        ?disabled=${this._exporting}
-        @click=${() => void this._export(kind)}
+        class="menu-item"
+        role="menuitem"
+        ?disabled=${disabled}
+        @click=${() => {
+          this._menuOpen = false;
+          action();
+        }}
       >
-        ${kind.toUpperCase()}
+        ${icon(path)}<span>${label}</span>
       </button>`;
-    return html`<span class="export" role="group" aria-label=${localize("export")}>
-      ${icon(mdiTrayArrowDown)}<span>${localize(this._exporting ? "exporting" : "export")}</span>
-      ${format("csv")}${format("json")}
-    </span>`;
+    const items = html`
+      ${
+        records
+          ? item(localize("select"), mdiCheckboxMultipleMarkedOutline, () => (this._selecting = true), this._exporting)
+          : nothing
+      }
+      ${
+        fold
+          ? item(
+              localize(expand ? "expand_all" : "collapse_all"),
+              expand ? mdiUnfoldMoreHorizontal : mdiUnfoldLessHorizontal,
+              () => this._foldEvery(!expand),
+            )
+          : nothing
+      }
+      ${
+        records
+          ? html`<hr />
+              ${item(localize("export_csv"), mdiTrayArrowDown, () => void this._export("csv"), this._exporting)}
+              ${item(localize("export_json"), mdiTrayArrowDown, () => void this._export("json"), this._exporting)}`
+          : nothing
+      }
+    `;
+    return html`<button
+        class="icon-button menu-trigger"
+        title=${localize("more_actions")}
+        aria-haspopup="menu"
+        aria-expanded=${this._menuOpen ? "true" : "false"}
+        @click=${() => (this._menuOpen = !this._menuOpen)}
+      >
+        ${icon(mdiDotsVertical, localize("more_actions"))}
+      </button>
+      ${
+        this._menuOpen
+          ? html`<div class="menu-backdrop" @click=${() => (this._menuOpen = false)}></div>
+              <div
+                class="menu"
+                role="menu"
+                aria-label=${localize("more_actions")}
+                @keydown=${(event: KeyboardEvent) => {
+                  if (event.key === "Escape") this._menuOpen = false;
+                }}
+              >
+                ${items}
+              </div>`
+          : nothing
+      }`;
   }
 
   /** Save every notification the list shows, as its filters stand when the export starts, page by page, as a file. */
@@ -1107,20 +1159,12 @@ export class NotificationJournalPanel extends LitElement {
     return html`<p class="kept">${localize("kept_since", { date })}</p>`;
   }
 
-  private _foldAll(localize: Localize): TemplateResult | typeof nothing {
-    const sections = this._sections();
-    if (sections.length < 2) return nothing;
-    const expand = sections.every((section) => this._isCollapsed(section));
-    return html`<button class="text-button" @click=${() => this._foldEvery(!expand)}>
-      ${icon(expand ? mdiUnfoldMoreHorizontal : mdiUnfoldLessHorizontal)}${localize(expand ? "expand_all" : "collapse_all")}
-    </button>`;
-  }
-
   private _body(localize: Localize): TemplateResult {
     if (this._error) {
       return html`<div class="empty">
         ${icon(mdiMessageBadgeOutline)}
         <p>${this._error}</p>
+        <button class="primary-button" @click=${() => this._refresh()}>${localize("retry")}</button>
       </div>`;
     }
     const days = this._days;
@@ -1275,6 +1319,7 @@ export class NotificationJournalPanel extends LitElement {
       background: var(--app-header-background-color);
       color: var(--app-header-text-color);
       border-bottom: var(--app-header-border-bottom);
+      position: relative;
     }
     h1 {
       flex: 1;
@@ -1295,6 +1340,91 @@ export class NotificationJournalPanel extends LitElement {
       margin: 0 auto;
       padding: 16px 16px 32px;
       box-sizing: border-box;
+    }
+    .menu-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 4;
+    }
+    .menu {
+      position: absolute;
+      top: calc(100% - 8px);
+      right: 8px;
+      z-index: 5;
+      min-width: 240px;
+      padding: 6px 0;
+      ${surface}
+      color: var(--primary-text-color);
+    }
+    .menu-item {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      width: 100%;
+      min-height: 44px;
+      padding: 0 16px;
+      border: none;
+      background: none;
+      color: inherit;
+      font: inherit;
+      font-size: 0.9375rem;
+      text-align: left;
+      cursor: pointer;
+    }
+    .menu-item .icon {
+      width: 20px;
+      height: 20px;
+      color: var(--secondary-text-color);
+    }
+    .menu-item:hover {
+      background: color-mix(in srgb, currentColor 8%, transparent);
+    }
+    .menu-item[disabled] {
+      color: var(--disabled-text-color);
+      cursor: default;
+    }
+    .menu hr {
+      margin: 6px 0;
+      border: none;
+      border-top: 1px solid var(--divider-color);
+    }
+    .tabs-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 8px 16px;
+      border-bottom: 1px solid var(--divider-color);
+    }
+    .tabs {
+      display: flex;
+      gap: 4px;
+    }
+    .tabs button {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      height: 44px;
+      padding: 0 14px;
+      border: none;
+      border-bottom: 3px solid transparent;
+      background: none;
+      color: var(--secondary-text-color);
+      font: inherit;
+      font-size: 0.9375rem;
+      font-weight: 500;
+      cursor: pointer;
+    }
+    .tabs button .icon {
+      width: 20px;
+      height: 20px;
+    }
+    .tabs button.selected {
+      color: var(--primary-color);
+      border-bottom-color: var(--primary-color);
+    }
+    .tabs-row .view {
+      margin-bottom: 6px;
     }
     .filters {
       display: flex;
@@ -1395,6 +1525,9 @@ export class NotificationJournalPanel extends LitElement {
       gap: 6px;
       padding: 0 14px 0 10px;
     }
+    .selects .sort {
+      margin-left: auto;
+    }
     .sort .icon {
       width: 18px;
       height: 18px;
@@ -1407,22 +1540,6 @@ export class NotificationJournalPanel extends LitElement {
       min-height: 32px;
       color: var(--secondary-text-color);
       font-size: 0.875rem;
-    }
-    .export {
-      display: inline-flex;
-      align-items: center;
-      gap: 2px;
-      padding-left: 10px;
-      color: var(--secondary-text-color);
-      font-size: 0.875rem;
-    }
-    .export > .icon {
-      width: 18px;
-      height: 18px;
-      margin-right: 4px;
-    }
-    .export .text-button {
-      padding: 6px 8px;
     }
     .list {
       display: flex;
@@ -1484,6 +1601,10 @@ export class NotificationJournalPanel extends LitElement {
     .spacer {
       flex: 1;
     }
+    .progress {
+      margin-left: 12px;
+      color: var(--secondary-text-color);
+    }
     .notice {
       margin-left: 12px;
       color: var(--error-color);
@@ -1535,12 +1656,6 @@ export class NotificationJournalPanel extends LitElement {
       text-align: center;
       color: var(--secondary-text-color);
       background: var(--secondary-background-color);
-    }
-    .options {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 8px;
     }
     .toolbar.selecting {
       background: var(--primary-color);
@@ -1613,18 +1728,25 @@ export class NotificationJournalPanel extends LitElement {
         display: grid;
         grid-template-columns: 1fr 1fr;
       }
-      .view {
-        grid-column: 1 / -1;
+      .tabs-row {
+        border-bottom: none;
+      }
+      .tabs {
+        flex-basis: 100%;
+        border-bottom: 1px solid var(--divider-color);
+      }
+      .tabs-row .view {
+        flex-basis: 100%;
+      }
+      .tabs-row .view button {
+        flex: 1;
+        justify-content: center;
       }
       .toolbar-button span {
         display: none;
       }
       .toolbar-button {
         padding: 0 10px;
-      }
-      .view button {
-        flex: 1;
-        justify-content: center;
       }
       .select {
         max-width: none;

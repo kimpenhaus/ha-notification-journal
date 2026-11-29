@@ -304,7 +304,10 @@ export class NotificationJournalStatistics extends LitElement {
       </div>
       ${
         this._error
-          ? html`<div class="empty"><p>${this._error}</p></div>`
+          ? html`<div class="empty">
+              <p>${this._error}</p>
+              <button class="primary-button" @click=${() => void this.refresh()}>${localize("retry")}</button>
+            </div>`
           : this._shape
             ? html`<div class="stats ${this._loading ? "busy" : ""}">${this._content(this._shape)}</div>`
             : html`<div class="empty"><p>${localize("loading")}</p></div>`

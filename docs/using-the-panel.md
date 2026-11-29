@@ -54,8 +54,15 @@ The status filter offers what you look for: *Failed* (failed in whole or in part
 
 ## Archive
 
-Select notifications and move them out of your view, as in Home Assistant's own lists; the archive is per person, others keep seeing them.
+*Select* in the menu ⋮ of the toolbar lets you pick notifications and move them out of your view, as in Home Assistant's own lists; the tab *Archive* shows them again. The archive is per person, others keep seeing them.
 
 ## Export
 
-The list as filtered, as a CSV file with one row per notification (separated by semicolons where your number format writes decimals with a comma, so a spreadsheet opens it in columns) or as JSON with every field: evidence of alarm or care notifications, a sample for a bug report, records kept beyond the retention. Everyone exports what they may see.
+*Export as CSV file* and *Export as JSON file* in the menu ⋮ save the list as filtered, as a CSV file with one row per notification (separated by semicolons where your number format writes decimals with a comma, so a spreadsheet opens it in columns) or as JSON with every field: evidence of alarm or care notifications, a sample for a bug report, records kept beyond the retention. Everyone exports what they may see.
+
+The menu ⋮ also folds or unfolds every day or group at once:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/menu-nordic-dark.png">
+  <img src="screenshots/menu-nordic-light.png" alt="The menu of the toolbar" width="720">
+</picture>
