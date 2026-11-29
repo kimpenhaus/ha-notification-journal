@@ -1368,32 +1368,13 @@ export class NotificationJournalPanel extends LitElement {
       gap: 10px;
     }
     .search {
-      display: flex;
-      align-items: center;
-      gap: 8px;
       height: 48px;
       padding: 0 8px 0 14px;
       border-radius: 24px;
       background: var(--card-background-color);
-      border: 1px solid var(--divider-color);
-      color: var(--secondary-text-color);
-    }
-    .search:focus-within {
-      border-color: var(--primary-color);
     }
     .search input {
-      flex: 1;
-      min-width: 0;
-      height: 100%;
-      border: none;
-      outline: none;
-      background: none;
-      color: var(--primary-text-color);
-      font: inherit;
       font-size: 1rem;
-    }
-    .search input::-webkit-search-cancel-button {
-      display: none;
     }
     .selects {
       display: flex;

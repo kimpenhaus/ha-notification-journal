@@ -23,7 +23,7 @@ const sendMenu = async (page) => {
 const sendTo = async (page) => {
   await sendMenu(page);
   await page.getByRole("menuitem", { name: "Send to others …" }).click();
-  await page.waitForSelector("notification-journal-send dialog[open] fieldset");
+  await page.waitForSelector("notification-journal-send dialog[open] section");
   await page.locator("notification-journal-send label.option", { hasText: "Sam's phone" }).click();
   await page.locator("notification-journal-send label.option", { hasText: "Kitchen speaker" }).click();
 };

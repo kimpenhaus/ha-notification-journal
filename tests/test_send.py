@@ -239,6 +239,37 @@ async def test_a_phone_is_listed_once_by_its_companion_action_named_like_its_dev
     assert result["notify_entity"] == [{"entity_id": "notify.kitchen_display", "name": "Kitchen display"}]
 
 
+async def test_the_targets_name_where_the_notification_went_first(
+    hass: HomeAssistant, hass_ws_client: WebSocketGenerator
+) -> None:
+    _service(hass, "notify", "mobile_app_anna")
+    _service(hass, "notify", "send_message")
+    runtime = await _setup(hass)
+    anna = MockConfigEntry(domain="mobile_app", title="Anna's phone", data={"device_id": "phone-1"})
+    anna.add_to_hass(hass)
+    er.async_get(hass).async_get_or_create(
+        "notify", "mobile_app", "phone-1", config_entry=anna, suggested_object_id="anna"
+    )
+    hass.states.async_set("notify.anna", "unknown", {"friendly_name": "Anna's phone"})
+    entities = ["notify.anna", "notify.kitchen_display"]
+    await hass.services.async_call(
+        "notify", "send_message", {"message": "Dinner", "entity_id": entities}, blocking=True
+    )
+    [dinner] = await _records(hass, runtime)
+    client = await hass_ws_client(hass)
+
+    with (
+        patch.object(send, "companion_channels", return_value=COMPANION),
+        patch.object(
+            send, "mobile_app_entry", side_effect=lambda _, service: anna if service == "mobile_app_anna" else None
+        ),
+    ):
+        await client.send_json_auto_id({"type": f"{DOMAIN}/targets", "record_id": dinner.id})
+        result = (await client.receive_json())["result"]
+
+    assert result["original"] == ["notify_action mobile_app_anna", "notify_entity notify.kitchen_display"]
+
+
 async def test_the_targets_say_whether_the_companion_app_gets_the_data(
     hass: HomeAssistant, hass_ws_client: WebSocketGenerator
 ) -> None:

@@ -101,6 +101,29 @@ export const controlStyles = css`
   .empty p {
     margin: 8px 0;
   }
+  .search {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    border: 1px solid var(--divider-color);
+    color: var(--secondary-text-color);
+  }
+  .search:focus-within {
+    border-color: var(--primary-color);
+  }
+  .search input {
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+    border: none;
+    outline: none;
+    background: none;
+    color: var(--primary-text-color);
+    font: inherit;
+  }
+  .search input::-webkit-search-cancel-button {
+    display: none;
+  }
   .text-button {
     display: inline-flex;
     align-items: center;

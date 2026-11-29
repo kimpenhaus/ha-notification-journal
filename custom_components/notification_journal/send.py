@@ -15,7 +15,7 @@ from homeassistant.core import HomeAssistant, State
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import entity_registry as er
 
-from .models import NotificationRecord
+from .models import CHANNEL_SEPARATOR, NotificationRecord
 from .recipients import NOTIFY_DOMAIN, SEND_MESSAGE, companion_channels, mobile_app_entry, phone_name
 from .sources import ATTR_MESSAGE, ATTR_TITLE
 from .sources.speech import ATTR_MEDIA_PLAYERS, MEDIA_PLAYER_DOMAIN, SATELLITE_DOMAIN, TTS_DOMAIN
@@ -60,14 +60,14 @@ def targets(hass: HomeAssistant, record: NotificationRecord | None) -> dict[str,
         service: mobile_app_entry(hass, service) for service in services if f"{NOTIFY_DOMAIN}.{service}" in companion
     }
     registry = er.async_get(hass)
-    phone_entities = {
-        entity.entity_id
-        for entry in phones.values()
+    entities_of = {
+        service: {entity.entity_id for entity in er.async_entries_for_config_entry(registry, entry.entry_id)}
+        for service, entry in phones.items()
         if entry
-        for entity in er.async_entries_for_config_entry(registry, entry.entry_id)
     }
+    phone_entities = set().union(*entities_of.values())
     actions = [_action(hass, service, phones) for service in services]
-    return {
+    found = {
         NOTIFY_ENTITY: _entities(hass, NOTIFY_DOMAIN, phone_entities),
         NOTIFY_ACTION: sorted(actions, key=lambda action: action["name"].casefold()),
         "engines": _entities(hass, TTS_DOMAIN),
@@ -75,6 +75,27 @@ def targets(hass: HomeAssistant, record: NotificationRecord | None) -> dict[str,
         ANNOUNCE: _entities(hass, SATELLITE_DOMAIN),
         "same_medium": record is not None and same_medium(hass, record),
     }
+    found["original"] = _original(record, found, entities_of) if record else []
+    return found
+
+
+def _original(record: NotificationRecord, found: dict[str, Any], entities_of: dict[str, set[str]]) -> list[str]:
+    """The targets the notification went to first, as the panel keys them: a phone also by its notify entity, and
+    each of several notify entities of one call."""
+    reached = {part for channel in record.devices for part in channel.split(CHANNEL_SEPARATOR)}
+    reached |= {recipient.id for recipient in record.all_recipients}
+    keys = [
+        f"{NOTIFY_ACTION} {action['service']}"
+        for action in found[NOTIFY_ACTION]
+        if f"{NOTIFY_DOMAIN}.{action['service']}" in reached or entities_of.get(action["service"], set()) & reached
+    ]
+    keys += [
+        f"{kind} {entity['entity_id']}"
+        for kind in (NOTIFY_ENTITY, SPEAK, ANNOUNCE)
+        for entity in found[kind]
+        if entity["entity_id"] in reached
+    ]
+    return keys
 
 
 def same_medium(hass: HomeAssistant, record: NotificationRecord) -> bool:
