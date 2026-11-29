@@ -3,6 +3,7 @@ import { mkdir, readFile } from "node:fs/promises";
 import { extname, join } from "node:path";
 import { chromium } from "playwright";
 import sharp from "sharp";
+import { pictures, shots } from "./shots.mjs";
 
 const root = "/work";
 // A Saturday afternoon: the mock data's "today" and the camera snapshots' timestamps.
@@ -34,7 +35,9 @@ const lastWholeCard = async (page) => {
   const boxes = await page.locator("notification-journal-record, button.section").evaluateAll((items) =>
     items.map((item) => item.getBoundingClientRect()).filter((box) => box.height).map(({ top, bottom }) => ({ top, bottom })),
   );
-  const bottom = Math.max(...boxes.map((box) => box.bottom).filter((bottom) => bottom <= height));
+  const fitting = boxes.map((box) => box.bottom).filter((bottom) => bottom <= height);
+  if (!fitting.length) return height;
+  const bottom = Math.max(...fitting);
   const next = Math.min(...boxes.map((box) => box.top).filter((top) => top > bottom));
   return Math.min(bottom + 24, next - 1);
 };
@@ -64,52 +67,49 @@ async function frame(name, query, deviceScaleFactor = 1.25) {
   await page.close();
 }
 
-const group = async (page) => {
-  await page.locator("button.chip.group").first().click();
-};
-const byOrigin = async (page) => {
-  await page.locator(".view button").nth(1).click();
-  await page.waitForTimeout(300);
-  await page.getByRole("button", { name: "Collapse all" }).click();
-  await page.locator("button.section.group").nth(1).click();
-};
-const failed = async (page) => {
-  await page.locator("select:has(option[value=failed])").selectOption("failed");
-  await page.locator("notification-journal-record").nth(2).waitFor({ state: "detached" });
-  await group(page);
-};
-const sendTo = async (page) => {
-  await page.locator(".send-to").first().click();
-  await page.waitForSelector("notification-journal-send dialog[open] fieldset");
-  await page.locator("notification-journal-send label.option", { hasText: "Sam's phone" }).click();
-  await page.locator("notification-journal-send label.option", { hasText: "Kitchen speaker" }).click();
-};
-const statistics = async (page) => {
-  await page.locator('button[title="Statistics"]').click();
-  await page.waitForSelector("notification-journal-statistics .stats");
-  await page.locator("notification-journal-statistics .hit").nth(5).hover();
-};
-const statisticsEnd = async (page) => {
-  const box = await page.locator("notification-journal-statistics .stats").boundingBox();
-  return box.y + box.height + 32;
-};
+// render.sh <name>… passes the names in PICTURES. A name selects the pictures and shots it starts; every picture built
+// from a selected shot is rendered again with it, so the hero never keeps an old timeline.
+const only = (process.env.PICTURES ?? "").split(/\s+/).filter(Boolean);
+for (const { name, a, b } of pictures) {
+  const missing = [a, b].filter((key) => key && !shots[key]);
+  if (missing.length) throw new Error(`picture ${name} names no shot ${missing.join(", ")} in shots.mjs`);
+}
+const matches = (name) => !only.length || only.some((prefix) => name.startsWith(prefix));
+const selected = new Set([
+  ...Object.keys(shots).filter(matches),
+  ...pictures.filter((picture) => matches(picture.name)).flatMap((picture) => [picture.a, picture.b]),
+]);
+selected.delete(undefined);
+const wanted = pictures.filter((picture) => selected.has(picture.a) || selected.has(picture.b));
+if (!wanted.length) {
+  const names = [...pictures.map((picture) => picture.name), ...Object.keys(shots)];
+  console.error(`no picture or shot matches ${only.join(" ")}; the names are: ${names.join(" ")}`);
+  process.exit(1);
+}
 
-for (const theme of ["light", "dark"]) {
-  const query = `lang=en&theme=${theme}`;
-  await shot(`timeline-${theme}`, query, { width: 1280, height: 1250 }, group);
-  await shot(`automations-${theme}`, query, { width: 1280, height: 1100 }, byOrigin);
-  await shot(`failed-${theme}`, query, { width: 1280, height: 900 }, failed);
-  await shot(`send-${theme}`, query, { width: 1280, height: 1000 }, sendTo, null);
-  await shot(`statistics-${theme}`, query, { width: 1280, height: 1400 }, statistics, statisticsEnd);
-  await shot(`mobile-${theme}`, `${query}&narrow=1`, { width: 390, height: 844 }, async () => {}, null);
-
-  await frame(`hero-nordic-${theme}`, `theme=${theme}&layout=hero&a=timeline-${theme}&b=mobile-${theme}`);
-  for (const view of ["timeline", "automations", "failed", "send", "statistics"]) {
-    await frame(`${view}-nordic-${theme}`, `theme=${theme}&layout=window&a=${view}-${theme}`);
+const themes = ["light", "dark"];
+for (const theme of themes) {
+  const made = wanted.filter((picture) => (picture.themes ?? themes).includes(theme));
+  for (const name of new Set(made.flatMap((picture) => [picture.a, picture.b].filter(Boolean)))) {
+    const { viewport, actions, query, bottom } = shots[name];
+    await shot(
+      `${name}-${theme}`,
+      `lang=en&theme=${theme}${query ? `&${query}` : ""}`,
+      viewport,
+      actions,
+      bottom,
+    );
+  }
+  for (const { name, layout, a, b, scale } of made) {
+    await frame(
+      `${name}-${theme}`,
+      `theme=${theme}&layout=${layout}&a=${a}-${theme}${b ? `&b=${b}-${theme}` : ""}`,
+      scale,
+    );
   }
 }
-// GitHub shows the social preview at 1280 × 640 and takes it only by hand, under Settings → General.
-await frame("social-preview-nordic-light", "theme=light&layout=social&a=timeline-light&b=mobile-light", 1);
 console.log(errors.length ? errors.join("\n") : "no console errors");
 await browser.close();
 server.close();
+// The panel must render the made-up data without an error, or the pictures may show a broken state.
+if (errors.length) process.exit(1);
