@@ -7,7 +7,8 @@ const group = async (page) => {
 const byOrigin = async (page) => {
   await page.locator(".view button").nth(1).click();
   await page.waitForTimeout(300);
-  await page.getByRole("button", { name: "Collapse all" }).click();
+  await page.getByRole("button", { name: "More actions" }).click();
+  await page.getByRole("menuitem", { name: "Collapse all" }).click();
   await page.locator("button.section.group").nth(1).click();
 };
 const failed = async (page) => {
@@ -20,6 +21,10 @@ const sendTo = async (page) => {
   await page.waitForSelector("notification-journal-send dialog[open] fieldset");
   await page.locator("notification-journal-send label.option", { hasText: "Sam's phone" }).click();
   await page.locator("notification-journal-send label.option", { hasText: "Kitchen speaker" }).click();
+};
+const menu = async (page) => {
+  await page.getByRole("button", { name: "More actions" }).click();
+  await page.getByRole("menuitem").first().waitFor();
 };
 const statistics = async (page) => {
   await page.locator('button[title="Statistics"]').click();
@@ -41,6 +46,7 @@ export const shots = {
   automations: { viewport: { width: 1280, height: 1100 }, actions: byOrigin },
   failed: { viewport: { width: 1280, height: 900 }, actions: failed },
   send: { viewport: { width: 1280, height: 1000 }, actions: sendTo, bottom: null },
+  menu: { viewport: { width: 1280, height: 560 }, actions: menu, bottom: null },
   statistics: { viewport: { width: 1280, height: 1400 }, actions: statistics, bottom: statisticsEnd },
   mobile: { viewport: { width: 390, height: 844 }, query: "narrow=1", bottom: null },
 };
@@ -51,7 +57,7 @@ export const shots = {
  */
 export const pictures = [
   { name: "hero-nordic", layout: "hero", a: "timeline", b: "mobile" },
-  ...["timeline", "automations", "failed", "send", "statistics"].map((view) => ({
+  ...["timeline", "automations", "failed", "send", "menu", "statistics"].map((view) => ({
     name: `${view}-nordic`,
     layout: "window",
     a: view,
