@@ -1,6 +1,6 @@
 # Development
 
-How Notification Journal is built, tested and deployed. For what it does and how to use it, see the [README](../README.md).
+How Notification Journal is built, tested and deployed. For what it does and how to use it, see the [user docs](README.md); how to write them and render their screenshots is the skill `user-docs` in `.claude/skills/`.
 
 ## Commands
 
@@ -10,6 +10,7 @@ How Notification Journal is built, tested and deployed. For what it does and how
 | Lint | `ruff check . && ruff format --check .` |
 | Tests | `python3 -m pytest` (needs the frontend wheel: `scripts/install-test-requirements.sh` installs both) |
 | Panel: check and build | `cd frontend && npm ci && npm run check && npm run build` |
+| Docs: links, anchors, screenshots (also run by the tests) | `python3 scripts/check_docs.py` |
 | Panel: format | `cd frontend && npm run format` |
 
 The store reports its changes through background tasks of the entry (`_publish` in `__init__.py`), and the first setup of a new database, as in every test, imports from the recorder as one too. A test that checks events, sensors or panel updates waits with `hass.async_block_till_done(wait_background_tasks=True)` after `store.async_flush()`, and flushes again before it reads the store.
@@ -61,9 +62,9 @@ Media of a notification (`media.ts`) come from the Companion app's `data`: `imag
 
 The panel is registered with `frontend.async_register_built_in_panel` as a custom panel, because `panel_custom.async_register_panel` cannot hide it from the sidebar. Changed options reload the entry, which registers the panel anew.
 
-The icon (`custom_components/notification_journal/brand/`) is drawn in `icon.svg`, which the README also shows beside its title; the PNGs are rendered from it with `magick -background none -density 192 icon.svg -resize 256x256 icon.png` (and `-density 384 … 512x512 icon@2x.png`). The sidebar shows the same motif as a single-colour 24 px icon, `notification_journal:bell-stack`, from the icon set in `frontend/src/iconset.ts`; Home Assistant loads that script with every frontend (`frontend.add_extra_js_url`).
+The icon (`custom_components/notification_journal/brand/`) is drawn in `icon.svg`, which the README also shows above its title; the PNGs are rendered from it with `magick -background none -density 192 icon.svg -resize 256x256 icon.png` (and `-density 384 … 512x512 icon@2x.png`). The sidebar shows the same motif as a single-colour 24 px icon, `notification_journal:bell-stack`, from the icon set in `frontend/src/iconset.ts`; Home Assistant loads that script with every frontend (`frontend.add_extra_js_url`).
 
-The screenshots in `docs/screenshots/` are rendered from made-up data with a mock Home Assistant in headless Chromium (`scripts/screenshots/`): build the panel, then `scripts/screenshots/render.sh`. `render.mjs` fixes the clock to Saturday, 21 November 2026, 16:40 UTC, so the mock data (`readme-data.js`) and the timestamps in the camera snapshots fit together. The page `readme.html` carries the colours of the Nordic theme (`nordic-blue`), resolved from its YAML; `frame.html` puts the raw shots into a browser window and composes `hero-nordic-*.png`, the README's opening picture, from the timeline and the phone. It also composes `social-preview-nordic-light.png`, the repository's social preview for link previews (1280 × 640); GitHub takes it only by hand, so a changed one is uploaded under *Settings → General → Social preview*. The README shows each picture through `<picture>` in the light or dark variant that matches the reader's GitHub mode. The files carry the theme in their name (`<view>-nordic-<mode>.png`): a new look gets new names, because browsers keep showing a cached picture under an old one.
+The screenshots in `docs/screenshots/` are rendered from made-up data with a mock Home Assistant in headless Chromium (`scripts/screenshots/`): build the panel, then `scripts/screenshots/render.sh`. `render.mjs` fixes the clock to Saturday, 21 November 2026, 16:40 UTC, so the mock data (`readme-data.js`) and the timestamps in the camera snapshots fit together. The page `readme.html` carries the colours of the Nordic theme (`nordic-blue`), resolved from its YAML; `frame.html` puts the raw shots into a browser window and composes `hero-nordic-*.png`, the README's opening picture, from the timeline and the phone. It also composes `social-preview-nordic-light.png`, the repository's social preview for link previews (1280 × 640); GitHub takes it only by hand, so a changed one is uploaded under *Settings → General → Social preview*. The README and the user docs show each picture through `<picture>` in the light or dark variant that matches the reader's GitHub mode. The files carry the theme in their name (`<view>-nordic-<mode>.png`): a new look gets new names, because browsers keep showing a cached picture under an old one.
 
 The camera snapshots are CC0 photos from Wikimedia Commons, cropped to 16:9 and given a camera overlay and a detection box with ImageMagick:
 
@@ -98,7 +99,7 @@ Releases come from release-please (`.github/workflows/release.yml`, `release-ple
 
 ## Issues and discussions
 
-The issue forms in `.github/ISSUE_TEMPLATE/` take bugs and ideas; questions go to the discussions (repository setting), whose Q&A category has the form `.github/DISCUSSION_TEMPLATE/q-a.yml`. The form's file name is the category's slug, `q-a`, and the issue chooser, `README.md` and `CONTRIBUTING.md` link to it: renaming the category detaches the form and breaks the links.
+The issue forms in `.github/ISSUE_TEMPLATE/` take bugs and ideas; questions go to the discussions (repository setting), whose Q&A category has the form `.github/DISCUSSION_TEMPLATE/q-a.yml`. The form's file name is the category's slug, `q-a`, and the issue chooser, `README.md`, `CONTRIBUTING.md` and `docs/troubleshooting.md` link to it: renaming the category detaches the form and breaks the links.
 
 ## History of the name
 
