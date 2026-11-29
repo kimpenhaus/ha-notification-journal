@@ -1,0 +1,32 @@
+# Troubleshooting
+
+Answers to common questions, each with a link to where it is explained in full. For anything else, ask in the [discussions](https://github.com/kimpenhaus/ha-notification-journal/discussions/categories/q-a).
+
+## A notification is missing
+
+- **It was sent another way.** Notifications sent outside Home Assistant, by an action the journal does not cover, or as a command to the Companion app are not recorded; see [What it does not record](how-it-records.md#what-it-does-not-record).
+- **Its source or channel is turned off.** A source turned off in the [configuration](configuration.md) records nothing more, and *Do not record* skips the channels listed there.
+- **It is older than the integration.** Anything sent before the setup is only there as far as the recorder still held it then; see [Import from the recorder](how-it-records.md#import-from-the-recorder).
+- **It was deleted.** Old entries are deleted once a day: those older than *Keep for*, and the oldest beyond *At most*; see [Privacy](privacy.md#how-long-it-keeps-them).
+- **It is not yours to see.** Users without administrator rights see only the notifications sent to them, the bell and spoken announcements, and no Telegram chats; see [Who sees what](privacy.md#who-sees-what).
+- **It is archived.** Archived notifications are in the panel's *Archive*; see [Archive](using-the-panel.md#archive).
+
+## A push to a phone failed, but the card says *Sent*
+
+The Companion app does not report delivery, so *sent* is as far as Home Assistant knows. Failed pushes are read from what the Companion app logs at *warning* and above; with its log level set higher (`logger:` in `configuration.yaml`), they stay *sent*. See [Failures](how-it-records.md#failures).
+
+## An action failed, but the card shows no error
+
+An action called from the developer tools that raises leaves no trace to read, so the journal cannot see its error. Inside an automation or script, the error comes from the trace; see [Failures](how-it-records.md#failures).
+
+## A notification is still *Sent* although a newer one replaced it on the phone
+
+The journal marks a notification *replaced* only when every phone it reached gets the newer one, and only for the Companion app; other notify services keep every notification *sent*. See [Tags](how-it-records.md#tags) for every rule.
+
+## The origin shows as unknown
+
+What the first setup imports from the recorder shows as unknown when an integration sent it; see [Import from the recorder](how-it-records.md#import-from-the-recorder).
+
+## The panel is not in the sidebar
+
+The option *Show in the sidebar* may be off; the panel stays reachable under `/notification-journal`. For users without administrator rights, *Access* may be set to nothing. See [Configuration](configuration.md).

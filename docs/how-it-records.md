@@ -1,0 +1,46 @@
+# How it records
+
+Notification Journal records what your home sends as it goes out, without changing a single automation. This page is the reference for what it records from each source and how it follows what happens to a notification afterwards.
+
+## Sources
+
+- **Notify actions**: the Companion app, notify groups, notify entities and every other notify integration; what the Companion app speaks on Android (`message: TTS`) with the spoken text.
+- **The bell**: Home Assistant's own notifications under the bell in the sidebar (discovered devices, failed logins, `persistent_notification.create`), including when and by whom they were dismissed.
+- **Spoken announcements** with text: `tts.speak` on media players and `assist_satellite.announce` on voice satellites.
+- **Telegram**: messages, captioned photos, videos and files, and polls sent with the Telegram bot's own actions, named after the chats.
+
+Each source can be turned off in the [configuration](configuration.md); *Do not record* skips single channels of any source.
+
+## Import from the recorder
+
+On first setup it imports what Home Assistant's recorder still holds (10 days by default): notify calls, spoken announcements, Telegram messages and the answers to buttons. The automation or script that sent them comes from the recorded context; a notification an integration sent shows as unknown, and the bell's notifications from before are not in the recorder.
+
+## Failures
+
+A notification whose sending failed is marked *failed* with Home Assistant's error, and a group that failed in part *partly failed*, with the error at each member that failed. The error comes from an action that raised it inside an automation or script (as its trace shows), or from what the Companion app logs when a push fails (push server unreachable, timeout, rate limit), as it does not raise an error then. An action called from the developer tools that raises leaves no trace to read.
+
+Failed pushes of the Companion app are read from what it logs at *warning* and above; with its log level set higher (`logger:` in `configuration.yaml`), they stay *sent*.
+
+## Tags
+
+The Companion app replaces a notification on a phone with a newer one of the same `tag`, and `message: clear_notification` with a `tag` removes it. The journal follows that for notifications to the Companion app that are still *sent*:
+
+- A newer notification with the same tag marks the earlier one *replaced*, with the time and the automation, script or user that sent the newer one.
+- `clear_notification` with a tag marks it *withdrawn*, with the time and who sent the command. The command itself is recorded only when it also reaches another service, such as a group with a Telegram chat, which gets it as text. Without a tag it removes nothing on the phone and is recorded as it is.
+- Only when every phone the earlier notification reached is among those the newer one or the command reaches: a notification to a group stays *sent* when only one member's phone gets the newer one, as it is still shown on the others.
+- A failed, partly failed or answered notification keeps its status; tapping a button removes a notification from the phone anyway.
+- Other notify services keep every notification *sent*, tag or not, and record `clear_notification` as it is; a group counts only its phones with the Companion app.
+- An excluded action or entity changes nothing in the journal, also not with a tag. A notification to a group is recorded without its excluded members, so a newer one with the same tag to the other members marks it *replaced*, although the excluded phone still shows it.
+- A newer notification or a `clear_notification` that fails after it was sent still counts: the earlier one stays *replaced* or *withdrawn*. A failed `clear_notification` is not recorded, so its error shows nowhere.
+- While the first setup imports from the recorder, a notification sent live with a tag cannot replace the older ones the import has not reached yet; those stay *sent*.
+
+A click on the tag of a card shows every notification with that tag, so you can follow what replaced what.
+
+## What it does not record
+
+- Notifications sent outside Home Assistant, such as directly by an app or a cloud service.
+- `media_player.play_media` with `announce`, `assist_satellite.start_conversation` and `ask_question`, and the older `tts.*_say` actions.
+- Spoken announcements without text (a sound only).
+- Commands to the Companion app instead of a notification: `clear_badge`, `request_location_update`, `remove_channel`, `update_widgets`, the `command_…` and `kiosk_…` commands and the like, and `clear_notification` with a tag (see [Tags](#tags)). A command to a group that also reaches another service is recorded, as that service gets it as text.
+- Telegram photos, videos and files without a caption, locations, stickers, media groups, and edits of messages already sent.
+- Anything sent before the integration was set up, beyond what the recorder still held then; the bell's notifications from before setup.

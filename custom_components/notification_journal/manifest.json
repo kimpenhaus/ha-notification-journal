@@ -19,7 +19,7 @@
     "persistent_notification",
     "websocket_api"
   ],
-  "documentation": "https://github.com/kimpenhaus/ha-notification-journal",
+  "documentation": "https://github.com/kimpenhaus/ha-notification-journal/blob/main/docs/README.md",
   "integration_type": "service",
   "iot_class": "calculated",
   "issue_tracker": "https://github.com/kimpenhaus/ha-notification-journal/issues",

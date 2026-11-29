@@ -1,0 +1,88 @@
+---
+name: user-docs
+description: Write and update Notification Journal's user documentation (README.md and docs/*.md other than DEVELOPMENT.md) and render its screenshots. Use for every change users can see or use (panel, options, statuses, events, query, sensors, limits, texts), before a pull request is pushed, and for the documentation check before a release.
+---
+
+# User docs
+
+Notification Journal is a custom **integration** for Home Assistant, installed from the Marketplace (*Settings → Marketplace*, built into Home Assistant since 2026.11). Never call it an add-on or app: in Home Assistant those are containers run by the Supervisor.
+
+## Who reads it
+
+People who run Home Assistant at home and installed the integration, or consider it. They know Home Assistant: automations, scripts, actions, notify, the Companion app, the sidebar, *Settings*. They are no developers of this project.
+
+- Explain what they see and do, never how the code does it; internals go to `docs/DEVELOPMENT.md`.
+- Use Home Assistant's own words: *action* (not service), *integration*, *Companion app*, *notify group*, *trace*, *recorder*, *the bell* for persistent notifications. Link Home Assistant's docs (`https://www.home-assistant.io/…`) instead of explaining its concepts.
+- Write paths as Home Assistant shows them, in italics with arrows: *Settings → Devices & services → Notification Journal → Configure*. Offer a My Home Assistant badge where one exists (`https://my.home-assistant.io/redirect/…`).
+- YAML examples use Home Assistant's current syntax (`triggers:`, `actions:`, `action:`), are complete enough to paste, and use made-up names.
+- Name the panel's controls with their English text from `frontend/src/localize.ts`, and the options with theirs from `strings.json`, in italics: *Send again*, *Send to …*, *Keep for*. The statuses are *Sent*, *Open*, *Dismissed*, *Replaced*, *Withdrawn*, *Failed*, *Partly failed*, *Answered*.
+- English only, as everything in the repository; the panel itself speaks English and German.
+- Home Assistant installations differ: no names, entity IDs or addresses of a real home, also not in examples.
+
+## Where what goes
+
+| Page | Holds |
+|------|-------|
+| `README.md` | Landing page, also shown by the Marketplace. Layout: a centred head (icon, name, one-line promise, badges for release, Home Assistant version and licence, the My Home Assistant button), the hero picture, one paragraph on why; *Features* as a two-column `<table>` of five or six groups, each a heading, two or three sentences naming its features and a link `… →` to its page, beside the screenshot that shows it (alternating sides); *Installation* in three steps; *Documentation* as a table *I want to … → page*; then *Contributing*, *How this project was made* (wanted by the maintainer, stays), *License*. Every feature appears in one group; no details or edge cases. |
+| `docs/README.md` | The index of the user docs. |
+| `docs/getting-started.md` | Installation, the first setup and its import from the recorder, who sees what in short. |
+| `docs/configuration.md` | Every option with its default. |
+| `docs/using-the-panel.md` | Views, what a card shows, statuses, search and filters, archive, export. |
+| `docs/sending-again.md` | *Send again*, *Send to …* and what each target receives. |
+| `docs/statistics.md` | The statistics view. |
+| `docs/automations.md` | Events, the query action, the sensors, with examples. |
+| `docs/how-it-records.md` | Reference: sources, import, failures, tags, what it does not record. Edge cases live here. |
+| `docs/privacy.md` | Who sees what, what is stored, how long. |
+| `docs/troubleshooting.md` | Questions users ask, each answered in short with a link to the page that explains it. |
+| `docs/DEVELOPMENT.md` | For developers, not part of this skill except where it describes the screenshots. |
+
+A new feature gets a mention in its group of the README's features and its explanation on the page it belongs to; keep each group to two or three sentences, and regroup rather than add a seventh; a new page is added to `docs/README.md` and the README's *Documentation*. A rule users trip over gets a question in `troubleshooting.md`.
+
+## Links
+
+- The README links every file with its absolute address, `https://github.com/kimpenhaus/ha-notification-journal/blob/main/<path>#<anchor>`, so the links also work where the Marketplace shows it; `scripts/check_docs.py` enforces it. Its pictures stay relative (`docs/screenshots/…`).
+- Pages in `docs/` link each other relatively (`sending-again.md#send-again`).
+- An anchor is the heading as GitHub makes it: lower case, punctuation dropped, spaces to `-` (*Send to …* → `#send-to-`). Renaming a heading breaks its links: search for the old anchor.
+
+## For every change
+
+1. **Find every statement it touches**: search `README.md`, `docs/*.md`, `CONTRIBUTING.md`, `AGENTS.md` and `.github/` for the option, event, status, control or limit, with its English and its code name (`rg -n "Keep for|retention_days" README.md docs CONTRIBUTING.md AGENTS.md .github`). Ask the maintainer before changing behaviour the docs describe.
+2. **Update the text** where it belongs (table above), the README's feature line included.
+3. **Update the screenshots** when users can see the change (below).
+4. **Check**: `python3 scripts/check_docs.py` (also run by the tests): links and anchors resolve, every screenshot is shown somewhere, every picture has alt text and both variants. Then `git diff --check`.
+5. **Name the places** checked and changed in the pull request description.
+
+## Screenshots
+
+The screenshots in `docs/screenshots/` are rendered from made-up data with a mock Home Assistant in headless Chromium; `docs/DEVELOPMENT.md` describes the pipeline. Never take them from a real installation.
+
+| File | Role |
+|------|------|
+| `scripts/screenshots/readme-data.js` | The made-up household (Alex and Sam): records, targets, statistics. Extend it for a new feature; keep it believable and free of real data. |
+| `scripts/screenshots/readme.html` | Mock `hass` with the Nordic theme's variables, light and dark; answers the panel's websocket calls from the data. |
+| `scripts/screenshots/render.mjs` | The shots: for each, a viewport, the clicks that bring the panel into the state shown (`actions`), and where to cut (`lastWholeCard`, or a function). Then `frame()` puts each into a browser window, quantised to a palette. Its clock is fixed to Saturday, 21 November 2026, 16:40 UTC. |
+| `scripts/screenshots/frame.html` | The layouts `window`, `hero` (computer and phone) and `social` (1280 × 640). |
+
+To add or change one:
+
+1. Add the data it needs to `readme-data.js`.
+2. Add or change the shot in `render.mjs`: a `shot(…)` in the loop over the themes and a `frame(…)` for it, named `<view>-nordic-<theme>.png`. A new look gets a new name, because browsers keep showing a cached picture under an old one.
+3. Build the panel and render, Docker needed: `cd frontend && npm ci && npm run build && cd .. && scripts/screenshots/render.sh`. It renders all shots and prints the console errors of the panel, which must be none.
+4. Look at every picture that changed, light and dark (open the PNG), as a reader would: the state is the one the text describes, nothing is cut in half, no real data. Keep the files small: `frame()` quantises them; compare sizes with `git diff --stat`.
+5. Show it on its page in both variants:
+
+   ```html
+   <picture>
+     <source media="(prefers-color-scheme: dark)" srcset="screenshots/<view>-nordic-dark.png">
+     <img src="screenshots/<view>-nordic-light.png" alt="<what it shows>" width="720">
+   </picture>
+   ```
+
+   with a sentence above it saying what to look at. In the README the path starts with `docs/screenshots/`; in its feature table the picture stands alone in its cell with `width="400"`.
+6. A changed `social-preview-nordic-light.png` is uploaded by hand under *Settings → General → Social preview* on GitHub; say so in the pull request.
+
+Render again for every change users can see: the panel's look, a new control, a renamed text in English.
+
+## Before a release
+
+Compare the release pull request's changelog with the docs: every feature is named in the README's features and explained on its page, every one users can see is on a screenshot, and nothing describes what the release changed or removed. Close the gaps by pull request before the release pull request is merged.
