@@ -1,4 +1,4 @@
-"""Tests of sending a failed notification again from the panel."""
+"""Tests of sending a notification again from the panel."""
 
 import logging
 
@@ -110,16 +110,71 @@ async def test_a_send_again_that_raises_fails_its_notification(
     assert (again.status, again.error, again.resent_from) == (Status.FAILED, "Push server unreachable", failed.id)
 
 
-async def test_a_sent_notification_is_not_sent_again(hass: HomeAssistant, hass_ws_client: WebSocketGenerator) -> None:
+async def test_a_sent_notification_is_sent_again_as_it_was(
+    hass: HomeAssistant, hass_ws_client: WebSocketGenerator
+) -> None:
     ben = _phone(hass, "phone_ben")
     runtime = await _setup(hass)
-    await hass.services.async_call("notify", "phone_ben", {"message": "Fine"}, blocking=True)
+    data = {"message": "Fine", "data": {"tag": "fine"}}
+    await hass.services.async_call("notify", "phone_ben", data, blocking=True)
     [fine] = await _records(hass, runtime)
 
     result = await _resend(await hass_ws_client(hass), fine.id)
+    first, again = await _records(hass, runtime)
+
+    assert result["success"], result
+    assert (first.status, again.status, again.resent_from) == (Status.SENT, Status.SENT, fine.id)
+    assert ben == [data, data]
+
+
+async def test_only_a_notify_notification_is_sent_again(
+    hass: HomeAssistant, hass_ws_client: WebSocketGenerator
+) -> None:
+    runtime = await _setup(hass)
+    await hass.services.async_call("persistent_notification", "create", {"message": "Update available"}, blocking=True)
+    [bell] = await _records(hass, runtime)
+
+    result = await _resend(await hass_ws_client(hass), bell.id)
+
+    assert result["error"]["code"] == "not_supported"
+    assert await _records(hass, runtime) == [bell]
+
+
+async def test_a_command_that_went_out_is_not_sent_again(
+    hass: HomeAssistant, hass_ws_client: WebSocketGenerator
+) -> None:
+    ben = _phone(hass, "phone_ben")
+    runtime = await _setup(hass)
+    await hass.services.async_call("notify", "phone_ben", {"message": "clear_notification"}, blocking=True)
+    [command] = await _records(hass, runtime)
+
+    result = await _resend(await hass_ws_client(hass), command.id)
 
     assert result["error"]["code"] == "not_supported"
     assert len(ben) == 1
+
+
+async def test_removed_notify_entities_are_left_out(hass: HomeAssistant, hass_ws_client: WebSocketGenerator) -> None:
+    received: list[dict] = []
+
+    async def send_message(call: ServiceCall) -> None:
+        received.append(dict(call.data))
+
+    hass.services.async_register("notify", "send_message", send_message)
+    for entity in ("notify.kitchen_display", "notify.hall_display"):
+        hass.states.async_set(entity, "unknown")
+    runtime = await _setup(hass)
+    entities = ["notify.kitchen_display", "notify.hall_display"]
+    await hass.services.async_call(
+        "notify", "send_message", {"message": "Dinner", "entity_id": entities}, blocking=True
+    )
+    [dinner] = await _records(hass, runtime)
+    hass.states.async_remove("notify.hall_display")
+
+    result = await _resend(await hass_ws_client(hass), dinner.id)
+
+    assert result["success"], result
+    assert received[1]["entity_id"] == ["notify.kitchen_display"]
 
 
 async def test_only_administrators_send_again(

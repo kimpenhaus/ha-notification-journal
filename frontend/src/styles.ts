@@ -147,3 +147,60 @@ export const controlStyles = css`
     background: none;
   }
 `;
+
+/** A menu that opens from a button, over a transparent backdrop that closes it on a click outside. */
+export const menuStyles = css`
+  .menu-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 4;
+  }
+  .menu {
+    position: absolute;
+    z-index: 5;
+    min-width: 240px;
+    padding: 6px 0;
+    ${surface}
+    color: var(--primary-text-color);
+  }
+  .menu-item {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    min-height: 44px;
+    padding: 0 16px;
+    border: none;
+    background: none;
+    color: inherit;
+    font: inherit;
+    font-size: 0.9375rem;
+    text-align: left;
+    cursor: pointer;
+  }
+  .menu-item .icon {
+    width: 20px;
+    height: 20px;
+    color: var(--secondary-text-color);
+  }
+  .menu-item span {
+    display: flex;
+    flex-direction: column;
+  }
+  .menu-item small {
+    font-size: 0.8rem;
+    color: var(--secondary-text-color);
+  }
+  .menu-item:hover {
+    background: color-mix(in srgb, currentColor 8%, transparent);
+  }
+  .menu-item[disabled] {
+    color: var(--disabled-text-color);
+    cursor: default;
+  }
+  .menu hr {
+    margin: 6px 0;
+    border: none;
+    border-top: 1px solid var(--divider-color);
+  }
+`;

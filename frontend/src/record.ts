@@ -44,7 +44,8 @@ import {
   type Signer,
   spokenText,
 } from "./media";
-import { controlStyles, surface } from "./styles";
+import { focusMenu, menu } from "./menu";
+import { controlStyles, menuStyles, surface } from "./styles";
 import { errorMessage, showWhenReady } from "./util";
 import type { Answer, NotificationRecord, Origin, OriginKind, Recipient } from "./types";
 
@@ -186,6 +187,7 @@ export class NotificationJournalRecord extends LitElement {
     resend: { attribute: false },
     sendTo: { attribute: false },
     _resend: { state: true },
+    _sendMenu: { state: true },
     selectable: { type: Boolean },
     selected: { type: Boolean },
   };
@@ -205,11 +207,12 @@ export class NotificationJournalRecord extends LitElement {
   declare _failed: ReadonlySet<string>;
   declare _sources: ReadonlyMap<string, string>;
   declare sign: Signer | undefined;
-  /** Sends a failed notification again; only given to administrators. */
+  /** Sends a notify notification again as it was, a failed one only to what failed; only given to administrators. */
   declare resend: ((recordId: string) => Promise<unknown>) | undefined;
   /** Opens the dialog that sends the notification to targets to pick; only given to administrators. */
   declare sendTo: ((record: NotificationRecord) => void) | undefined;
   declare _resend: "sending" | "sent" | { error: string } | undefined;
+  declare _sendMenu: boolean;
   private _found: Media = {};
   private _frame: Element | undefined;
   declare selectable: boolean;
@@ -229,6 +232,7 @@ export class NotificationJournalRecord extends LitElement {
     this._sources = new Map();
     this.selectable = false;
     this.selected = false;
+    this._sendMenu = false;
   }
 
   override render(): TemplateResult {
@@ -281,7 +285,7 @@ export class NotificationJournalRecord extends LitElement {
           <h3>${title}</h3>
           ${this._message()} ${this._statusNote(statusText)}
           ${record.error ? errorLine(record.error) : this._failedCalls()}
-          ${record.resent_from ? statusNote(this.localize("resent_note")) : nothing} ${this._sendAgain()}
+          ${record.resent_from ? statusNote(this.localize("resent_note")) : nothing} ${this._sentAgain()}
           ${this._media()} ${this._buttons()} ${this._calls ? this._innerCalls() : nothing}
           ${this._details ? this._detailList() : nothing}
           <div class="footer">
@@ -293,13 +297,7 @@ export class NotificationJournalRecord extends LitElement {
             >
               ${localize(this._details ? "hide_details" : "show_details")}${icon(mdiChevronDown)}
             </button>
-            ${
-              this.sendTo
-                ? html`<button class="more send-to" @click=${() => this.sendTo!(record)}>
-                    ${icon(mdiSendOutline)}${localize("send_to")}
-                  </button>`
-                : nothing
-            }
+            ${this._send()}
           </div>
         </div>
       </article>
@@ -307,8 +305,14 @@ export class NotificationJournalRecord extends LitElement {
     `;
   }
 
+  protected override updated(changed: PropertyValues): void {
+    super.updated(changed);
+    focusMenu(this.renderRoot, changed, "_sendMenu", this._sendMenu, ".more-targets");
+  }
+
   protected override willUpdate(changed: PropertyValues): void {
     super.willUpdate(changed);
+    if (this._sendMenu && this.selectable) this._sendMenu = false;
     if (!changed.has("record") && !changed.has("sign")) return;
     const media = notificationMedia(this.record);
     const found = this._found;
@@ -677,14 +681,65 @@ export class NotificationJournalRecord extends LitElement {
     </button>`;
   }
 
-  private _sendAgain(): TemplateResult | typeof nothing {
+  /** What sending again from this card did: a note once sent, the error when it failed. */
+  private _sentAgain(): TemplateResult | typeof nothing {
     const state = this._resend;
-    if (!this.resend || this.record.source !== "notify" || !failed(this.record)) return nothing;
     if (state === "sent") return statusNote(this.localize("resent_done"));
-    return html`<button class="button resend" ?disabled=${state === "sending"} @click=${this._sendAgainNow}>
-        ${icon(mdiReplay)}${this.localize(state === "sending" ? "resending" : "resend")}
-      </button>
-      ${typeof state === "object" ? errorLine(state.error) : nothing}`;
+    return typeof state === "object" ? errorLine(state.error) : nothing;
+  }
+
+  /**
+   * One button for sending: a notify notification goes again as it was with one click (a failed one only to what
+   * failed), its menu also sends it to others; any other notification is sent to the recipients picked.
+   */
+  private _send(): TemplateResult | typeof nothing {
+    const record = this.record;
+    const localize = this.localize;
+    if (this.selectable) return nothing;
+    if (!this.resend || record.source !== "notify") {
+      return this.sendTo
+        ? html`<button class="send" @click=${() => this.sendTo!(record)}>
+            ${icon(mdiSendOutline)}${localize("send_to")}
+          </button>`
+        : nothing;
+    }
+    const again = failed(record);
+    const sending = this._resend === "sending";
+    return html`<span class="send ${again ? record.status : ""}">
+        <button ?disabled=${sending} @click=${this._sendAgainNow}>
+          ${icon(mdiReplay)}${localize(sending ? "resending" : again ? "resend" : "send_again")}
+        </button>
+        ${
+          this.sendTo
+            ? html`<button
+                class="more-targets"
+                title=${localize("more_targets")}
+                aria-haspopup="menu"
+                aria-expanded=${this._sendMenu ? "true" : "false"}
+                @click=${() => (this._sendMenu = !this._sendMenu)}
+              >
+                ${icon(mdiChevronDown, localize("more_targets"))}
+              </button>`
+            : nothing
+        }
+      </span>
+      ${
+        this._sendMenu
+          ? menu(
+              localize("more_targets"),
+              [
+                {
+                  label: localize("same_recipients"),
+                  path: mdiReplay,
+                  action: () => void this._sendAgainNow(),
+                  hint: again ? localize("only_failed") : undefined,
+                },
+                { label: localize("send_to_others"), path: mdiSendOutline, action: () => this.sendTo!(record) },
+              ],
+              () => (this._sendMenu = false),
+            )
+          : nothing
+      }`;
   }
 
   private readonly _sendAgainNow = async (): Promise<void> => {
@@ -757,6 +812,7 @@ export class NotificationJournalRecord extends LitElement {
 
   static override styles = [
     controlStyles,
+    menuStyles,
     css`
       :host {
         display: block;
@@ -1292,21 +1348,6 @@ export class NotificationJournalRecord extends LitElement {
         color: var(--primary-text-color);
         background: var(--card-background-color);
       }
-      .button.resend {
-        margin: 6px 0 0;
-        background: none;
-        color: var(--primary-color);
-        font-family: inherit;
-        cursor: pointer;
-      }
-      .resend .icon {
-        width: 18px;
-        height: 18px;
-      }
-      .resend[disabled] {
-        color: var(--disabled-text-color);
-        cursor: default;
-      }
       .more {
         display: flex;
         align-items: center;
@@ -1330,6 +1371,7 @@ export class NotificationJournalRecord extends LitElement {
         transform: rotate(180deg);
       }
       .footer {
+        position: relative;
         display: flex;
         flex-wrap: wrap;
         align-items: center;
@@ -1339,12 +1381,62 @@ export class NotificationJournalRecord extends LitElement {
       .more.details {
         margin-left: auto;
       }
-      .more.send-to {
-        gap: 4px;
+      .send {
+        --send-color: var(--primary-color);
+        display: inline-flex;
+        border-radius: 17px;
+        color: var(--send-color);
+        background: color-mix(in srgb, var(--send-color) 12%, transparent);
       }
-      .send-to .icon {
-        width: 16px;
-        height: 16px;
+      .send.failed {
+        --send-color: var(--error-color);
+      }
+      .send.partial {
+        --send-color: var(--warning-color);
+      }
+      .send > button {
+        border-radius: 17px;
+      }
+      .send > button:not(:last-child) {
+        border-radius: 17px 0 0 17px;
+      }
+      .send > button + button {
+        border-radius: 0 17px 17px 0;
+      }
+      .send button,
+      button.send {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        height: 34px;
+        padding: 0 12px 0 14px;
+        border: none;
+        background: none;
+        color: inherit;
+        font: inherit;
+        font-size: 0.875rem;
+        font-weight: 500;
+        cursor: pointer;
+      }
+      .send button:hover,
+      button.send:hover {
+        background: color-mix(in srgb, var(--send-color) 10%, transparent);
+      }
+      .send button[disabled] {
+        opacity: 0.6;
+        cursor: default;
+      }
+      .send .more-targets {
+        padding: 0 8px;
+        border-left: 1px solid color-mix(in srgb, var(--send-color) 30%, transparent);
+      }
+      .send .icon {
+        width: 18px;
+        height: 18px;
+      }
+      .footer .menu {
+        right: 0;
+        top: calc(100% + 4px);
       }
       button:focus-visible,
       a:focus-visible {
