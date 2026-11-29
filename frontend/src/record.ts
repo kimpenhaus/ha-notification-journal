@@ -188,6 +188,7 @@ export class NotificationJournalRecord extends LitElement {
     sendTo: { attribute: false },
     _resend: { state: true },
     _sendMenu: { state: true },
+    _confirming: { state: true },
     selectable: { type: Boolean },
     selected: { type: Boolean },
   };
@@ -213,6 +214,7 @@ export class NotificationJournalRecord extends LitElement {
   declare sendTo: ((record: NotificationRecord) => void) | undefined;
   declare _resend: "sending" | "sent" | { error: string } | undefined;
   declare _sendMenu: boolean;
+  declare _confirming: boolean;
   private _found: Media = {};
   private _frame: Element | undefined;
   declare selectable: boolean;
@@ -233,6 +235,7 @@ export class NotificationJournalRecord extends LitElement {
     this.selectable = false;
     this.selected = false;
     this._sendMenu = false;
+    this._confirming = false;
   }
 
   override render(): TemplateResult {
@@ -308,11 +311,16 @@ export class NotificationJournalRecord extends LitElement {
   protected override updated(changed: PropertyValues): void {
     super.updated(changed);
     focusMenu(this.renderRoot, changed, "_sendMenu", this._sendMenu, ".more-targets");
+    if (changed.has("_confirming")) {
+      const target = this._confirming ? ".confirm .cancel" : changed.get("_confirming") ? ".send > button" : "";
+      if (target) this.renderRoot.querySelector<HTMLElement>(target)?.focus();
+    }
   }
 
   protected override willUpdate(changed: PropertyValues): void {
     super.willUpdate(changed);
-    if (this._sendMenu && this.selectable) this._sendMenu = false;
+    if (this.selectable) this._sendMenu = false;
+    if (this.selectable || !this.resend || changed.has("record")) this._confirming = false;
     if (!changed.has("record") && !changed.has("sign")) return;
     const media = notificationMedia(this.record);
     const found = this._found;
@@ -691,8 +699,8 @@ export class NotificationJournalRecord extends LitElement {
   }
 
   /**
-   * One button for sending: a notify notification goes again as it was with one click (a failed one only to what
-   * failed), its menu also sends it to others; any other notification is sent to the recipients picked.
+   * One button for sending: a notify notification goes again as it was after one question in the card (a failed one
+   * only to what failed), its menu also sends it to others; any other notification is sent to the recipients picked.
    */
   private _send(): TemplateResult | typeof nothing {
     const record = this.record;
@@ -706,9 +714,25 @@ export class NotificationJournalRecord extends LitElement {
         : nothing;
     }
     const again = failed(record);
+    const tone = again ? record.status : "";
     const sending = this._resend === "sending";
-    return html`<span class="send ${again ? record.status : ""}">
-        <button ?disabled=${sending} @click=${this._sendAgainNow}>
+    if (this._confirming) {
+      const question = localize(again ? "confirm_resend" : "confirm_send_again");
+      return html`<div
+        class="confirm ${tone}"
+        role="alertdialog"
+        aria-label=${question}
+        @keydown=${(event: KeyboardEvent) => {
+          if (event.key === "Escape") this._confirming = false;
+        }}
+      >
+        <span>${question}</span>
+        <button class="text-button cancel" @click=${() => (this._confirming = false)}>${localize("cancel")}</button>
+        <button class="primary-button" @click=${this._confirmed}>${localize("send")}</button>
+      </div>`;
+    }
+    return html`<span class="send ${tone}">
+        <button ?disabled=${sending} @click=${this._ask}>
           ${icon(mdiReplay)}${localize(sending ? "resending" : again ? "resend" : "send_again")}
         </button>
         ${
@@ -733,7 +757,8 @@ export class NotificationJournalRecord extends LitElement {
                 {
                   label: localize("same_recipients"),
                   path: mdiReplay,
-                  action: () => void this._sendAgainNow(),
+                  action: this._ask,
+                  disabled: sending,
                   hint: again ? localize("only_failed") : undefined,
                 },
                 { label: localize("send_to_others"), path: mdiSendOutline, action: () => this.sendTo!(record) },
@@ -743,6 +768,15 @@ export class NotificationJournalRecord extends LitElement {
           : nothing
       }`;
   }
+
+  private readonly _ask = (): void => {
+    if (this._resend !== "sending") this._confirming = true;
+  };
+
+  private readonly _confirmed = (): void => {
+    this._confirming = false;
+    if (this._resend !== "sending") void this._sendAgainNow();
+  };
 
   private readonly _sendAgainNow = async (): Promise<void> => {
     this._resend = "sending";
@@ -1383,17 +1417,20 @@ export class NotificationJournalRecord extends LitElement {
       .more.details {
         margin-left: auto;
       }
-      .send {
+      .send,
+      .confirm {
         --send-color: var(--primary-color);
         display: inline-flex;
         border-radius: 17px;
         color: var(--send-color);
         background: color-mix(in srgb, var(--send-color) 12%, transparent);
       }
-      .send.failed {
+      .send.failed,
+      .confirm.failed {
         --send-color: var(--error-color);
       }
-      .send.partial {
+      .send.partial,
+      .confirm.partial {
         --send-color: var(--warning-color);
       }
       .send > button {
@@ -1435,6 +1472,23 @@ export class NotificationJournalRecord extends LitElement {
       .send .icon {
         width: 18px;
         height: 18px;
+      }
+      .confirm {
+        flex: 1 1 100%;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+        padding: 8px 8px 8px 14px;
+        border-radius: 12px;
+        font-size: 0.9rem;
+      }
+      .confirm .primary-button {
+        background: var(--send-color);
+      }
+      .confirm span {
+        flex: 1;
+        min-width: 180px;
       }
       .footer .menu {
         right: 0;

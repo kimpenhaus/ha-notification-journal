@@ -20,6 +20,10 @@ const sendMenu = async (page) => {
   await page.locator(".more-targets").first().click();
   await page.getByRole("menuitem", { name: "To the same recipients" }).waitFor();
 };
+const sendConfirm = async (page) => {
+  await page.locator(".send > button").first().click();
+  await page.locator(".confirm").first().waitFor();
+};
 const sendTo = async (page) => {
   await sendMenu(page);
   await page.getByRole("menuitem", { name: "Send to others …" }).click();
@@ -58,6 +62,7 @@ export const shots = {
   failed: { viewport: { width: 1280, height: 900 }, actions: failed },
   send: { viewport: { width: 1280, height: 1000 }, actions: sendTo, bottom: null },
   "send-menu": { viewport: { width: 1280, height: 1250 }, actions: sendMenu },
+  "send-confirm": { viewport: { width: 1280, height: 1250 }, actions: sendConfirm },
   menu: { viewport: { width: 1280, height: 560 }, actions: menu, bottom: null },
   select: { viewport: { width: 1280, height: 1000 }, actions: selecting },
   statistics: { viewport: { width: 1280, height: 1400 }, actions: statistics, bottom: statisticsEnd },
@@ -70,11 +75,13 @@ export const shots = {
  */
 export const pictures = [
   { name: "hero-nordic", layout: "hero", a: "timeline", b: "mobile" },
-  ...["timeline", "automations", "failed", "send", "send-menu", "menu", "select", "statistics"].map((view) => ({
-    name: `${view}-nordic`,
-    layout: "window",
-    a: view,
-  })),
+  ...["timeline", "automations", "failed", "send", "send-menu", "send-confirm", "menu", "select", "statistics"].map(
+    (view) => ({
+      name: `${view}-nordic`,
+      layout: "window",
+      a: view,
+    }),
+  ),
   // GitHub shows the social preview at 1280 × 640 and takes it only by hand, under Settings → General; rendered at
   // twice that size, as the hero is scaled down to well under half in it and would blur.
   { name: "social-preview-nordic", layout: "social", a: "timeline", b: "mobile", themes: ["light"], scale: 2 },
