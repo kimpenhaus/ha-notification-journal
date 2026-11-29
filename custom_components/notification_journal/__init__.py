@@ -39,7 +39,7 @@ from .const import (
 )
 from .failures import watch_failures
 from .importer import async_import
-from .panel import async_register_frontend, async_register_panel, async_remove_panel
+from .panel import async_panel_title, async_register_frontend, async_register_panel, async_remove_panel
 from .recipients import qualify_channel
 from .sources import EventSource
 from .sources.notify import NotifySource
@@ -86,6 +86,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 async def async_setup_entry(hass: HomeAssistant, entry: NotificationJournalConfigEntry) -> bool:
     """Set up the integration from its config entry."""
     options = {**DEFAULT_OPTIONS, **entry.options}
+    title = options.get(CONF_PANEL_TITLE) or await async_panel_title(hass)
     store = NotificationStore(hass.config.path(DATABASE_FILE))
     try:
         created = await store.async_open()
@@ -119,7 +120,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: NotificationJournalConfi
         hass,
         require_admin=options[CONF_NON_ADMIN_VISIBILITY] == Visibility.NONE,
         show_in_sidebar=bool(options[CONF_SHOW_IN_SIDEBAR]),
-        title=options.get(CONF_PANEL_TITLE),
+        title=title,
         icon=options.get(CONF_PANEL_ICON),
     )
     entry.async_on_unload(lambda: async_remove_panel(hass))

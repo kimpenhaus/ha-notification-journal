@@ -106,6 +106,7 @@
       await import("./panel.js");
       const panel = document.createElement("notification-journal-panel");
       panel.narrow = params.get("narrow") === "1";
+      panel.panel = { title: "Notification Journal" };
       panel.hass = hass;
       document.body.append(panel);
     </script>

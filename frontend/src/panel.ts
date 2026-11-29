@@ -918,7 +918,7 @@ export class NotificationJournalPanel extends LitElement {
               </button>`
             : nothing
         }
-        <h1>${this.panel?.title || localize("title")}</h1>
+        <h1>${this.panel?.title}</h1>
         <button class="icon-button" title=${localize("statistics")} @click=${() => this._showStatistics(true)}>
           ${icon(mdiChartBar, localize("statistics"))}
         </button>

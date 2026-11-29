@@ -6,6 +6,18 @@ Thanks for helping to improve Notification Journal!
 - **Bugs & ideas:** open an [issue](https://github.com/kimpenhaus/ha-notification-journal/issues/new/choose).
 - **Security issues:** see [SECURITY.md](SECURITY.md) – please report privately.
 
+## Translations
+
+Notification Journal speaks English and German; every other language is welcome, and half a translation too: what is missing stays English. No code is involved, only two files of texts.
+
+**Without Git:** open a [translation issue](https://github.com/kimpenhaus/ha-notification-journal/issues/new?template=translation.yml), which explains what to download and where to send it back.
+
+**As a pull request, in the browser:**
+
+1. Copy [`custom_components/notification_journal/translations/en.json`](custom_components/notification_journal/translations/en.json) to `<language>.json` in the same folder, with the language code Home Assistant uses (`fr`, `nl`, `pt-BR`), and translate the texts on the right of each colon. This file holds the setup and the options; its title is the name of the panel in the sidebar.
+2. Do the same with [`frontend/src/translations/en.json`](frontend/src/translations/en.json), the panel's texts.
+3. Open a pull request titled `feat(i18n): add <language>`. Keep the words in curly braces, such as `{count}`, as they are; a test checks them and that every key exists in English.
+
 ## Pull requests
 
 1. Fork the repository and create a branch from `main`; its name must not contain `tags/` or end in `tags`, or the HACS check fails.

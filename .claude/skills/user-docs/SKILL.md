@@ -15,7 +15,7 @@ People who run Home Assistant at home and installed the integration, or consider
 - Use Home Assistant's own words: *action* (not service), *integration*, *Companion app*, *notify group*, *trace*, *recorder*, *the bell* for persistent notifications. Link Home Assistant's docs (`https://www.home-assistant.io/…`) instead of explaining its concepts.
 - Write paths as Home Assistant shows them, in italics with arrows: *Settings → Devices & services → Notification Journal → Configure*. Offer a My Home Assistant badge where one exists (`https://my.home-assistant.io/redirect/…`).
 - YAML examples use Home Assistant's current syntax (`triggers:`, `actions:`, `action:`), are complete enough to paste, and use made-up names.
-- Name the panel's controls with their English text from `frontend/src/localize.ts`, and the options with theirs from `strings.json`, in italics: *Send again*, *Send to …*, *Keep for*. The statuses are *Sent*, *Open*, *Dismissed*, *Replaced*, *Withdrawn*, *Failed*, *Partly failed*, *Answered*.
+- Name the panel's controls with their English text from `frontend/src/translations/en.json`, and the options with theirs from `strings.json`, in italics: *Send again*, *Send to …*, *Keep for*. The statuses are *Sent*, *Open*, *Dismissed*, *Replaced*, *Withdrawn*, *Failed*, *Partly failed*, *Answered*.
 - English only, as everything in the repository; the panel itself speaks English and German.
 - Home Assistant installations differ: no names, entity IDs or addresses of a real home, also not in examples.
 
