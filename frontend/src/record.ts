@@ -285,12 +285,14 @@ export class NotificationJournalRecord extends LitElement {
               >
             </span>
           </div>
-          <h3 class=${record.title ? "" : "untitled"}>${title}</h3>
-          ${this._message()} ${this._statusNote(statusText)}
-          ${record.error ? errorLine(record.error) : this._failedCalls()}
-          ${record.resent_from ? statusNote(this.localize("resent_note")) : nothing} ${this._sentAgain()}
-          ${this._media()} ${this._buttons()} ${this._calls ? this._innerCalls() : nothing}
-          ${this._details ? this._detailList() : nothing}
+          <div class="content">
+            <h3 class=${record.title ? "" : "untitled"}>${title}</h3>
+            ${this._message()} ${this._statusNote(statusText)}
+            ${record.error ? errorLine(record.error) : this._failedCalls()}
+            ${record.resent_from ? statusNote(this.localize("resent_note")) : nothing} ${this._sentAgain()}
+            ${this._media()} ${this._buttons()} ${this._calls ? this._innerCalls() : nothing}
+            ${this._details ? this._detailList() : nothing}
+          </div>
           <div class="footer">
             ${this._tag()}
             <button
@@ -970,11 +972,16 @@ export class NotificationJournalRecord extends LitElement {
         min-height: 28px;
         margin-left: auto;
       }
+      .content {
+        margin-top: 10px;
+        padding: 18px 0 20px;
+        border-block: 1px solid var(--divider-color);
+      }
       h3 {
-        margin: 10px 0 0;
-        font-size: 1.25rem;
+        margin: 0;
+        font-size: 1.375rem;
         font-weight: 600;
-        line-height: 1.35;
+        line-height: 1.3;
         color: var(--primary-text-color);
         overflow-wrap: anywhere;
       }
@@ -1001,10 +1008,10 @@ export class NotificationJournalRecord extends LitElement {
         background: color-mix(in srgb, var(--status-color) 14%, transparent);
       }
       .message {
-        margin: 6px 0 0;
+        margin: 10px 0 0;
         max-width: 75ch;
         color: var(--primary-text-color);
-        font-size: 1.0625rem;
+        font-size: 1.125rem;
         white-space: pre-wrap;
         overflow-wrap: anywhere;
         line-height: 1.55;
@@ -1417,9 +1424,7 @@ export class NotificationJournalRecord extends LitElement {
         flex-wrap: wrap;
         align-items: center;
         gap: 4px 8px;
-        margin-top: 14px;
         padding-top: 8px;
-        border-top: 1px solid var(--divider-color);
       }
       .more.details {
         margin-left: auto;
@@ -1510,6 +1515,15 @@ export class NotificationJournalRecord extends LitElement {
         .card {
           gap: 10px;
           padding: 10px 14px 8px;
+        }
+        .content {
+          padding: 14px 0 16px;
+        }
+        h3 {
+          font-size: 1.25rem;
+        }
+        .message {
+          font-size: 1.0625rem;
         }
         .check {
           width: 30px;
