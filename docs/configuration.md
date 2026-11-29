@@ -1,19 +1,46 @@
 # Configuration
 
-*Settings → Devices & services → Notification Journal → Configure*:
+The options are under *Settings → Devices & services → Notification Journal → Configure*:
 
-| Section | Option | Default |
-|---------|--------|---------|
-| Sources | Notifications (notify actions) | on |
-| | Home Assistant's notifications (the bell) | on |
-| | Speech announcements | on |
-| | Telegram | on |
-| | Do not record: channels whose notifications are skipped, from any source (a notify action or entity, a media player, a voice satellite) | none |
-| Retention | Keep for | 90 days |
-| | At most | 100,000 entries |
-| | Keep statistics for: whole calendar years, at least two, never shorter than the notifications | 2 years |
-| Access | Users without administrator rights see: their own notifications and the bell, or nothing (the panel is then for administrators only) | their own |
-| Sidebar | Show in the sidebar (hidden, the panel stays reachable under `/notification-journal`) | on |
-| | Title, icon | *Notification Journal*, the bell on the stack |
+[![Open Notification Journal in your Home Assistant.](https://my.home-assistant.io/badges/integration.svg)](https://my.home-assistant.io/redirect/integration/?domain=notification_journal)
 
-A source turned off records nothing more; what is recorded stays. Changes apply when saved, without a restart.
+> [!TIP]
+> Changes apply when saved, without a restart.
+
+## Sources
+
+What the journal records. A source turned off records nothing more; what is recorded stays.
+
+| Option | Default | Records |
+|--------|---------|---------|
+| *Notifications* | on | Notify actions. |
+| *Home Assistant's notifications* | on | The notifications under the bell. |
+| *Speech announcements* | on | Spoken announcements with text on media players and voice satellites. |
+| *Telegram* | on | Messages, captioned photos, videos and files, and polls sent with the Telegram bot's actions. |
+| *Do not record* | none | Channels whose notifications are skipped, from any source: a notify action or entity, a media player, a voice satellite. |
+
+## Retention
+
+How long the journal keeps what it recorded; see [How long it keeps them](privacy.md#how-long-it-keeps-them).
+
+| Option | Default | Keeps |
+|--------|---------|-------|
+| *Keep for* | 90 days | Notifications this long. |
+| *At most* | 100,000 entries | No more than this many notifications. |
+| *Keep statistics for (years)* | 2 years | The hourly counts of the [statistics](statistics.md), in whole calendar years: at least two, and never shorter than the notifications. |
+
+## Access
+
+*Users without administrator rights see* their own notifications and the bell (the default), or nothing: the panel is then for administrators only.
+
+## Sidebar
+
+| Option | Default | Does |
+|--------|---------|------|
+| *Show in the sidebar* | on | When off, the panel is hidden from the sidebar and stays reachable under `/notification-journal`. |
+| *Title* | empty | The panel's name in the sidebar; empty shows the name in Home Assistant's language. |
+| *Icon* | empty | The panel's icon in the sidebar; empty shows the integration's icon, the bell on the stack. |
+
+---
+
+[← Getting started](getting-started.md) · [Documentation](README.md) · [Using the panel →](using-the-panel.md)

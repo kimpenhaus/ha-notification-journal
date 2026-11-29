@@ -1,15 +1,20 @@
 # Troubleshooting
 
-Answers to common questions, each with a link to where it is explained in full. For anything else, ask in the [discussions](https://github.com/kimpenhaus/ha-notification-journal/discussions/categories/q-a).
+Answers to common questions, each with a link to where it is explained in full.
+
+> [!TIP]
+> For anything else, ask in the [discussions](https://github.com/kimpenhaus/ha-notification-journal/discussions/categories/q-a).
 
 ## A notification is missing
 
-- **It was sent another way.** Notifications sent outside Home Assistant, by an action the journal does not cover, or as a command to the Companion app are not recorded; see [What it does not record](how-it-records.md#what-it-does-not-record).
-- **Its source or channel is turned off.** A source turned off in the [configuration](configuration.md) records nothing more, and *Do not record* skips the channels listed there.
-- **It is older than the integration.** Anything sent before the setup is only there as far as the recorder still held it then; see [Import from the recorder](how-it-records.md#import-from-the-recorder).
-- **It was deleted.** Old entries are deleted once a day: those older than *Keep for*, and the oldest beyond *At most*; see [Privacy](privacy.md#how-long-it-keeps-them).
-- **It is not yours to see.** Users without administrator rights see only the notifications sent to them, the bell and spoken announcements, and no Telegram chats; see [Who sees what](privacy.md#who-sees-what).
-- **It is archived.** Archived notifications are in the panel's *Archive*; see [Archive](using-the-panel.md#archive).
+| Possible cause | What to check |
+|----------------|---------------|
+| **It was sent another way.** | Notifications sent outside Home Assistant, by an action the journal does not cover, or as a command to the Companion app are not recorded; see [What it does not record](how-it-records.md#what-it-does-not-record). |
+| **Its source or channel is turned off.** | A source turned off in the [configuration](configuration.md) records nothing more, and *Do not record* skips the channels listed there. |
+| **It is older than the integration.** | Anything sent before the setup is only there as far as the recorder still held it then; see [Import from the recorder](how-it-records.md#import-from-the-recorder). |
+| **It was deleted.** | Old entries are deleted once a day: those older than *Keep for*, and the oldest beyond *At most*; see [Privacy](privacy.md#how-long-it-keeps-them). |
+| **It is not yours to see.** | Users without administrator rights see only the notifications sent to them, the bell and spoken announcements, and no Telegram chats; see [Who sees what](privacy.md#who-sees-what). |
+| **It is archived.** | Archived notifications are in the panel's tab *Archive*; see [Archive](using-the-panel.md#archive). |
 
 ## A push to a phone failed, but the card says *Sent*
 
@@ -30,3 +35,7 @@ What the first setup imports from the recorder shows as unknown when an integrat
 ## The panel is not in the sidebar
 
 The option *Show in the sidebar* may be off; the panel stays reachable under `/notification-journal`. For users without administrator rights, *Access* may be set to nothing. See [Configuration](configuration.md).
+
+---
+
+[← Privacy](privacy.md) · [Documentation](README.md)

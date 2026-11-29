@@ -1,8 +1,18 @@
 # Sending again
 
-Administrators send a notification again from its card with one button. For a notification sent through a notify action, *Send again* sends it as it was, and its menu ▾ also offers *Send to others …*; for one that failed, the button is red and sends it only to what failed. Any other notification, such as one under the bell or a spoken announcement, has *Send to …*. Each send is recorded as a new notification that points to the one it repeats.
+Administrators send a notification again from its card with one button. Each send is recorded as a new notification that points to the one it repeats.
 
-Every way of sending asks once before anything goes out: the card for *Send again*, the dialog's second step for *Send to …*.
+| On the card | Shown for | Sends it |
+|-------------|-----------|----------|
+| *Send again* | A notification sent through a notify action | As it was, to the same recipients. |
+| *Send again* in red | A notify notification that failed in whole or in part | Only to what failed. |
+| *Send to others …* in the menu ▾ of *Send again* | A notification sent through a notify action | To the recipients you pick. |
+| *Send to …* | Any other notification, such as one under the bell or a spoken announcement | To the recipients you pick. |
+
+> [!IMPORTANT]
+> Every way of sending asks once before anything goes out: the card for *Send again*, the dialog's second step for *Send to …*.
+
+The menu ▾ of *Send again*:
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="screenshots/send-menu-nordic-dark.png">
@@ -11,14 +21,27 @@ Every way of sending asks once before anything goes out: the card for *Send agai
 
 ## Send again
 
+1. Choose *Send again*, or *To the same recipients* in its menu ▾.
+2. Choose *Send* in the question the card asks: *Send it again to the same recipients?*, or for a failed notification *Send it again to what failed?*.
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="screenshots/send-confirm-nordic-dark.png">
   <img src="screenshots/send-confirm-nordic-light.png" alt="The question in the card before a notification is sent again" width="720">
 </picture>
 
-*Send again*, or *To the same recipients* in its menu, calls the same action with the same text and data, buttons and tag included. A notification that failed in whole or in part goes only to what failed: for a group only to the members that failed, with what the group adds to their calls. Notify entities (`notify.send_message`) take text only, so they get title and message again. A command to the Companion app (`clear_notification`, `request_location_update` and the like) is sent again only when it failed. Notify entities removed since are left out. It goes out once you confirm the question in the card, *Send it again to the same recipients?* or, for a failed one, *Send it again to what failed?*, and is recorded as a new notification by hand that says it was sent again from an earlier one; when the action fails again, that one is marked failed.
+It calls the same action with the same text and data, buttons and tag included:
 
-The status filter on *Failed*: a group notification that reached one phone and not the other, with the error at the member that failed and the red *Send again* for administrators.
+| Sent before to | Gets |
+|----------------|------|
+| A notify action | The same call again. |
+| A group that failed in part | A call only to the members that failed, with what the group adds to their calls. |
+| A notify entity (`notify.send_message`) | Title and message again, as it takes text only. |
+| A notify entity removed since | Nothing: it is left out. |
+| A command to the Companion app (`clear_notification`, `request_location_update` and the like) | The command again only when it failed. |
+
+The new notification is recorded as one sent by hand that says it was sent again from an earlier one; when the action fails again, that one is marked failed.
+
+The status filter on *Failed*: a group notification that reached one phone and not the other, with the error at the member that failed and the red *Send again*.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="screenshots/failed-nordic-dark.png">
@@ -27,16 +50,10 @@ The status filter on *Failed*: a group notification that reached one phone and n
 
 ## Send to others
 
-*Send to others …* in the menu of *Send again*, or *Send to …* on a card without it, opens a dialog for administrators to send the notification to recipients they pick, several at once. The recipients it went to first are marked *Original*, and the search narrows the list. *Next* shows what each one receives, and the notification goes out only after *Send to … recipients* there:
-
-| Recipient | Receives |
-|--------|----------|
-| The Companion app on a phone (`notify.mobile_app_…`), named like the phone's device in Home Assistant; the phone's notify entity is not listed again | title, message, image, buttons and tag when the notification went through the Companion app, else title and message |
-| Notify entities and other notify actions | title and message |
-| Media players, through `tts.speak` with a text-to-speech service to choose | the message, spoken |
-| Voice satellites, through `assist_satellite.announce` | the message, announced |
-
-A notification the Companion app spoke (`message: TTS`) goes out as its text; a command to the Companion app (`clear_notification`, `request_location_update` and the like) is not sent again. All recipients are sent to at once; when some fail, the dialog keeps only those, with their errors, to try again. Every send is recorded like *Send again*, except to a recipient the journal does not record (*Do not record* in the [configuration](configuration.md)).
+1. Choose *Send to others …* in the menu ▾ of *Send again*, or *Send to …* on a card without it.
+2. Pick the recipients, several at once. The recipients it went to first are marked *Original*, and *Search recipients* narrows the list.
+3. Choose *Next*: it shows what each recipient receives.
+4. Choose *Send to … recipients*.
 
 Sending a notification again to a phone and a kitchen speaker, with what each recipient receives:
 
@@ -44,3 +61,19 @@ Sending a notification again to a phone and a kitchen speaker, with what each re
   <source media="(prefers-color-scheme: dark)" srcset="screenshots/send-nordic-dark.png">
   <img src="screenshots/send-nordic-light.png" alt="Send to dialog" width="720">
 </picture>
+
+| Recipient | Receives |
+|-----------|----------|
+| The Companion app on a phone (`notify.mobile_app_…`), named like the phone's device in Home Assistant; the phone's notify entity is not listed again | Title, message, image, buttons and tag when the notification went through the Companion app, else title and message. |
+| Notify entities and other notify actions | Title and message. |
+| Media players, through `tts.speak` with a text-to-speech service to choose | The message, spoken. |
+| Voice satellites, through `assist_satellite.announce` | The message, announced. |
+
+- A notification the Companion app spoke (`message: TTS`) goes out as its text.
+- A command to the Companion app (`clear_notification`, `request_location_update` and the like) is not sent again.
+- All recipients are sent to at once. When some fail, the dialog keeps only those, with their errors, to try again.
+- Every send is recorded like *Send again*, except to a recipient the journal does not record (*Do not record* in the [configuration](configuration.md)).
+
+---
+
+[← Using the panel](using-the-panel.md) · [Documentation](README.md) · [Statistics →](statistics.md)
