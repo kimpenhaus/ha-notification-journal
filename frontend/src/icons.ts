@@ -37,6 +37,7 @@ export {
   mdiMagnify,
   mdiMenu,
   mdiMessageBadgeOutline,
+  mdiMicrophoneOutline,
   mdiOpenInNew,
   mdiPlay,
   mdiPuzzleOutline,

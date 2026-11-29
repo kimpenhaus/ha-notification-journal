@@ -65,7 +65,13 @@
               const record = records.find((r) => r.id === m.record_id);
               const reached = record ? [record.channel, ...record.inner_calls.map((call) => call.channel)] : [];
               const same_medium = record?.source === "notify" && reached.some((channel) => channel.startsWith("notify.mobile_app_"));
-              return { ...window.README_TARGETS, same_medium };
+              const seen = new Set(record ? [...reached.flatMap((channel) => channel.split(", ")), ...record.recipients.map((r) => r.id)] : []);
+              const targets = window.README_TARGETS;
+              const original = [
+                ...targets.notify_action.filter((a) => seen.has(`notify.${a.service}`)).map((a) => `notify_action ${a.service}`),
+                ...["notify_entity", "speak", "announce"].flatMap((kind) => targets[kind].filter((e) => seen.has(e.entity_id)).map((e) => `${kind} ${e.entity_id}`)),
+              ];
+              return { ...targets, same_medium, original };
             }
             if (m.type.endsWith("/send")) return { errors: m.targets.map(() => null) };
             if (m.type.endsWith("/resend")) return null;

@@ -1,7 +1,7 @@
 import { css, html, LitElement, nothing, type TemplateResult } from "lit";
 import { ref } from "lit/directives/ref.js";
 
-import { icon, mdiClose } from "./icons";
+import { icon, mdiBellOutline, mdiCellphone, mdiClose, mdiMagnify, mdiMicrophoneOutline, mdiSpeaker } from "./icons";
 import { countText, type Localize } from "./localize";
 import { spokenText } from "./media";
 import { controlStyles } from "./styles";
@@ -17,6 +17,14 @@ export interface Targets {
   announce: Named[];
   /** Whether the Companion app's actions get the notification's image, buttons and tag too. */
   same_medium: boolean;
+  /** The keys of the targets the notification went to first. */
+  original: string[];
+}
+
+/** A recipient picked, with what it receives. */
+interface Chosen {
+  name: string;
+  receives: string;
 }
 
 interface Named {
@@ -38,6 +46,7 @@ export class NotificationJournalSend extends LitElement {
     localize: { attribute: false },
     _targets: { state: true },
     _chosen: { state: true },
+    _filter: { state: true },
     _engine: { state: true },
     _step: { state: true },
     _error: { state: true },
@@ -47,8 +56,9 @@ export class NotificationJournalSend extends LitElement {
   declare connection: HassConnection;
   declare localize: Localize;
   declare _targets: Targets | undefined;
-  /** The chosen targets by key, with their names. */
-  declare _chosen: Map<string, string>;
+  /** The chosen recipients by key. */
+  declare _chosen: Map<string, Chosen>;
+  declare _filter: string;
   declare _engine: string;
   declare _step: "choose" | "confirm" | "sending";
   declare _error: string | undefined;
@@ -57,6 +67,7 @@ export class NotificationJournalSend extends LitElement {
     super();
     this._chosen = new Map();
     this._engine = "";
+    this._filter = "";
     this._step = "choose";
   }
 
@@ -87,17 +98,22 @@ export class NotificationJournalSend extends LitElement {
 
   override render(): TemplateResult {
     const localize = this.localize;
+    const confirm = this._step !== "choose";
+    const record = this.record;
     return html`<dialog ${ref(this._open)} @close=${this._closed} @cancel=${this._cancel}>
       <header>
-        <h2>${localize("send_to_title")}</h2>
+        <h2>
+          ${confirm ? countText(localize, this._chosen.size, "send_confirm_one", "send_confirm") : localize("send_to_title")}
+        </h2>
         <button class="icon-button" title=${localize("close")} @click=${this._close}>
           ${icon(mdiClose, localize("close"))}
         </button>
       </header>
-      <blockquote>
-        ${this.record.title ? html`<b>${this.record.title}</b><br />` : nothing}${spokenText(this.record) ?? this.record.message}
-      </blockquote>
-      ${this._step === "choose" ? this._choose(localize) : this._confirm(localize)}
+      <div class="preview">
+        ${record.title ? html`<b>${record.title}</b>` : nothing}
+        <span>${spokenText(record) ?? record.message}</span>
+      </div>
+      ${confirm ? this._confirm(localize) : this._choose(localize)}
       ${this._error ? html`<p class="error" role="alert">${this._error}</p>` : nothing}
     </dialog>`;
   }
@@ -107,45 +123,83 @@ export class NotificationJournalSend extends LitElement {
     if (!targets) return html`<p class="hint">${localize("loading")}</p>`;
     const companion = targets.notify_action.filter((action) => action.companion);
     const others = targets.notify_action.filter((action) => !action.companion);
+    const original = new Set(targets.original);
+    const option = (key: string, name: string) => ({ key, name, original: original.has(key) });
     const byAction = (actions: typeof companion) =>
-      actions.map((action) => ({ key: `notify_action ${action.service}`, name: action.name }));
+      actions.map((action) => option(`notify_action ${action.service}`, action.name));
     const byEntity = (kind: string, entities: Named[]) =>
-      entities.map((entity) => ({ key: `${kind} ${entity.entity_id}`, name: entity.name }));
+      entities.map((entity) => option(`${kind} ${entity.entity_id}`, entity.name));
     const speakers = targets.engines.length ? targets.speak : [];
+    const count = this._chosen.size;
+    const filter = this._filter.trim().toLowerCase();
+    const sections = [
+      this._section(
+        localize("send_companion"),
+        localize(targets.same_medium ? "send_receives_all" : "send_receives_titled"),
+        mdiCellphone,
+        byAction(companion),
+        filter,
+      ),
+      this._section(
+        localize("send_notify"),
+        localize("send_receives_titled"),
+        mdiBellOutline,
+        [...byEntity("notify_entity", targets.notify_entity), ...byAction(others)],
+        filter,
+      ),
+      this._section(
+        localize("send_speak"),
+        localize("send_receives_spoken"),
+        mdiSpeaker,
+        byEntity("speak", speakers),
+        filter,
+        targets.engines.length > 1
+          ? html`<label class="engine"
+              >${localize("send_engine")}
+              <select @change=${(event: Event) => (this._engine = (event.target as HTMLSelectElement).value)}>
+                ${targets.engines.map(
+                  (engine) =>
+                    html`<option value=${engine.entity_id} ?selected=${engine.entity_id === this._engine}>
+                      ${engine.name}
+                    </option>`,
+                )}
+              </select></label
+            >`
+          : nothing,
+      ),
+      this._section(
+        localize("send_announce"),
+        localize("send_receives_spoken"),
+        mdiMicrophoneOutline,
+        byEntity("announce", targets.announce),
+        filter,
+      ),
+    ];
+    const empty = sections.every((section) => section === nothing);
     return html`
-      <div class="sections">
-        ${this._section(
-          localize("send_companion"),
-          localize(targets.same_medium ? "send_receives_all" : "send_receives_titled"),
-          byAction(companion),
-        )}
-        ${this._section(localize("send_notify"), localize("send_receives_titled"), [
-          ...byEntity("notify_entity", targets.notify_entity),
-          ...byAction(others),
-        ])}
-        ${this._section(
-          localize("send_speak"),
-          localize("send_receives_spoken"),
-          byEntity("speak", speakers),
-          targets.engines.length > 1
-            ? html`<label class="engine"
-                >${localize("send_engine")}
-                <select @change=${(event: Event) => (this._engine = (event.target as HTMLSelectElement).value)}>
-                  ${targets.engines.map(
-                    (engine) =>
-                      html`<option value=${engine.entity_id} ?selected=${engine.entity_id === this._engine}>
-                        ${engine.name}
-                      </option>`,
-                  )}
-                </select></label
-              >`
-            : nothing,
-        )}
-        ${this._section(localize("send_announce"), localize("send_receives_spoken"), byEntity("announce", targets.announce))}
-      </div>
+      <label class="search">
+        ${icon(mdiMagnify)}
+        <input
+          type="search"
+          placeholder=${localize("send_search")}
+          aria-label=${localize("send_search")}
+          .value=${this._filter}
+          @input=${(event: Event) => (this._filter = (event.target as HTMLInputElement).value)}
+          @keydown=${(event: KeyboardEvent) => {
+            if (event.key !== "Escape" || !this._filter) return;
+            event.preventDefault();
+            event.stopPropagation();
+            this._filter = "";
+          }}
+        />
+      </label>
+      <div class="sections">${empty ? html`<p class="none">${localize("send_none")}</p>` : sections}</div>
       <footer>
+        <span class="hint">
+          ${count ? countText(localize, count, "send_chosen_one", "send_chosen") : localize("send_choose")}
+        </span>
         <button class="text-button" @click=${this._close}>${localize("cancel")}</button>
-        <button class="primary-button" ?disabled=${!this._chosen.size} @click=${() => (this._step = "confirm")}>
+        <button class="primary-button" ?disabled=${!count} @click=${() => (this._step = "confirm")}>
           ${localize("send_next")}
         </button>
       </footer>
@@ -155,52 +209,72 @@ export class NotificationJournalSend extends LitElement {
   private _section(
     title: string,
     receives: string,
-    options: { key: string; name: string }[],
+    path: string,
+    options: { key: string; name: string; original: boolean }[],
+    filter: string,
     extra: TemplateResult | typeof nothing = nothing,
   ): TemplateResult | typeof nothing {
-    if (!options.length) return nothing;
-    return html`<fieldset>
-      <legend>${title}</legend>
-      <p class="hint">${receives}</p>
+    const shown = options.filter((option) => !filter || option.name.toLowerCase().includes(filter));
+    if (!shown.length) return nothing;
+    return html`<section role="group" aria-label=${title}>
+      <div class="group-head"><span class="group-name">${title}</span><span>${receives}</span></div>
       ${extra}
-      ${options.map(
-        (option) =>
-          html`<label class="option">
-            <input
-              type="checkbox"
-              .checked=${this._chosen.has(option.key)}
-              @change=${(event: Event) =>
-                this._toggle(option.key, option.name, (event.target as HTMLInputElement).checked)}
-            />
-            ${option.name}
-          </label>`,
-      )}
-    </fieldset>`;
+      ${shown.map((option) => {
+        const checked = this._chosen.has(option.key);
+        return html`<label class="option ${checked ? "checked" : ""}">
+          <input
+            type="checkbox"
+            .checked=${checked}
+            @change=${(event: Event) =>
+              this._toggle(option.key, { name: option.name, receives }, (event.target as HTMLInputElement).checked)}
+          />
+          <span class="kind">${icon(path)}</span>
+          <span class="name">${option.name}</span>
+          ${option.original ? html`<span class="original">${this.localize("send_original")}</span>` : nothing}
+        </label>`;
+      })}
+    </section>`;
   }
 
   private _confirm(localize: Localize): TemplateResult {
     const sending = this._step === "sending";
+    const count = this._chosen.size;
     return html`
-      <p>${countText(localize, this._chosen.size, "send_confirm_one", "send_confirm")}</p>
       <ul class="chosen">
-        ${[...this._chosen.values()].map((name) => html`<li>${name}</li>`)}
+        ${[...this._chosen].map(
+          ([key, { name, receives }]) =>
+            html`<li>
+              <span>${name}</span>
+              <span class="receives"
+                >${key.startsWith("speak ") ? `${receives} · ${this._engineName()}` : receives}</span
+              >
+            </li>`,
+        )}
       </ul>
       <footer>
-        <button class="text-button" ?disabled=${sending} @click=${() => (this._step = "choose")}>
-          ${localize("back")}
-        </button>
+        <span class="hint">${localize("send_each")}</span>
+        <button class="text-button" ?disabled=${sending} @click=${this._back}>${localize("back")}</button>
         <button class="primary-button" ?disabled=${sending} @click=${this._send}>
-          ${localize(sending ? "resending" : "send")}
+          ${sending ? localize("resending") : countText(localize, count, "send_now_one", "send_now")}
         </button>
       </footer>
     `;
   }
 
-  private _toggle(key: string, name: string, on: boolean): void {
-    const chosen = new Map(this._chosen);
-    if (on) chosen.set(key, name);
-    else chosen.delete(key);
-    this._chosen = chosen;
+  private readonly _back = (): void => {
+    this._error = undefined;
+    this._step = "choose";
+  };
+
+  private _engineName(): string {
+    return this._targets?.engines.find((engine) => engine.entity_id === this._engine)?.name ?? "";
+  }
+
+  private _toggle(key: string, chosen: Chosen, on: boolean): void {
+    const next = new Map(this._chosen);
+    if (on) next.set(key, chosen);
+    else next.delete(key);
+    this._chosen = next;
   }
 
   private readonly _send = async (): Promise<void> => {
@@ -219,7 +293,7 @@ export class NotificationJournalSend extends LitElement {
         return;
       }
       this._chosen = new Map(failed.map(({ entry }) => entry));
-      const message = failed.map(({ entry: [, name], error }) => `${name}: ${error}`);
+      const message = failed.map(({ entry: [, { name }], error }) => `${name}: ${error}`);
       this._error = this.localize("send_failed", { message: message.join("; ") });
       this._step = "confirm";
     } catch (error) {
@@ -276,61 +350,157 @@ export class NotificationJournalSend extends LitElement {
       header {
         display: flex;
         align-items: center;
-        justify-content: space-between;
+        gap: 4px;
       }
       h2 {
+        flex: 1;
         margin: 0;
         font-size: 1.25rem;
         font-weight: 400;
       }
-      blockquote {
+      .preview {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
         margin: 12px 0;
-        padding: 8px 12px;
-        border-left: 3px solid var(--divider-color);
-        color: var(--secondary-text-color);
+        padding: 10px 14px;
+        border-radius: 12px;
+        background: var(--secondary-background-color);
         font-size: 0.875rem;
         overflow-wrap: anywhere;
       }
+      .preview span {
+        color: var(--secondary-text-color);
+      }
+      .search {
+        height: 40px;
+        padding: 0 14px;
+        border-radius: 20px;
+      }
+      .search .icon {
+        width: 20px;
+        height: 20px;
+      }
+      .search input {
+        font-size: 0.9375rem;
+      }
       .sections {
         display: grid;
+        gap: 4px;
+        margin-top: 4px;
+      }
+      .group-head {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
         gap: 12px;
-      }
-      fieldset {
-        margin: 0;
-        padding: 8px 12px 10px;
-        border: 1px solid var(--divider-color);
-        border-radius: 12px;
-      }
-      legend {
-        padding: 0 4px;
-        font-weight: 500;
-      }
-      .hint {
-        margin: 0 0 6px;
-        color: var(--secondary-text-color);
+        margin: 12px 4px 4px;
         font-size: 0.8rem;
+        color: var(--secondary-text-color);
       }
-      .option,
+      .group-name {
+        font-weight: 500;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+      }
+      .group-head span:last-child {
+        text-align: right;
+      }
+      .option {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        min-height: 44px;
+        padding: 0 8px;
+        border-radius: 10px;
+        font-size: 0.9375rem;
+        cursor: pointer;
+      }
+      .option:hover {
+        background: color-mix(in srgb, currentColor 5%, transparent);
+      }
+      .option.checked {
+        background: color-mix(in srgb, var(--primary-color) 12%, transparent);
+      }
+      .option input {
+        width: 18px;
+        height: 18px;
+        margin: 0;
+        accent-color: var(--primary-color);
+      }
+      .kind {
+        display: grid;
+        place-items: center;
+        flex: none;
+        width: 30px;
+        height: 30px;
+        border-radius: 50%;
+        color: var(--primary-color);
+        background: color-mix(in srgb, var(--primary-color) 14%, transparent);
+      }
+      .kind .icon {
+        width: 17px;
+        height: 17px;
+      }
+      .name {
+        flex: 1;
+        min-width: 0;
+        overflow-wrap: anywhere;
+      }
+      .original {
+        flex: none;
+        padding: 2px 8px;
+        border-radius: 6px;
+        font-size: 0.72rem;
+        font-weight: 500;
+        color: var(--primary-color);
+        background: color-mix(in srgb, var(--primary-color) 14%, transparent);
+      }
       .engine {
         display: flex;
         align-items: center;
         gap: 8px;
-        padding: 4px 0;
-        font-size: 0.875rem;
-      }
-      .option input {
-        accent-color: var(--primary-color);
+        margin: 0 8px 4px;
+        font-size: 0.85rem;
+        color: var(--secondary-text-color);
       }
       footer {
         display: flex;
-        justify-content: flex-end;
+        align-items: center;
+        flex-wrap: wrap;
         gap: 8px;
         margin-top: 16px;
+        padding-top: 12px;
+        border-top: 1px solid var(--divider-color);
+      }
+      footer .hint {
+        flex: 1;
+        min-width: 140px;
+        font-size: 0.85rem;
+      }
+      .hint {
+        color: var(--secondary-text-color);
+      }
+      .none {
+        margin: 16px 4px;
+        color: var(--secondary-text-color);
       }
       .chosen {
         margin: 0;
-        padding-left: 20px;
-        font-size: 0.875rem;
+        padding: 0;
+        list-style: none;
+      }
+      .chosen li {
+        display: flex;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 12px 4px;
+        border-bottom: 1px solid var(--divider-color);
+      }
+      .receives {
+        color: var(--secondary-text-color);
+        font-size: 0.85rem;
+        text-align: right;
       }
       .error {
         margin: 12px 0 0;
