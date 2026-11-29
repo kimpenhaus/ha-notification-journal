@@ -75,6 +75,7 @@ export const pictures = [
     layout: "window",
     a: view,
   })),
-  // GitHub shows the social preview at 1280 × 640 and takes it only by hand, under Settings → General.
-  { name: "social-preview-nordic", layout: "social", a: "timeline", b: "mobile", themes: ["light"], scale: 1 },
+  // GitHub shows the social preview at 1280 × 640 and takes it only by hand, under Settings → General; rendered at
+  // twice that size, as the hero is scaled down to well under half in it and would blur.
+  { name: "social-preview-nordic", layout: "social", a: "timeline", b: "mobile", themes: ["light"], scale: 2 },
 ];
