@@ -290,6 +290,26 @@ async def test_a_group_counts_as_original_without_its_members(
     assert result["original"] == ["notify_action family"]
 
 
+async def test_the_members_count_once_their_group_is_gone(
+    hass: HomeAssistant, hass_ws_client: WebSocketGenerator
+) -> None:
+    _service(hass, "notify", "phone_anna")
+    _service(hass, "notify", "phone_ben")
+    group = {"platform": "group", "name": "family", "services": [{"action": "phone_anna"}, {"action": "phone_ben"}]}
+    assert await async_setup_component(hass, "notify", {"notify": [group]})
+    await hass.async_block_till_done()
+    runtime = await _setup(hass)
+    await hass.services.async_call("notify", "family", {"message": "Dinner"}, blocking=True)
+    [dinner] = await _records(hass, runtime)
+    hass.services.async_remove("notify", "family")
+    client = await hass_ws_client(hass)
+
+    await client.send_json_auto_id({"type": f"{DOMAIN}/targets", "record_id": dinner.id})
+    result = (await client.receive_json())["result"]
+
+    assert result["original"] == ["notify_action phone_anna", "notify_action phone_ben"]
+
+
 async def test_the_targets_say_whether_the_companion_app_gets_the_data(
     hass: HomeAssistant, hass_ws_client: WebSocketGenerator
 ) -> None:

@@ -503,6 +503,8 @@ export class NotificationJournalRecord extends LitElement {
   private _tag(): TemplateResult | typeof nothing {
     const tag = notificationTag(this.record);
     if (!tag) return nothing;
+    // While selecting, a tap anywhere on the card selects it; the tag does not filter then.
+    if (this.selectable) return html`<span class="chip tag">${icon(mdiTagOutline)}${tag}</span>`;
     return html`<button
       class="chip tag"
       title=${this.localize("filter_by_tag")}

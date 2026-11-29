@@ -257,8 +257,7 @@ export class NotificationJournalStatistics extends LitElement {
     return originName(this.localize, key, this._shape?.origins.get(key)?.name ?? null);
   }
 
-  private _change(comparable: boolean, current: number, previous: number): string {
-    if (!comparable) return "–";
+  private _change(current: number, previous: number): string {
     if (!previous) return current ? this.localize("trend_new") : "±0";
     const change = Math.round((100 * (current - previous)) / previous);
     if (change === 0) return "±0 %";
@@ -270,6 +269,25 @@ export class NotificationJournalStatistics extends LitElement {
     const data = this._shape?.data;
     return html`
       <div class="stats-controls">
+        <div class="stats-nav">
+          <button
+            class="icon-button small"
+            title=${localize("earlier")}
+            ?disabled=${!data?.has_older}
+            @click=${() => this._show(this._period, this._offset + 1)}
+          >
+            ${icon(mdiChevronLeft, localize("earlier"))}
+          </button>
+          ${data?.period === this._period ? html`<h2 class="stats-range">${this._rangeLabel(data)}</h2>` : html`<span class="stats-range"></span>`}
+          <button
+            class="icon-button small"
+            title=${localize("later")}
+            ?disabled=${this._offset === 0}
+            @click=${() => this._show(this._period, this._offset - 1)}
+          >
+            ${icon(mdiChevronRight, localize("later"))}
+          </button>
+        </div>
         <div class="view" role="group" aria-label=${localize("stats_period")}>
           ${PERIODS.map(
             (period) =>
@@ -281,25 +299,6 @@ export class NotificationJournalStatistics extends LitElement {
                 ${localize(`stats_${period}`)}
               </button>`,
           )}
-        </div>
-        <div class="stats-nav">
-          <button
-            class="icon-button small"
-            title=${localize("earlier")}
-            ?disabled=${!data?.has_older}
-            @click=${() => this._show(this._period, this._offset + 1)}
-          >
-            ${icon(mdiChevronLeft, localize("earlier"))}
-          </button>
-          <span class="stats-range">${data?.period === this._period ? this._rangeLabel(data) : ""}</span>
-          <button
-            class="icon-button small"
-            title=${localize("later")}
-            ?disabled=${this._offset === 0}
-            @click=${() => this._show(this._period, this._offset - 1)}
-          >
-            ${icon(mdiChevronRight, localize("later"))}
-          </button>
         </div>
       </div>
       ${
@@ -360,15 +359,23 @@ export class NotificationJournalStatistics extends LitElement {
     const night = this._top(data, "night");
     const bursts = this._top(data, "bursts");
     const failed = this._top(data, "failed");
-    const compared = (current: number, previous: number) =>
-      data.comparable
-        ? localize(`compare_${data.period}`, { change: this._change(true, current, previous) })
-        : localize("no_comparison");
-    const tile = (label: string, value: string, note: string, title?: string) =>
+    const note = (text: string) => html`<span class="tile-note">${text}</span>`;
+    /** The change against the period before as a badge; fewer is good for failures, neutral for the rest. */
+    const compared = (current: number, previous: number, fewerIsGood = false) => {
+      if (!data.comparable) return note(localize("no_comparison"));
+      const change = previous ? Math.round((100 * (current - previous)) / previous) : current;
+      const direction = Math.sign(change);
+      const tone = fewerIsGood && direction ? (direction < 0 ? "good" : "bad") : "neutral";
+      return html`<span class="tile-change"
+        ><span class="delta ${tone}">${this._change(current, previous)}</span
+        ><span class="tile-note">${localize(`against_${data.period}`)}</span></span
+      >`;
+    };
+    const tile = (label: string, value: string, below: TemplateResult, title?: string) =>
       html`<div class="stats-tile" title=${title ?? nothing}>
         <span class="tile-label">${label}</span>
         <span class="tile-value">${value}</span>
-        <span class="tile-note">${note}</span>
+        ${below}
       </div>`;
     return html`<div class="stats-tiles">
       ${tile(
@@ -380,27 +387,32 @@ export class NotificationJournalStatistics extends LitElement {
         localize("tile_answered"),
         percentText(this.clock.language, totals.answered, totals.with_buttons),
         totals.with_buttons
-          ? localize("answered_of", {
-              answered: this._number(totals.answered),
-              total: this._number(totals.with_buttons),
-            })
-          : localize("no_buttons"),
+          ? html`<span class="bar answered"
+                ><i style="width:${(100 * totals.answered) / totals.with_buttons}%"></i
+              ></span>
+              ${note(
+                localize("answered_of", {
+                  answered: this._number(totals.answered),
+                  total: this._number(totals.with_buttons),
+                }),
+              )}`
+          : note(localize("no_buttons")),
       )}
       ${tile(
         localize("tile_night"),
         this._number(totals.night),
-        night ? localize("mostly", { name: night }) : localize("quiet"),
+        note(night ? localize("mostly", { name: night }) : localize("quiet")),
       )}
       ${tile(
         localize("tile_bursts"),
         this._number(totals.bursts),
-        bursts ? localize("mostly", { name: bursts }) : localize("bursts_hint"),
+        note(bursts ? localize("mostly", { name: bursts }) : localize("bursts_hint")),
         localize("bursts_hint"),
       )}
       ${tile(
         localize("tile_failed"),
         this._number(totals.failed),
-        compared(totals.failed, totals.previous_failed),
+        compared(totals.failed, totals.previous_failed, true),
         failed ? localize("mostly", { name: failed }) : undefined,
       )}
     </div>`;
@@ -547,14 +559,24 @@ export class NotificationJournalStatistics extends LitElement {
     const localize = this.localize;
     const max = origins[0].notifications;
     const label = this._rangeLabel(data);
+    // Columns without anything to say for this period stay out.
+    const columns = [
+      data.comparable && {
+        head: "column_trend" as const,
+        cell: (origin: OriginStatistics) => this._change(origin.notifications, origin.previous),
+      },
+      origins.some((origin) => origin.with_buttons) && {
+        head: "column_answered" as const,
+        cell: (origin: OriginStatistics) => percentText(this.clock.language, origin.answered, origin.with_buttons),
+      },
+    ].filter((column) => column !== false);
     return html`<div class="ranking-scroll">
       <table class="ranking">
         <thead>
           <tr>
             <th>${localize("column_origin")}</th>
             <th class="number">${localize("column_count")}</th>
-            <th class="number">${localize("column_trend")}</th>
-            <th class="number">${localize("column_answered")}</th>
+            ${columns.map((column) => html`<th class="number">${localize(column.head)}</th>`)}
           </tr>
         </thead>
         <tbody>
@@ -573,7 +595,7 @@ export class NotificationJournalStatistics extends LitElement {
                   <span class="ranking-glyph">${originGlyph(originOfKey(origin.key), this.originIcons)}</span>
                   <span>${name}</span>
                 </span>
-                <span class="ranking-bar"
+                <span class="bar"
                   ><i style="width:${(100 * origin.notifications) / max}%;background:${shade}"></i
                 ></span>
                 ${
@@ -585,8 +607,7 @@ export class NotificationJournalStatistics extends LitElement {
                 }
               </td>
               <td class="number">${this._number(origin.notifications)}</td>
-              <td class="number">${this._change(data.comparable, origin.notifications, origin.previous)}</td>
-              <td class="number">${percentText(this.clock.language, origin.answered, origin.with_buttons)}</td>
+              ${columns.map((column) => html`<td class="number">${column.cell(origin)}</td>`)}
             </tr>`;
           })}
         </tbody>
@@ -606,6 +627,7 @@ export class NotificationJournalStatistics extends LitElement {
         display: flex;
         flex-wrap: wrap;
         align-items: center;
+        justify-content: space-between;
         gap: 8px 16px;
       }
       .stats-nav {
@@ -615,8 +637,10 @@ export class NotificationJournalStatistics extends LitElement {
       }
       .stats-range {
         min-width: 14ch;
+        margin: 0;
         text-align: center;
-        font-size: 0.875rem;
+        font-size: 1.4rem;
+        font-weight: 500;
         font-variant-numeric: tabular-nums;
       }
       .stats {
@@ -637,8 +661,8 @@ export class NotificationJournalStatistics extends LitElement {
       .stats-tile {
         display: flex;
         flex-direction: column;
-        gap: 2px;
-        padding: 12px 14px;
+        gap: 6px;
+        padding: 14px 16px;
       }
       .tile-label,
       .tile-note {
@@ -646,9 +670,35 @@ export class NotificationJournalStatistics extends LitElement {
         font-size: 0.8rem;
       }
       .tile-value {
-        font-size: 1.6rem;
+        font-size: 2rem;
         font-weight: 500;
+        line-height: 1.1;
         font-variant-numeric: tabular-nums;
+      }
+      .tile-change {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 4px 8px;
+      }
+      .delta {
+        --delta-color: var(--secondary-text-color);
+        flex: none;
+        padding: 2px 8px;
+        border-radius: 6px;
+        font-size: 0.8rem;
+        font-weight: 500;
+        color: var(--delta-color);
+        background: color-mix(in srgb, var(--delta-color) 12%, transparent);
+      }
+      .delta.good {
+        --delta-color: var(--success-color);
+      }
+      .delta.bad {
+        --delta-color: var(--error-color);
+      }
+      .bar.answered i {
+        background: var(--success-color);
       }
       .stats-box {
         display: flex;
@@ -876,14 +926,16 @@ export class NotificationJournalStatistics extends LitElement {
         width: 16px;
         height: 16px;
       }
-      .ranking-bar {
+      .bar {
         display: block;
         height: 6px;
-        margin-top: 6px;
         border-radius: 3px;
         background: color-mix(in srgb, var(--primary-text-color) 8%, transparent);
       }
-      .ranking-bar i {
+      .ranking .bar {
+        margin-top: 6px;
+      }
+      .bar i {
         display: block;
         height: 100%;
         border-radius: 3px;
