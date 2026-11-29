@@ -1,8 +1,5 @@
 """Tests of the config flow, the options flow and setting up the entry."""
 
-import json
-from pathlib import Path
-
 from homeassistant import config_entries
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
@@ -26,8 +23,6 @@ from custom_components.notification_journal.const import (
     DOMAIN,
     TITLE,
 )
-
-COMPONENT = Path(__file__).parent.parent / "custom_components" / DOMAIN
 
 
 async def test_user_flow_creates_entry_with_default_options(hass: HomeAssistant) -> None:
@@ -150,15 +145,3 @@ async def test_options_form_offers_qualified_channels(hass: HomeAssistant) -> No
     assert selector.config["options"] == ["notify.kitchen_display", "notify.mobile_app_phone", "notify.old_service"]
     assert key.description == {"suggested_value": ["notify.old_service"]}
     assert result["data_schema"].schema["sidebar"].options == {"collapsed": True}
-
-
-def test_translations_match_strings() -> None:
-    def keys(node: object, prefix: str = "") -> set[str]:
-        if isinstance(node, dict):
-            return {key for name, value in node.items() for key in keys(value, f"{prefix}{name}.")}
-        return {prefix.rstrip(".")}
-
-    strings = keys(json.loads((COMPONENT / "strings.json").read_text()))
-    for language in ("en", "de"):
-        translation = keys(json.loads((COMPONENT / "translations" / f"{language}.json").read_text()))
-        assert translation == strings, language

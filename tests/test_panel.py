@@ -81,6 +81,19 @@ async def test_panel_hidden_from_the_sidebar_stays_registered(
     assert registered["config"]["_panel_custom"]["module_url"] == PANEL_MODULE_URL
 
 
+@pytest.mark.parametrize(
+    ("language", "title"),
+    [("de-CH", "Benachrichtigungsverlauf"), ("fr", "Notification Journal"), ("en-GB", "Notification Journal")],
+)
+async def test_panel_title_falls_back_to_the_base_language_then_english(
+    hass: HomeAssistant, hass_ws_client: WebSocketGenerator, language: str, title: str
+) -> None:
+    hass.config.language = language
+    await _setup(hass)
+
+    assert (await _panels(hass_ws_client, hass))[PANEL_URL_PATH]["title"] == title
+
+
 async def test_panel_takes_title_and_icon_from_the_options(
     hass: HomeAssistant, hass_ws_client: WebSocketGenerator
 ) -> None:

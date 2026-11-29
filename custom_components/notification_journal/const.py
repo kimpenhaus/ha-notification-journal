@@ -20,7 +20,6 @@ FRONTEND_URL: Final = "/notification_journal"
 PANEL_MODULE_URL: Final = f"{FRONTEND_URL}/panel.js"
 ICONSET_URL: Final = f"{FRONTEND_URL}/iconset.js"
 PANEL_ICON: Final = "notification_journal:bell-stack"
-PANEL_TITLES: Final = {"de": "Benachrichtigungsverlauf"}
 
 CONF_RETENTION_DAYS: Final = "retention_days"
 CONF_MAX_ENTRIES: Final = "max_entries"
