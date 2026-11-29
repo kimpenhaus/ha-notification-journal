@@ -38,6 +38,26 @@ People who run Home Assistant at home and installed the integration, or consider
 
 A new feature gets a mention in its group of the README's features and its explanation on the page it belongs to; keep each group to two or three sentences, and regroup rather than add a seventh; a new page is added to `docs/README.md` and the README's *Documentation*. A rule users trip over gets a question in `troubleshooting.md`.
 
+## Page layout
+
+Readers scan for the one thing they look for; a page in `docs/` is built so they find it without reading it top to bottom:
+
+- **A lead**: one or two sentences under the title say what the page covers and, for a feature, who can use it.
+- **Tables for anything parallel**: options with their default, statuses, fields, controls with what they do, recipients with what they receive, causes with what to check. The first column is the name the reader looks for, in italics for a control or option, as code for a field or action.
+- **Numbered steps** for what users do in order, one action per step, naming the control they choose.
+- **GitHub alerts** for what a reader must not miss, one point each and never several in a row: `> [!IMPORTANT]` for a requirement or a rule that changes what happens, `> [!WARNING]` for a setting that silently loses data or privacy, `> [!NOTE]` for a limit or exception, `> [!TIP]` for a shortcut or a related page. Rules with exceptions that build on each other stay a list.
+- **Pictures where they explain**: right after the steps or the table they show, with a sentence above saying what to look at; not stacked at the end of a page.
+- **Short sections**: a section that grows past a screen gets a table or splits; prose only for what ties the tables together.
+- **A footer** links the page before, the index and the page after, in the order of `docs/README.md`; a new page goes into that chain:
+
+  ```markdown
+  ---
+
+  [← Configuration](configuration.md) · [Documentation](README.md) · [Sending again →](sending-again.md)
+  ```
+
+`docs/README.md` lists the pages as tables *Page | What you find there* under *Get started*, *Use it* and *Reference*.
+
 ## Links
 
 - The README links every file with its absolute address, `https://github.com/kimpenhaus/ha-notification-journal/blob/main/<path>#<anchor>`, so the links also work where the Marketplace shows it; `scripts/check_docs.py` enforces it. Its pictures stay relative (`docs/screenshots/…`).

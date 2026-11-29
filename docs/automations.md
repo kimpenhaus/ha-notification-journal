@@ -1,13 +1,34 @@
 # Automations
 
-Notification Journal gives automations an event for every notification recorded and one for every failure, an action that returns the journal's notifications as response data, and sensors with today's notifications and failures.
+Notification Journal gives your automations three things:
+
+| What | For |
+|------|-----|
+| [Events](#events) | Reacting to every notification recorded, and to every failure. |
+| [Query](#query) | Reading the journal's notifications as response data. |
+| [Sensors](#sensors) | Today's notifications and failures, as numbers. |
 
 ## Events
 
-- `notification_journal_recorded`: a notification was recorded.
-- `notification_journal_failed`: a notification, or a member of its group, failed; fired again for each further member that fails.
+| Event | Fired when |
+|-------|------------|
+| `notification_journal_recorded` | A notification was recorded. |
+| `notification_journal_failed` | A notification, or a member of its group, failed; fired again for each further member that fails. |
 
-Both carry `id`, `time`, `source`, `channel`, `group`, `title`, `message` (for `message: TTS` the spoken text), `recipients` (`id` and `name` of each), `origin` (`key` and current `name`), `status`, `tag`, `error` and `failed_calls` (`channel` and `error` of each member that failed). Nothing is fired for what the first setup imports from the recorder; a notification sent while it imports fires as usual.
+Both carry:
+
+| Field | Holds |
+|-------|-------|
+| `id`, `time` | The notification's ID and when it was sent. |
+| `source`, `channel`, `group` | The [source](how-it-records.md#sources) it was recorded from, the action or entity it was sent to, and the notify group it went through (empty when it went to none). |
+| `title`, `message` | Its text; for `message: TTS` the spoken text. |
+| `recipients` | `id` and `name` of each. |
+| `origin` | `key` and current `name` of what sent it. |
+| `status`, `tag` | Its status and tag. |
+| `error`, `failed_calls` | The error, and `channel` and `error` of each member that failed. |
+
+> [!NOTE]
+> Nothing is fired for what the first setup imports from the recorder; a notification sent while it imports fires as usual.
 
 Send a failed notification another way:
 
@@ -22,9 +43,28 @@ actions:
       message: "{{ trigger.event.data.message }}"
 ```
 
+> [!TIP]
+> The recorder stores these events with their text. [Privacy](privacy.md#what-it-stores) shows how to keep them out.
+
 ## Query
 
-`notification_journal.query` returns the notifications that match its filters as response data: `text`, `channel`, `origin` (an automation or script, `integration.<domain>`, `user`, `system` or `unknown`), `status` (`failed` or `answered`), `tag`, `since`, `until`, `limit` (at most 200) and `newest_first`. The response holds `records`, each as the panel shows it, and `total`, the number of all matches. An automation gets every notification; a user who is no administrator, running a script by hand for example, only what the panel shows them. The archive is a view of the panel, so archived notifications are included.
+`notification_journal.query` returns the notifications that match its filters as [response data](https://www.home-assistant.io/docs/scripts/perform-actions/):
+
+| Field | Filters by |
+|-------|------------|
+| `text` | Full text. |
+| `channel` | The channel it went to. |
+| `origin` | An automation or script, `integration.<domain>`, `user`, `system` or `unknown`. |
+| `status` | `failed` or `answered`. |
+| `tag` | The tag. |
+| `since`, `until` | The period. |
+| `limit` | The number of notifications returned, at most 200. |
+| `newest_first` | The order. |
+
+The response holds `records`, each as the panel shows it, and `total`, the number of all matches.
+
+> [!NOTE]
+> An automation gets every notification; a user who is no administrator, running a script by hand for example, only what the panel shows them. The archive is a view of the panel, so archived notifications are included.
 
 A summary of yesterday, with `total` for the counts (`records` holds at most `limit` notifications):
 
@@ -50,4 +90,13 @@ actions:
 
 ## Sensors
 
-*Notifications today* and *Failed today* count the notifications since local midnight, from the statistics; failed counts those that failed in whole or in part. Both start again at zero at midnight (state class *total* with its reset then), so the long-term statistics sum them up per day.
+| Sensor | Counts since local midnight |
+|--------|-----------------------------|
+| *Notifications today* | Every notification. |
+| *Failed today* | The notifications that failed in whole or in part. |
+
+Both count from the [statistics](statistics.md) and start again at zero at midnight (state class *total* with its reset then), so the long-term statistics sum them up per day.
+
+---
+
+[← Statistics](statistics.md) · [Documentation](README.md) · [How it records →](how-it-records.md)
