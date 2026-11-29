@@ -65,7 +65,7 @@ The status filter offers what you look for: *Failed* (failed in whole or in part
 
 *Export as CSV file* and *Export as JSON file* in the menu ⋮ save the list as filtered, as a CSV file with one row per notification (separated by semicolons where your number format writes decimals with a comma, so a spreadsheet opens it in columns) or as JSON with every field: evidence of alarm or care notifications, a sample for a bug report, records kept beyond the retention. Everyone exports what they may see.
 
-The menu ⋮ also folds or unfolds every day or group at once:
+The menu ⋮ also folds or unfolds every day or group at once, and *Help* opens these pages:
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="screenshots/menu-nordic-dark.png">

@@ -6,16 +6,24 @@ import { icon } from "./icons";
 export interface MenuItem {
   label: string;
   path: string;
-  action: () => void;
+  /** What a choice does; an `href` makes it a link to that address in a new tab instead. */
+  action?: () => void;
+  href?: string;
   disabled?: boolean;
   hint?: string;
 }
 
 /**
  * A menu that opens from a button (styled by `menuStyles`): a choice or a click outside closes it, and so does Escape.
- * `undefined` leaves an item out, `"divider"` draws a line.
+ * `undefined` leaves an item out, `"divider"` draws a line between items, never at an end or twice.
  */
-export function menu(label: string, items: (MenuItem | "divider" | undefined)[], close: () => void): TemplateResult {
+export function menu(label: string, entries: (MenuItem | "divider" | undefined)[], close: () => void): TemplateResult {
+  const items = entries
+    .filter((entry) => entry !== undefined)
+    .filter(
+      (entry, index, all) =>
+        entry !== "divider" || (index > 0 && index < all.length - 1 && all[index - 1] !== "divider"),
+    );
   return html`<div class="menu-backdrop" @click=${close}></div>
     <div
       class="menu"
@@ -28,19 +36,27 @@ export function menu(label: string, items: (MenuItem | "divider" | undefined)[],
       ${items.map((item) =>
         item === "divider"
           ? html`<hr />`
-          : item
-            ? html`<button
+          : item.href
+            ? html`<a
+                class="menu-item"
+                role="menuitem"
+                href=${item.href}
+                target="_blank"
+                rel="noopener noreferrer"
+                @click=${close}
+                >${icon(item.path)}<span>${item.label}</span></a
+              >`
+            : html`<button
                 class="menu-item"
                 role="menuitem"
                 ?disabled=${item.disabled ?? false}
                 @click=${() => {
                   close();
-                  item.action();
+                  item.action?.();
                 }}
               >
                 ${icon(item.path)}<span>${item.label}${item.hint ? html`<small>${item.hint}</small>` : nothing}</span>
-              </button>`
-            : nothing,
+              </button>`,
       )}
     </div>`;
 }
