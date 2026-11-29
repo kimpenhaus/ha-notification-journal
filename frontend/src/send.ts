@@ -193,7 +193,9 @@ export class NotificationJournalSend extends LitElement {
           }}
         />
       </label>
-      <div class="sections">${empty ? html`<p class="none">${localize("send_none")}</p>` : sections}</div>
+      <div class="sections">
+        ${empty ? html`<p class="none">${localize(filter ? "send_none" : "send_no_targets")}</p>` : sections}
+      </div>
       <footer>
         <span class="hint">
           ${count ? countText(localize, count, "send_chosen_one", "send_chosen") : localize("send_choose")}
@@ -214,7 +216,10 @@ export class NotificationJournalSend extends LitElement {
     filter: string,
     extra: TemplateResult | typeof nothing = nothing,
   ): TemplateResult | typeof nothing {
-    const shown = options.filter((option) => !filter || option.name.toLowerCase().includes(filter));
+    // A chosen recipient stays in view, so the search never hides where the notification goes.
+    const shown = options.filter(
+      (option) => !filter || option.name.toLowerCase().includes(filter) || this._chosen.has(option.key),
+    );
     if (!shown.length) return nothing;
     return html`<section role="group" aria-label=${title}>
       <div class="group-head"><span class="group-name">${title}</span><span>${receives}</span></div>

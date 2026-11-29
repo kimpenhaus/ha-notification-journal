@@ -54,7 +54,12 @@ The status filter offers what you look for: *Failed* (failed in whole or in part
 
 ## Archive
 
-*Select* in the menu ⋮ of the toolbar lets you pick notifications and move them out of your view, as in Home Assistant's own lists; the tab *Archive* shows them again. The archive is per person, others keep seeing them.
+*Select* in the menu ⋮ of the toolbar lets you pick notifications: tap a card, or the circle beside a day for all of its notifications. *Archive* then moves them out of your view, as in Home Assistant's own lists; the tab *Archive* shows them again, where *Restore* brings them back. The archive is per person, others keep seeing them.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/select-nordic-dark.png">
+  <img src="screenshots/select-nordic-light.png" alt="Two notifications selected to archive" width="720">
+</picture>
 
 ## Export
 

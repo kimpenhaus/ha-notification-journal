@@ -82,8 +82,11 @@ def targets(hass: HomeAssistant, record: NotificationRecord | None) -> dict[str,
 def _original(record: NotificationRecord, found: dict[str, Any], entities_of: dict[str, set[str]]) -> list[str]:
     """The targets the notification went to first, as the panel keys them: a phone also by its notify entity, and
     each of several notify entities of one call."""
-    reached = {part for channel in record.devices for part in channel.split(CHANNEL_SEPARATOR)}
-    reached |= {recipient.id for recipient in record.all_recipients}
+    # A group counts as itself, not also as its members: sending to both would reach the phones twice.
+    channels = record.channels if record.group else record.devices
+    reached = {part for channel in channels for part in channel.split(CHANNEL_SEPARATOR)}
+    if not record.group:
+        reached |= {recipient.id for recipient in record.all_recipients}
     keys = [
         f"{NOTIFY_ACTION} {action['service']}"
         for action in found[NOTIFY_ACTION]
