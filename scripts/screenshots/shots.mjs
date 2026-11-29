@@ -31,6 +31,12 @@ const menu = async (page) => {
   await page.getByRole("button", { name: "More actions" }).click();
   await page.getByRole("menuitem").first().waitFor();
 };
+const selecting = async (page) => {
+  await menu(page);
+  await page.getByRole("menuitem", { name: "Select" }).click();
+  await page.locator("notification-journal-record h3").nth(0).click();
+  await page.locator("notification-journal-record h3").nth(1).click();
+};
 const statistics = async (page) => {
   await page.locator('button[title="Statistics"]').click();
   await page.waitForSelector("notification-journal-statistics .stats");
@@ -53,6 +59,7 @@ export const shots = {
   send: { viewport: { width: 1280, height: 1000 }, actions: sendTo, bottom: null },
   "send-menu": { viewport: { width: 1280, height: 1250 }, actions: sendMenu },
   menu: { viewport: { width: 1280, height: 560 }, actions: menu, bottom: null },
+  select: { viewport: { width: 1280, height: 1000 }, actions: selecting },
   statistics: { viewport: { width: 1280, height: 1400 }, actions: statistics, bottom: statisticsEnd },
   mobile: { viewport: { width: 390, height: 844 }, query: "narrow=1", bottom: null },
 };
@@ -63,7 +70,7 @@ export const shots = {
  */
 export const pictures = [
   { name: "hero-nordic", layout: "hero", a: "timeline", b: "mobile" },
-  ...["timeline", "automations", "failed", "send", "send-menu", "menu", "statistics"].map((view) => ({
+  ...["timeline", "automations", "failed", "send", "send-menu", "menu", "select", "statistics"].map((view) => ({
     name: `${view}-nordic`,
     layout: "window",
     a: view,

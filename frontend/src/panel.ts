@@ -11,7 +11,9 @@ import {
   mdiArrowLeft,
   mdiCalendarClockOutline,
   mdiChartBar,
+  mdiCheckboxBlankCircleOutline,
   mdiCheckboxMultipleMarkedOutline,
+  mdiCheckCircle,
   mdiDotsVertical,
   mdiChevronDown,
   mdiClose,
@@ -19,6 +21,7 @@ import {
   mdiInboxOutline,
   mdiMagnify,
   mdiMenu,
+  mdiMinusCircle,
   mdiMessageBadgeOutline,
   mdiRobotOutline,
   mdiSelectAll,
@@ -75,7 +78,7 @@ const VIEW_KEY = "notification_journal.view";
 const ORDER_KEY = "notification_journal.newest_first";
 
 type Item =
-  | { day: string; collapsed: boolean; count?: number }
+  | { day: string; collapsed: boolean; count?: number; ids?: string[] }
   | { group: string; record: NotificationRecord }
   | { record: NotificationRecord }
   | { waiting: string };
@@ -459,7 +462,8 @@ export class NotificationJournalPanel extends LitElement {
   }
 
   private async _archive(): Promise<void> {
-    const ids = [...this._selected];
+    const shown = new Set(this._shown().map((record) => record.id));
+    const ids = [...this._selected].filter((id) => shown.has(id));
     if (!ids.length) return;
     this._notice = undefined;
     try {
@@ -483,9 +487,35 @@ export class NotificationJournalPanel extends LitElement {
     this._selected = selected;
   }
 
+  /** A checkbox that selects every loaded notification of a day, or none of them once all are. */
+  private _dayCheck(localize: Localize, ids: string[]): TemplateResult {
+    const count = ids.filter((id) => this._selected.has(id)).length;
+    const all = count === ids.length;
+    return html`<button
+      class="day-check ${count ? "on" : ""}"
+      role="checkbox"
+      aria-checked=${all ? "true" : count ? "mixed" : "false"}
+      aria-label=${localize("select_day")}
+      title=${localize("select_day")}
+      @click=${() => this._toggleAll(ids)}
+    >
+      ${icon(all ? mdiCheckCircle : count ? mdiMinusCircle : mdiCheckboxBlankCircleOutline)}
+    </button>`;
+  }
+
+  /** Selects all of these notifications, or none of them once all are. */
+  private _toggleAll(ids: string[]): void {
+    const all = ids.length > 0 && ids.every((id) => this._selected.has(id));
+    const selected = new Set(this._selected);
+    for (const id of ids) {
+      if (all) selected.delete(id);
+      else selected.add(id);
+    }
+    this._selected = selected;
+  }
+
   private _selectAll(): void {
-    const shown = this._shown();
-    this._selected = this._selected.size === shown.length ? new Set() : new Set(shown.map((record) => record.id));
+    this._toggleAll(this._shown().map((record) => record.id));
   }
 
   /** The records on screen: by day, only those of open days loaded whole. */
@@ -685,6 +715,8 @@ export class NotificationJournalPanel extends LitElement {
   private _set(changes: Partial<Filters>): void {
     this._filters = { ...this._filters, ...changes };
     if ("newestFirst" in changes) store(ORDER_KEY, String(this._filters.newestFirst));
+    // A selection is made among what the list shows; another filter shows something else.
+    if (!Object.keys(changes).every((key) => key === "newestFirst")) this._selected = new Set();
     this.renderRoot.querySelector(".content")?.scrollTo({ top: 0 });
     this._rearrange(Object.keys(changes).every((key) => key === "newestFirst"));
   }
@@ -807,14 +839,15 @@ export class NotificationJournalPanel extends LitElement {
     const localize = this._localize;
     const showMenu = this.narrow || this._hass?.dockedSidebar === "always_hidden";
     if (this._selecting) {
-      const shown = this._shown().length;
-      const all = shown > 0 && this._selected.size === shown;
+      const shown = this._shown();
+      const all = shown.length > 0 && shown.every((record) => this._selected.has(record.id));
+      const count = shown.filter((record) => this._selected.has(record.id)).length;
       return html`
         <div class="toolbar selecting">
           <button class="icon-button" title=${localize("done")} @click=${this._endSelection}>
             ${icon(mdiClose, localize("done"))}
           </button>
-          <h1>${localize("selected", { count: this._selected.size })}</h1>
+          <h1 class=${count ? "" : "hint"}>${count ? localize("selected", { count }) : localize("select_hint")}</h1>
           <button
             class="toolbar-button"
             title=${localize(all ? "select_none" : "select_all")}
@@ -823,17 +856,20 @@ export class NotificationJournalPanel extends LitElement {
           >
             ${icon(all ? mdiSelectRemove : mdiSelectAll)}<span>${localize(all ? "select_none" : "select_all")}</span>
           </button>
-          <button
-            class="toolbar-button strong"
-            title=${localize(this._archived ? "restore" : "archive")}
-            aria-label=${localize(this._archived ? "restore" : "archive")}
-            ?disabled=${!this._selected.size}
-            @click=${this._archive}
-          >
-            ${icon(this._archived ? mdiArchiveArrowUpOutline : mdiArchiveArrowDownOutline)}<span
-              >${localize(this._archived ? "restore" : "archive")}</span
-            >
-          </button>
+          ${
+            count
+              ? html`<button
+                  class="toolbar-button strong"
+                  title=${localize(this._archived ? "restore_count" : "archive_count", { count })}
+                  aria-label=${localize(this._archived ? "restore_count" : "archive_count", { count })}
+                  @click=${this._archive}
+                >
+                  ${icon(this._archived ? mdiArchiveArrowUpOutline : mdiArchiveArrowDownOutline)}<span
+                    >${localize(this._archived ? "restore_count" : "archive_count", { count })}</span
+                  >
+                </button>`
+              : nothing
+          }
         </div>
         <div class="content">
           <div class="wrapper">${this._filterBar(localize)} ${this._body(localize)}</div>
@@ -915,7 +951,7 @@ export class NotificationJournalPanel extends LitElement {
         </select>
       </label>`;
     return html`
-      <div class="filters">
+      <div class="filters ${this._selecting ? "selecting" : ""}">
         <div class="tabs-row">
           <div class="tabs" role="group" aria-label=${localize("archive_view")}>
             ${[false, true].map(
@@ -1187,6 +1223,12 @@ export class NotificationJournalPanel extends LitElement {
         if (!collapsed) items.push({ record });
       }
     }
+    let day: { ids?: string[] } | undefined;
+    for (const item of items) {
+      if ("day" in item) day = item;
+      else if ("group" in item) day = undefined;
+      else if ("record" in item && day) (day.ids ??= []).push(item.record.id);
+    }
     return html`
       ${
         this._pending
@@ -1212,14 +1254,17 @@ export class NotificationJournalPanel extends LitElement {
                   : item.record.id,
           (item) =>
             "day" in item
-              ? html`<button
-                  class="section day ${item.collapsed ? "collapsed" : ""}"
-                  aria-expanded=${item.collapsed ? "false" : "true"}
-                  @click=${() => this._toggle(`day-${item.day}`)}
-                >
-                  ${icon(mdiChevronDown)}<span>${dayLabel(clock, localize, item.day)}</span>
-                  ${item.count === undefined ? nothing : html`<span class="group-count">${item.count}</span>`}
-                </button>`
+              ? html`<div class="day-row">
+                  ${this._selecting && item.ids ? this._dayCheck(localize, item.ids) : nothing}
+                  <button
+                    class="section day ${item.collapsed ? "collapsed" : ""}"
+                    aria-expanded=${item.collapsed ? "false" : "true"}
+                    @click=${() => this._toggle(`day-${item.day}`)}
+                  >
+                    ${icon(mdiChevronDown)}<span>${dayLabel(clock, localize, item.day)}</span>
+                    ${item.count === undefined ? nothing : html`<span class="group-count">${item.count}</span>`}
+                  </button>
+                </div>`
               : "waiting" in item
                 ? html`<p class="waiting">${this._dayLoads.get(item.waiting) ?? localize("loading")}</p>`
                 : "group" in item
@@ -1481,9 +1526,45 @@ export class NotificationJournalPanel extends LitElement {
     .section.collapsed > .icon {
       transform: rotate(-90deg);
     }
+    .day-row {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      margin-top: 14px;
+    }
+    .day-row:first-child,
+    .day-row:has(> .section.collapsed) + .day-row {
+      margin-top: 4px;
+    }
+    .day-check {
+      display: grid;
+      place-items: center;
+      width: 36px;
+      height: 36px;
+      padding: 0;
+      border: none;
+      border-radius: 50%;
+      background: none;
+      color: var(--secondary-text-color);
+      cursor: pointer;
+    }
+    .day-check.on {
+      color: var(--primary-color);
+    }
+    .day-check .icon {
+      width: 22px;
+      height: 22px;
+    }
+    .filters.selecting {
+      opacity: 0.6;
+    }
+    .toolbar h1.hint {
+      font-size: 1rem;
+      opacity: 0.85;
+    }
     .day {
       gap: 6px;
-      margin: 14px 0 0;
+      margin: 0;
       padding: 4px 0;
       background: none;
       font-size: 0.8rem;
@@ -1491,9 +1572,6 @@ export class NotificationJournalPanel extends LitElement {
       text-transform: uppercase;
       letter-spacing: 0.06em;
       color: var(--secondary-text-color);
-    }
-    .day:first-child {
-      margin-top: 4px;
     }
     .group {
       position: sticky;
