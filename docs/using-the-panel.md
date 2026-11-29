@@ -22,7 +22,7 @@ Grouped by automation: each automation, script or integration with its notificat
 
 ## What a card shows
 
-At the top of a card: where it came from and whom it reached, its status and the time. Below them the title and the message, then what it carried, and at the bottom its tag, *Details* and, for administrators, *Send to …*.
+At the top of a card: where it came from and whom it reached, its status and the time. Below them the title and the message, then what it carried, and at the bottom its tag, *Details* and, for administrators, the button to send it again (see [Sending again](sending-again.md)).
 
 - **Where it came from**: the automation or script that sent it, with a link to the exact trace of that run, the user who sent it by hand, or the custom integration that sent it from its own code.
 - **Whom it reached**: notify groups are resolved into the people and devices behind them; a person's current name and picture are shown, and automations, scripts and integrations appear under their current name.

@@ -36,7 +36,8 @@ import { originGlyph, originName } from "./record";
 import type { NotificationJournalStatistics } from "./statistics";
 import "./send";
 import "./statistics";
-import { controlStyles, surface } from "./styles";
+import { focusMenu, menu, type MenuItem } from "./menu";
+import { controlStyles, menuStyles } from "./styles";
 import type {
   Day,
   Facets,
@@ -780,10 +781,7 @@ export class NotificationJournalPanel extends LitElement {
 
   protected override updated(changed: PropertyValues): void {
     super.updated(changed);
-    if (changed.has("_menuOpen")) {
-      const target = this._menuOpen ? ".menu-item:not([disabled])" : changed.get("_menuOpen") ? ".menu-trigger" : "";
-      if (target) this.renderRoot.querySelector<HTMLElement>(target)?.focus();
-    }
+    focusMenu(this.renderRoot, changed, "_menuOpen", this._menuOpen, ".menu-trigger");
     if (this._days && !this._loading) void this._loadOpenDays();
     const sentinel = this.renderRoot.querySelector(".sentinel.auto");
     if (!sentinel) {
@@ -1057,65 +1055,45 @@ export class NotificationJournalPanel extends LitElement {
     const fold = sections.length > 1;
     if (!records && !fold) return nothing;
     const expand = fold && sections.every((section) => this._isCollapsed(section));
-    const item = (label: string, path: string, action: () => void, disabled = false) =>
-      html`<button
-        class="menu-item"
-        role="menuitem"
-        ?disabled=${disabled}
-        @click=${() => {
-          this._menuOpen = false;
-          action();
-        }}
-      >
-        ${icon(path)}<span>${label}</span>
-      </button>`;
-    const items = html`
-      ${
-        records
-          ? item(localize("select"), mdiCheckboxMultipleMarkedOutline, () => (this._selecting = true), this._exporting)
-          : nothing
-      }
-      ${
-        fold
-          ? item(
-              localize(expand ? "expand_all" : "collapse_all"),
-              expand ? mdiUnfoldMoreHorizontal : mdiUnfoldLessHorizontal,
-              () => this._foldEvery(!expand),
-            )
-          : nothing
-      }
-      ${
-        records
-          ? html`<hr />
-              ${item(localize("export_csv"), mdiTrayArrowDown, () => void this._export("csv"), this._exporting)}
-              ${item(localize("export_json"), mdiTrayArrowDown, () => void this._export("json"), this._exporting)}`
-          : nothing
-      }
-    `;
+    const label = localize("more_actions");
+    const items: (MenuItem | "divider" | undefined)[] = [
+      records
+        ? {
+            label: localize("select"),
+            path: mdiCheckboxMultipleMarkedOutline,
+            action: () => (this._selecting = true),
+            disabled: this._exporting,
+          }
+        : undefined,
+      fold
+        ? {
+            label: localize(expand ? "expand_all" : "collapse_all"),
+            path: expand ? mdiUnfoldMoreHorizontal : mdiUnfoldLessHorizontal,
+            action: () => this._foldEvery(!expand),
+          }
+        : undefined,
+      ...(records
+        ? [
+            "divider" as const,
+            ...(["csv", "json"] as const).map((format) => ({
+              label: localize(format === "csv" ? "export_csv" : "export_json"),
+              path: mdiTrayArrowDown,
+              action: () => void this._export(format),
+              disabled: this._exporting,
+            })),
+          ]
+        : []),
+    ];
     return html`<button
         class="icon-button menu-trigger"
-        title=${localize("more_actions")}
+        title=${label}
         aria-haspopup="menu"
         aria-expanded=${this._menuOpen ? "true" : "false"}
         @click=${() => (this._menuOpen = !this._menuOpen)}
       >
-        ${icon(mdiDotsVertical, localize("more_actions"))}
+        ${icon(mdiDotsVertical, label)}
       </button>
-      ${
-        this._menuOpen
-          ? html`<div class="menu-backdrop" @click=${() => (this._menuOpen = false)}></div>
-              <div
-                class="menu"
-                role="menu"
-                aria-label=${localize("more_actions")}
-                @keydown=${(event: KeyboardEvent) => {
-                  if (event.key === "Escape") this._menuOpen = false;
-                }}
-              >
-                ${items}
-              </div>`
-          : nothing
-      }`;
+      ${this._menuOpen ? menu(label, items, () => (this._menuOpen = false)) : nothing}`;
   }
 
   /** Save every notification the list shows, as its filters stand when the export starts, page by page, as a file. */
@@ -1299,6 +1277,7 @@ export class NotificationJournalPanel extends LitElement {
 
   static override styles = css`
     ${controlStyles}
+    ${menuStyles}
     :host {
       display: flex;
       flex-direction: column;
@@ -1341,52 +1320,9 @@ export class NotificationJournalPanel extends LitElement {
       padding: 16px 16px 32px;
       box-sizing: border-box;
     }
-    .menu-backdrop {
-      position: fixed;
-      inset: 0;
-      z-index: 4;
-    }
     .menu {
-      position: absolute;
       top: calc(100% - 8px);
       right: 8px;
-      z-index: 5;
-      min-width: 240px;
-      padding: 6px 0;
-      ${surface}
-      color: var(--primary-text-color);
-    }
-    .menu-item {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-      width: 100%;
-      min-height: 44px;
-      padding: 0 16px;
-      border: none;
-      background: none;
-      color: inherit;
-      font: inherit;
-      font-size: 0.9375rem;
-      text-align: left;
-      cursor: pointer;
-    }
-    .menu-item .icon {
-      width: 20px;
-      height: 20px;
-      color: var(--secondary-text-color);
-    }
-    .menu-item:hover {
-      background: color-mix(in srgb, currentColor 8%, transparent);
-    }
-    .menu-item[disabled] {
-      color: var(--disabled-text-color);
-      cursor: default;
-    }
-    .menu hr {
-      margin: 6px 0;
-      border: none;
-      border-top: 1px solid var(--divider-color);
     }
     .tabs-row {
       display: flex;

@@ -10,7 +10,7 @@ Notification Journal is a Home Assistant integration from the Marketplace. It ke
 ## Use it
 
 - [Using the panel](using-the-panel.md): the timeline and the view by automation, what a card shows, the statuses, search, filters, archive and export.
-- [Sending again](sending-again.md): send a failed notification again, or any notification to the targets you pick.
+- [Sending again](sending-again.md): send a notification again with one click, or to the recipients you pick.
 - [Statistics](statistics.md): who notifies how much and when.
 - [Automations](automations.md): events, the query action and the sensors.
 

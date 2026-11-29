@@ -345,7 +345,8 @@ async def ws_delete(hass: HomeAssistant, connection: websocket_api.ActiveConnect
 @websocket_api.require_admin
 @websocket_api.async_response
 async def ws_resend(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
-    """Send a failed notify notification again to what failed; administrators only."""
+    """Send a notify notification again as it was: a failed one only to what failed, any other to its channel again,
+    but no command to the Companion app that went out; administrators only."""
     if (scope := _store_and_scope(hass, connection, msg)) is None:
         return
     store, _ = scope
@@ -353,10 +354,17 @@ async def ws_resend(hass: HomeAssistant, connection: websocket_api.ActiveConnect
     if record is None:
         connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "Notification not found")
         return
-    if record.source != NOTIFY_DOMAIN or record.status not in FAILED:
-        connection.send_error(msg["id"], websocket_api.ERR_NOT_SUPPORTED, "Only a failed notify notification")
+    if record.source != NOTIFY_DOMAIN:
+        connection.send_error(msg["id"], websocket_api.ERR_NOT_SUPPORTED, "Only a notify notification")
         return
-    sent = await _send_each(hass, store, lambda: connection.context(msg), record.id, _calls_again(hass, record))
+    if is_command(record.message) and record.status not in FAILED:
+        connection.send_error(msg["id"], websocket_api.ERR_NOT_SUPPORTED, "A command to the Companion app is sent once")
+        return
+    sends = _calls_again(hass, record)
+    if not sends:
+        connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "Its recipients no longer exist")
+        return
+    sent = await _send_each(hass, store, lambda: connection.context(msg), record.id, sends)
     if errors := [error for error in sent if error]:
         connection.send_error(msg["id"], websocket_api.ERR_HOME_ASSISTANT_ERROR, "; ".join(errors))
         return
@@ -389,18 +397,23 @@ async def _send_each(
 
 
 def _calls_again(hass: HomeAssistant, record: NotificationRecord) -> list[SendCall]:
-    """The notify calls that send a failed notification again: to each failed member of a group once, else as it
-    was; notify entities through send_message, which takes text only."""
+    """The notify calls that send a notification again: to each failed member of a group once, else as it was;
+    notify entities through send_message, which takes text only, without those removed since. A channel that is gone
+    gives no call."""
     failed = list(dict.fromkeys(call.channel for call in record.inner_calls if call.error and not call.group))
     found = []
     for channel in failed or [record.channel]:
         entities = channel.split(CHANNEL_SEPARATOR)
-        if all(hass.states.get(entity) is not None for entity in entities):
+        service = channel.removeprefix(f"{NOTIFY_DOMAIN}.")
+        present = [entity for entity in entities if hass.states.get(entity) is not None]
+        if present and (len(present) == len(entities) or len(entities) > 1):
+            # Notify entities, of which those removed since are left out.
             found.append(
-                SendCall(NOTIFY_DOMAIN, SEND_MESSAGE, {**titled(record, record.message), ATTR_ENTITY_ID: entities})
+                SendCall(NOTIFY_DOMAIN, SEND_MESSAGE, {**titled(record, record.message), ATTR_ENTITY_ID: present})
             )
             continue
-        service = channel.removeprefix(f"{NOTIFY_DOMAIN}.")
+        if len(entities) > 1 or not hass.services.has_service(NOTIFY_DOMAIN, service):
+            continue
         data = {**titled(record, record.message), **deepcopy(record.data or {})}
         if record.group:
             for defaults in member_defaults(hass, record.group.removeprefix(f"{NOTIFY_DOMAIN}."), service):

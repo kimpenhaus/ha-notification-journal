@@ -1,21 +1,26 @@
 # Sending again
 
-Administrators can send a notification again from its card: a failed one to what failed, or any one to the targets they pick. Each send is recorded as a new notification that points to the one it repeats.
+Administrators send a notification again from its card with one button. For a notification sent through a notify action, *Send again* sends it as it was with one click, and its menu ▾ also offers *Send to others …*; for one that failed, the button is red and sends it only to what failed. Any other notification, such as one under the bell or a spoken announcement, has *Send to …*. Each send is recorded as a new notification that points to the one it repeats.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/send-menu-nordic-dark.png">
+  <img src="screenshots/send-menu-nordic-light.png" alt="The menu of Send again on a card" width="720">
+</picture>
 
 ## Send again
 
-Administrators can send a failed or partly failed notification again with *Send again*: Home Assistant calls the same action with the same text and data, buttons and tag included, for a group only to the members that failed, with what the group adds to their calls. Notify entities (`notify.send_message`) take text only, so they get title and message again. It is recorded as a new notification by hand that says it repeats a failed one; when the action fails again, that one is marked failed.
+*Send again*, or *To the same recipients* in its menu, calls the same action with the same text and data, buttons and tag included. A notification that failed in whole or in part goes only to what failed: for a group only to the members that failed, with what the group adds to their calls. Notify entities (`notify.send_message`) take text only, so they get title and message again. A command to the Companion app (`clear_notification`, `request_location_update` and the like) is sent again only when it failed. Notify entities removed since are left out. It is sent at once, without asking, and recorded as a new notification by hand that says it was sent again from an earlier one; when the action fails again, that one is marked failed.
 
-The status filter on *Failed*: a group notification that reached one phone and not the other, with the error at the member that failed and *Send again* for administrators.
+The status filter on *Failed*: a group notification that reached one phone and not the other, with the error at the member that failed and the red *Send again* for administrators.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="screenshots/failed-nordic-dark.png">
   <img src="screenshots/failed-nordic-light.png" alt="A partly failed notification" width="720">
 </picture>
 
-## Send to …
+## Send to others
 
-*Send to …* on any card opens a dialog for administrators to send the notification again to targets they pick, several at once, after asking once more:
+*Send to others …* in the menu of *Send again*, or *Send to …* on a card without it, opens a dialog for administrators to send the notification to recipients they pick, several at once, after asking once more:
 
 | Target | Receives |
 |--------|----------|
