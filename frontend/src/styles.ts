@@ -187,6 +187,8 @@ export const menuStyles = css`
     color: var(--primary-text-color);
   }
   .menu-item {
+    box-sizing: border-box;
+    text-decoration: none;
     display: flex;
     align-items: center;
     gap: 12px;

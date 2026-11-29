@@ -1,6 +1,6 @@
 # Notification Journal documentation
 
-Notification Journal is a Home Assistant integration from the Marketplace. It keeps a journal of every notification your home sends and shows it in a sidebar panel. These pages explain how to set it up and use it; the [README](../README.md) gives the overview.
+Notification Journal is a Home Assistant integration from the Marketplace. It keeps a journal of every notification your home sends and shows it in a sidebar panel. These pages explain how to set it up and use it; the [README](../README.md) gives the overview. They describe the latest state: what is new here may come with the next release, which the [changelog](../CHANGELOG.md) lists.
 
 ## Get started
 

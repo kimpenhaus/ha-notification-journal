@@ -18,6 +18,7 @@ import {
   mdiChevronDown,
   mdiClose,
   mdiFilterRemoveOutline,
+  mdiHelpCircleOutline,
   mdiInboxOutline,
   mdiMagnify,
   mdiMenu,
@@ -65,6 +66,8 @@ const EXPORT_PAGE = 200;
 const SEARCH_DELAY = 300;
 const SUBSCRIBE_RETRY = 5000;
 const PERIODS: Record<Exclude<Period, "">, number> = { day: 1, week: 7, month: 30, quarter: 90 };
+/** The user docs, opened by *Help* in the menu; `documentation` in manifest.json names the same address. */
+const DOCS_URL = "https://github.com/kimpenhaus/ha-notification-journal/blob/main/docs/README.md";
 const STATUS_FILTERS: StatusFilter[] = ["failed", "answered"];
 const DEFAULT_FILTERS: Filters = {
   text: "",
@@ -812,8 +815,7 @@ export class NotificationJournalPanel extends LitElement {
 
   protected override willUpdate(changed: PropertyValues): void {
     super.willUpdate(changed);
-    const shown =
-      this._screen === "list" && !this._selecting && (this._records.length > 0 || this._sections().length > 1);
+    const shown = this._screen === "list" && !this._selecting;
     if (this._menuOpen && !shown) this._menuOpen = false;
   }
 
@@ -1090,12 +1092,11 @@ export class NotificationJournalPanel extends LitElement {
     `;
   }
 
-  /** The toolbar's menu: select, fold every section, export; only what applies to the list as it stands. */
-  private _menu(localize: Localize): TemplateResult | typeof nothing {
+  /** The toolbar's menu: select, fold every section and export as far as they apply to the list, and *Help*. */
+  private _menu(localize: Localize): TemplateResult {
     const records = this._records.length > 0;
     const sections = this._sections();
     const fold = sections.length > 1;
-    if (!records && !fold) return nothing;
     const expand = fold && sections.every((section) => this._isCollapsed(section));
     const label = localize("more_actions");
     const items: (MenuItem | "divider" | undefined)[] = [
@@ -1125,6 +1126,12 @@ export class NotificationJournalPanel extends LitElement {
             })),
           ]
         : []),
+      "divider",
+      {
+        label: localize("help"),
+        path: mdiHelpCircleOutline,
+        href: DOCS_URL,
+      },
     ];
     return html`<button
         class="icon-button menu-trigger"
