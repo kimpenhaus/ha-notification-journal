@@ -1,12 +1,12 @@
 # Statistics
 
-The chart button in the panel's toolbar opens the statistics: who notifies how much and when, by day, week, month or year.
+The chart button in the panel's toolbar opens the statistics: who notifies how much and when, by day, week, month or year. The period shown is the heading; the arrows beside it go to the one before or after.
 
-- *Notifications*: the total, compared with the period before.
-- *Answered*: the share of answered notifications with buttons.
+- *Notifications*: the total, with its change against the period before.
+- *Answered*: the share of answered notifications with buttons, also as a bar.
 - *At night (22–7)*: notifications between 10 pm and 7 am.
 - *Bursts*: quarter hours with five or more from one origin.
-- *Failed*: failed notifications compared with the period before.
+- *Failed*: failed notifications, with their change against the period before: green when there were fewer, red when more.
 - *History*: the notifications by origin over the period.
 - *When*: a heatmap of weekday and hour.
 - *Who*: a ranking of origins.

@@ -462,8 +462,8 @@ export class NotificationJournalPanel extends LitElement {
   }
 
   private async _archive(): Promise<void> {
-    const shown = new Set(this._shown().map((record) => record.id));
-    const ids = [...this._selected].filter((id) => shown.has(id));
+    const loaded = new Set(this._records.map((record) => record.id));
+    const ids = [...this._selected].filter((id) => loaded.has(id));
     if (!ids.length) return;
     this._notice = undefined;
     try {
@@ -495,8 +495,8 @@ export class NotificationJournalPanel extends LitElement {
       class="day-check ${count ? "on" : ""}"
       role="checkbox"
       aria-checked=${all ? "true" : count ? "mixed" : "false"}
-      aria-label=${localize("select_day")}
-      title=${localize("select_day")}
+      aria-label=${localize(all ? "deselect_day" : "select_day")}
+      title=${localize(all ? "deselect_day" : "select_day")}
       @click=${() => this._toggleAll(ids)}
     >
       ${icon(all ? mdiCheckCircle : count ? mdiMinusCircle : mdiCheckboxBlankCircleOutline)}
@@ -520,7 +520,13 @@ export class NotificationJournalPanel extends LitElement {
 
   /** The records on screen: by day, only those of open days loaded whole. */
   private _shown(): NotificationRecord[] {
-    if (!this._days) return this._records;
+    if (!this._days) {
+      const clock = this._clock;
+      const byOrigin = this._view === "origin";
+      return this._records.filter(
+        (record) => !this._isCollapsed(byOrigin ? `group-${groupKey(record)}` : `day-${dayKey(clock, record.time)}`),
+      );
+    }
     const byDay = this._recordsByDay();
     return this._days
       .filter((day) => !this._isCollapsed(`day-${day.day}`) && this._loaded(day))
@@ -841,7 +847,7 @@ export class NotificationJournalPanel extends LitElement {
     if (this._selecting) {
       const shown = this._shown();
       const all = shown.length > 0 && shown.every((record) => this._selected.has(record.id));
-      const count = shown.filter((record) => this._selected.has(record.id)).length;
+      const count = this._records.filter((record) => this._selected.has(record.id)).length;
       return html`
         <div class="toolbar selecting">
           <button class="icon-button" title=${localize("done")} @click=${this._endSelection}>
@@ -951,7 +957,7 @@ export class NotificationJournalPanel extends LitElement {
         </select>
       </label>`;
     return html`
-      <div class="filters ${this._selecting ? "selecting" : ""}">
+      <div class="filters ${this._selecting ? "selecting" : ""}" ?inert=${this._selecting}>
         <div class="tabs-row">
           <div class="tabs" role="group" aria-label=${localize("archive_view")}>
             ${[false, true].map(
