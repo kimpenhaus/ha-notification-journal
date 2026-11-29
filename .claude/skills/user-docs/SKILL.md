@@ -60,15 +60,16 @@ The screenshots in `docs/screenshots/` are rendered from made-up data with a moc
 |------|------|
 | `scripts/screenshots/readme-data.js` | The made-up household (Alex and Sam): records, targets, statistics. Extend it for a new feature; keep it believable and free of real data. |
 | `scripts/screenshots/readme.html` | Mock `hass` with the Nordic theme's variables, light and dark; answers the panel's websocket calls from the data. |
-| `scripts/screenshots/render.mjs` | The shots: for each, a viewport, the clicks that bring the panel into the state shown (`actions`), and where to cut (`lastWholeCard`, or a function). Then `frame()` puts each into a browser window, quantised to a palette. Its clock is fixed to Saturday, 21 November 2026, 16:40 UTC. |
+| `scripts/screenshots/shots.mjs` | The list: `shots`, each the panel in one state (viewport, the clicks that bring it there in `actions`, extra `query` for `readme.html`, where it ends in `bottom`), and `pictures`, each a layout of `frame.html` with one or two shots, named `<name>-<theme>.png` in `docs/screenshots/`. |
+| `scripts/screenshots/render.mjs` | Renders the pictures from the list, both themes, quantised to a palette. Its clock is fixed to Saturday, 21 November 2026, 16:40 UTC. |
 | `scripts/screenshots/frame.html` | The layouts `window`, `hero` (computer and phone) and `social` (1280 × 640). |
 
 To add or change one:
 
 1. Add the data it needs to `readme-data.js`.
-2. Add or change the shot in `render.mjs`: a `shot(…)` in the loop over the themes and a `frame(…)` for it, named `<view>-nordic-<theme>.png`. A new look gets a new name, because browsers keep showing a cached picture under an old one.
-3. Build the panel and render, Docker needed: `cd frontend && npm ci && npm run build && cd .. && scripts/screenshots/render.sh`. It renders all shots and prints the console errors of the panel, which must be none.
-4. Look at every picture that changed, light and dark (open the PNG), as a reader would: the state is the one the text describes, nothing is cut in half, no real data. Keep the files small: `frame()` quantises them; compare sizes with `git diff --stat`.
+2. Add or change the shot and its picture in `shots.mjs`; the picture is named `<view>-nordic`. A new look gets a new name, because browsers keep showing a cached picture under an old one.
+3. Build the panel and render, Docker needed: `cd frontend && npm ci && npm run build && cd .. && scripts/screenshots/render.sh <name>…`. A name selects the pictures and shots it starts, and every picture built from a selected shot is rendered with it (`render.sh timeline` → the timeline, the hero and the social preview); without names it renders all. It fails on any console error of the panel.
+4. Look at every picture that changed, light and dark (open the PNG), as a reader would: the state is the one the text describes, nothing is cut in half, no real data. Keep the files small: `frame()` quantises them; compare sizes with `git diff --stat`. Rendering again gives slightly different bytes for the same picture: commit only the pictures whose content changed, and `git restore` the others.
 5. Show it on its page in both variants:
 
    ```html

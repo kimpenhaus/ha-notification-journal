@@ -1,0 +1,61 @@
+// The screenshots of the README and the user docs. A shot is the panel in one state, rendered for each theme; a
+// picture frames one or two shots and becomes docs/screenshots/<name>-<theme>.png.
+
+const group = async (page) => {
+  await page.locator("button.chip.group").first().click();
+};
+const byOrigin = async (page) => {
+  await page.locator(".view button").nth(1).click();
+  await page.waitForTimeout(300);
+  await page.getByRole("button", { name: "Collapse all" }).click();
+  await page.locator("button.section.group").nth(1).click();
+};
+const failed = async (page) => {
+  await page.locator("select:has(option[value=failed])").selectOption("failed");
+  await page.locator("notification-journal-record").nth(2).waitFor({ state: "detached" });
+  await group(page);
+};
+const sendTo = async (page) => {
+  await page.locator(".send-to").first().click();
+  await page.waitForSelector("notification-journal-send dialog[open] fieldset");
+  await page.locator("notification-journal-send label.option", { hasText: "Sam's phone" }).click();
+  await page.locator("notification-journal-send label.option", { hasText: "Kitchen speaker" }).click();
+};
+const statistics = async (page) => {
+  await page.locator('button[title="Statistics"]').click();
+  await page.waitForSelector("notification-journal-statistics .stats");
+  await page.locator("notification-journal-statistics .hit").nth(5).hover();
+};
+const statisticsEnd = async (page) => {
+  const box = await page.locator("notification-journal-statistics .stats").boundingBox();
+  return box.y + box.height + 32;
+};
+
+/**
+ * Each shot: the viewport, the clicks that bring the panel into the state shown (`actions`), extra query parameters
+ * for readme.html (`query`), and where it ends (`bottom`): the last whole card by default, a function, or null for
+ * the whole viewport.
+ */
+export const shots = {
+  timeline: { viewport: { width: 1280, height: 1250 }, actions: group },
+  automations: { viewport: { width: 1280, height: 1100 }, actions: byOrigin },
+  failed: { viewport: { width: 1280, height: 900 }, actions: failed },
+  send: { viewport: { width: 1280, height: 1000 }, actions: sendTo, bottom: null },
+  statistics: { viewport: { width: 1280, height: 1400 }, actions: statistics, bottom: statisticsEnd },
+  mobile: { viewport: { width: 390, height: 844 }, query: "narrow=1", bottom: null },
+};
+
+/**
+ * Each picture: a layout of frame.html with its shots (`a`, `b`), the themes it is made in (both by default) and its
+ * scale (1.25 by default, sharp enough for a retina display).
+ */
+export const pictures = [
+  { name: "hero-nordic", layout: "hero", a: "timeline", b: "mobile" },
+  ...["timeline", "automations", "failed", "send", "statistics"].map((view) => ({
+    name: `${view}-nordic`,
+    layout: "window",
+    a: view,
+  })),
+  // GitHub shows the social preview at 1280 × 640 and takes it only by hand, under Settings → General.
+  { name: "social-preview-nordic", layout: "social", a: "timeline", b: "mobile", themes: ["light"], scale: 1 },
+];
