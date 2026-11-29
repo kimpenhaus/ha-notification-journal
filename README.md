@@ -41,7 +41,7 @@ Home Assistant forgets a notification the moment it is sent. Notification Journa
   </tr>
   <tr>
     <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/send-nordic-dark.png"><img src="docs/screenshots/send-nordic-light.png" alt="Sending a notification again to a phone and a speaker" width="400"></picture></td>
-    <td width="50%"><h3>Act on it</h3>Send a notification again with one click, or to others: a phone, a speaker or a voice satellite. Search, filter, archive and export.<br><br><a href="https://github.com/kimpenhaus/ha-notification-journal/blob/main/docs/sending-again.md">Sending again →</a></td>
+    <td width="50%"><h3>Act on it</h3>Send a notification again to the same recipients, or to others: a phone, a speaker or a voice satellite. Search, filter, archive and export.<br><br><a href="https://github.com/kimpenhaus/ha-notification-journal/blob/main/docs/sending-again.md">Sending again →</a></td>
   </tr>
   <tr>
     <td width="50%"><h3>See the patterns</h3>Who notifies how much and when, by day, week, month or year, compared with the period before.<br><br><a href="https://github.com/kimpenhaus/ha-notification-journal/blob/main/docs/statistics.md">Statistics →</a></td>
