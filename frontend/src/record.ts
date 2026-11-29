@@ -285,7 +285,7 @@ export class NotificationJournalRecord extends LitElement {
               >
             </span>
           </div>
-          <h3>${title}</h3>
+          <h3 class=${record.title ? "" : "untitled"}>${title}</h3>
           ${this._message()} ${this._statusNote(statusText)}
           ${record.error ? errorLine(record.error) : this._failedCalls()}
           ${record.resent_from ? statusNote(this.localize("resent_note")) : nothing} ${this._sentAgain()}
@@ -857,7 +857,7 @@ export class NotificationJournalRecord extends LitElement {
         --status-color: var(--secondary-text-color);
         display: flex;
         gap: 14px;
-        padding: 10px 16px 6px;
+        padding: 12px 20px 8px;
         ${surface}
       }
       .card.bell-open {
@@ -971,12 +971,17 @@ export class NotificationJournalRecord extends LitElement {
         margin-left: auto;
       }
       h3 {
-        margin: 2px 0 0;
-        font-size: 1rem;
-        font-weight: 500;
-        line-height: 1.4;
+        margin: 10px 0 0;
+        font-size: 1.25rem;
+        font-weight: 600;
+        line-height: 1.35;
         color: var(--primary-text-color);
         overflow-wrap: anywhere;
+      }
+      h3.untitled {
+        font-size: 1rem;
+        font-weight: 500;
+        color: var(--secondary-text-color);
       }
       time {
         flex: none;
@@ -996,10 +1001,10 @@ export class NotificationJournalRecord extends LitElement {
         background: color-mix(in srgb, var(--status-color) 14%, transparent);
       }
       .message {
-        margin: 4px 0 0;
+        margin: 6px 0 0;
         max-width: 75ch;
         color: var(--primary-text-color);
-        font-size: 1rem;
+        font-size: 1.0625rem;
         white-space: pre-wrap;
         overflow-wrap: anywhere;
         line-height: 1.55;
@@ -1412,7 +1417,9 @@ export class NotificationJournalRecord extends LitElement {
         flex-wrap: wrap;
         align-items: center;
         gap: 4px 8px;
-        margin-top: 8px;
+        margin-top: 14px;
+        padding-top: 8px;
+        border-top: 1px solid var(--divider-color);
       }
       .more.details {
         margin-left: auto;
@@ -1502,7 +1509,7 @@ export class NotificationJournalRecord extends LitElement {
       @media (max-width: 600px) {
         .card {
           gap: 10px;
-          padding: 8px 12px 4px;
+          padding: 10px 14px 8px;
         }
         .check {
           width: 30px;
