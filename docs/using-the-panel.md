@@ -22,6 +22,8 @@ Grouped by automation: each automation, script or integration with its notificat
 
 ## What a card shows
 
+At the top of a card: where it came from and whom it reached, its status and the time. Below them the title and the message, then what it carried, and at the bottom its tag, *Details* and, for administrators, *Send to …*.
+
 - **Where it came from**: the automation or script that sent it, with a link to the exact trace of that run, the user who sent it by hand, or the custom integration that sent it from its own code.
 - **Whom it reached**: notify groups are resolved into the people and devices behind them; a person's current name and picture are shown, and automations, scripts and integrations appear under their current name.
 - **The answers**: the buttons of an actionable notification in the Companion app, which one was tapped, by whom and when, and the text typed into a reply button. Everyone sees their own answers; administrators see all.
@@ -31,11 +33,11 @@ Grouped by automation: each automation, script or integration with its notificat
 
 ## Status
 
-Every card shows a status:
+A card shows its status beside the time; one that was simply sent shows none:
 
 | Status | Meaning |
 |--------|---------|
-| Sent | Home Assistant sent the notification. The Companion app does not report delivery, so *sent* is as far as Home Assistant knows. |
+| Sent | Home Assistant sent the notification; the card shows no status then. The Companion app does not report delivery, so *sent* is as far as Home Assistant knows. |
 | Open | A notification under the bell that is still there. |
 | Dismissed | Removed from the bell, with the time and who did it. |
 | Replaced | Home Assistant replaced it under the bell with a newer one of the same ID, or a newer notification with the same tag replaced it on the phones (see [Tags](how-it-records.md#tags)). |
@@ -48,7 +50,7 @@ Every card shows a status:
 
 Full-text search over title, message, recipients and origin; filters for failed or answered notifications, origin, period and tag.
 
-The status filter offers what you look for: *Failed* (failed in whole or in part) and *Answered* (someone tapped a button; a user who sees only their own notifications gets those they answered). The other statuses show on the cards.
+The status filter offers what you look for: *Failed* (failed in whole or in part) and *Answered* (someone tapped a button; a user who sees only their own notifications gets those they answered). The other statuses show on the cards, beside the time.
 
 ## Archive
 

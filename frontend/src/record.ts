@@ -8,15 +8,11 @@ import {
   mdiAccountMultipleOutline,
   mdiAccountOutline,
   mdiAlertCircleOutline,
-  mdiAlertOutline,
-  mdiBellCheckOutline,
   mdiBellOutline,
-  mdiBellRemoveOutline,
   mdiBullhornOutline,
   mdiCellphone,
   mdiChatOutline,
   mdiCheck,
-  mdiCheckAll,
   mdiCheckboxBlankCircleOutline,
   mdiCheckCircle,
   mdiChevronDown,
@@ -30,10 +26,8 @@ import {
   mdiReplay,
   mdiRobotOutline,
   mdiScriptTextOutline,
-  mdiSendCheckOutline,
   mdiSendOutline,
   mdiSpeaker,
-  mdiSwapHorizontal,
   mdiTagOutline,
   mdiVideoOutline,
   mdiVolumeHigh,
@@ -52,19 +46,10 @@ import {
 } from "./media";
 import { controlStyles, surface } from "./styles";
 import { errorMessage, showWhenReady } from "./util";
-import type { Answer, NotificationRecord, Origin, OriginKind, Recipient, Status } from "./types";
+import type { Answer, NotificationRecord, Origin, OriginKind, Recipient } from "./types";
 
 const BELL = "persistent_notification";
 const SPEECH = "speech";
-const STATUS_ICONS: Record<Status, string> = {
-  sent: mdiSendCheckOutline,
-  delivered: mdiCheckAll,
-  failed: mdiAlertCircleOutline,
-  partial: mdiAlertOutline,
-  dismissed: mdiBellCheckOutline,
-  replaced: mdiSwapHorizontal,
-  withdrawn: mdiBellRemoveOutline,
-};
 
 const ORIGIN_ICONS: Record<OriginKind, string> = {
   automation: mdiRobotOutline,
@@ -252,57 +237,62 @@ export class NotificationJournalRecord extends LitElement {
     const open = record.source === BELL && record.status === "sent";
     const spoken = record.source === SPEECH || spokenText(record) !== undefined;
     const statusText = open ? localize("status_open") : localize(`status_${record.status}`);
-    const statusIcon = open
-      ? mdiBellOutline
-      : spoken && record.status === "sent"
-        ? mdiBullhornOutline
-        : STATUS_ICONS[record.status];
     const title = record.title || localize(spoken ? "untitled_speech" : "untitled");
     const answered = record.status === "sent" && record.answers.length > 0;
+    const plain = record.status === "sent" && !open && !answered;
     return html`
       <article
-        class="card ${record.status} ${answered ? "answered" : ""} ${this.selectable ? "selectable" : ""} ${
+        class="card ${open ? "bell-open" : record.status} ${answered ? "answered" : ""} ${this.selectable ? "selectable" : ""} ${
           this.selected ? "selected" : ""
         }"
         @click=${this._clicked}
       >
-        <div class="side">
-          ${
-            this.selectable
-              ? html`<div
-                  class="check"
-                  role="checkbox"
-                  aria-checked=${this.selected ? "true" : "false"}
-                  aria-label=${title}
-                >
-                  ${icon(this.selected ? mdiCheckCircle : mdiCheckboxBlankCircleOutline)}
-                </div>`
-              : html`<div class="status" title=${statusText}>${icon(statusIcon, statusText)}</div>`
-          }
-        </div>
+        ${
+          this.selectable
+            ? html`<div
+                class="check"
+                role="checkbox"
+                aria-checked=${this.selected ? "true" : "false"}
+                aria-label=${title}
+              >
+                ${icon(this.selected ? mdiCheckCircle : mdiCheckboxBlankCircleOutline)}
+              </div>`
+            : nothing
+        }
         <div class="body">
-          <header>
-            <h3>${title}</h3>
-            ${
-              answered
-                ? html`<span class="badge">${localize("status_answered")}</span>`
-                : record.status === "sent"
-                  ? nothing
-                  : html`<span class="badge">${statusText}</span>`
-            }
-            <time datetime=${record.time} title=${dateTimeText(this.clock, record.time)}
-              >${this.showDate ? shortDateTimeText(this.clock, record.time) : timeText(this.clock, record.time)}</time
-            >
-          </header>
-          <div class="indent">
-            ${this._message()} ${this._statusNote(statusText)}
-            ${record.error ? errorLine(record.error) : this._failedCalls()}
-            ${record.resent_from ? statusNote(this.localize("resent_note")) : nothing} ${this._sendAgain()}
-            ${this._media()} ${this._buttons()}
-            <div class="chips">${this._origin()} ${this._route()} ${this._tag()}</div>
-            ${this._calls ? this._innerCalls() : nothing} ${this._details ? this._detailList() : nothing}
+          <div class="meta">
+            <span class="who">
+              ${this._origin()} ${this._route()}
+              ${
+                spoken
+                  ? html`<span class="spoken" title=${localize("untitled_speech")}
+                      >${icon(mdiBullhornOutline, localize("untitled_speech"))}</span
+                    >`
+                  : nothing
+              }
+            </span>
+            <span class="stamp">
+              ${plain ? nothing : html`<span class="badge">${answered ? localize("status_answered") : statusText}</span>`}
+              <time datetime=${record.time} title=${dateTimeText(this.clock, record.time)}
+                >${this.showDate ? shortDateTimeText(this.clock, record.time) : timeText(this.clock, record.time)}</time
+              >
+            </span>
           </div>
+          <h3>${title}</h3>
+          ${this._message()} ${this._statusNote(statusText)}
+          ${record.error ? errorLine(record.error) : this._failedCalls()}
+          ${record.resent_from ? statusNote(this.localize("resent_note")) : nothing} ${this._sendAgain()}
+          ${this._media()} ${this._buttons()} ${this._calls ? this._innerCalls() : nothing}
+          ${this._details ? this._detailList() : nothing}
           <div class="footer">
+            ${this._tag()}
+            <button
+              class="more details ${this._details ? "open" : ""}"
+              aria-expanded=${this._details ? "true" : "false"}
+              @click=${() => (this._details = !this._details)}
+            >
+              ${localize(this._details ? "hide_details" : "show_details")}${icon(mdiChevronDown)}
+            </button>
             ${
               this.sendTo
                 ? html`<button class="more send-to" @click=${() => this.sendTo!(record)}>
@@ -310,13 +300,6 @@ export class NotificationJournalRecord extends LitElement {
                   </button>`
                 : nothing
             }
-            <button
-              class="more ${this._details ? "open" : ""}"
-              aria-expanded=${this._details ? "true" : "false"}
-              @click=${() => (this._details = !this._details)}
-            >
-              ${localize(this._details ? "hide_details" : "show_details")}${icon(mdiChevronDown)}
-            </button>
           </div>
         </div>
       </article>
@@ -684,6 +667,7 @@ export class NotificationJournalRecord extends LitElement {
     return html`<button
       class="chip route group ${this._calls ? "open" : ""}"
       aria-expanded=${this._calls ? "true" : "false"}
+      aria-controls="calls"
       title=${countText(this.localize, count, "inner_calls_one", "inner_calls")}
       @click=${() => (this._calls = !this._calls)}
     >
@@ -723,7 +707,7 @@ export class NotificationJournalRecord extends LitElement {
 
   private _innerCalls(): TemplateResult {
     const calls = this.record.inner_calls;
-    return html`<section class="calls">
+    return html`<section class="calls" id="calls">
       <h4>${countText(this.localize, calls.length, "inner_calls_one", "inner_calls")}</h4>
       <ul>
         ${calls.map(
@@ -778,12 +762,14 @@ export class NotificationJournalRecord extends LitElement {
         display: block;
       }
       .card {
-        --status-color: var(--info-color);
+        --status-color: var(--secondary-text-color);
         display: flex;
         gap: 14px;
-        padding: 14px 16px 6px;
+        padding: 10px 16px 6px;
         ${surface}
-        border-left: 4px solid var(--status-color);
+      }
+      .card.bell-open {
+        --status-color: var(--info-color);
       }
       .card.delivered,
       .card.answered {
@@ -794,11 +780,6 @@ export class NotificationJournalRecord extends LitElement {
       }
       .card.partial {
         --status-color: var(--warning-color);
-      }
-      .card.dismissed,
-      .card.replaced,
-      .card.withdrawn {
-        --status-color: var(--secondary-text-color);
       }
       .message a {
         color: var(--primary-color);
@@ -815,15 +796,6 @@ export class NotificationJournalRecord extends LitElement {
         font-size: 0.85rem;
         color: var(--secondary-text-color);
       }
-      .side {
-        flex: none;
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        justify-content: space-between;
-        gap: 12px;
-        padding-bottom: 8px;
-      }
       .card.selectable {
         cursor: pointer;
         user-select: none;
@@ -833,6 +805,8 @@ export class NotificationJournalRecord extends LitElement {
         background: color-mix(in srgb, var(--primary-color) 8%, var(--card-background-color));
       }
       .check {
+        flex: none;
+        margin-top: 2px;
         display: grid;
         place-items: center;
         width: 36px;
@@ -846,41 +820,69 @@ export class NotificationJournalRecord extends LitElement {
         width: 26px;
         height: 26px;
       }
-      .status {
-        flex: none;
-        display: grid;
-        place-items: center;
-        width: 36px;
-        height: 36px;
-        border-radius: 50%;
-        color: var(--status-color);
-        background: color-mix(in srgb, var(--status-color) 14%, transparent);
-      }
       .icon {
         width: 18px;
         height: 18px;
         fill: currentColor;
         flex: none;
       }
-      .status .icon {
-        width: 20px;
-        height: 20px;
-      }
       .body {
         flex: 1;
         min-width: 0;
       }
-      header {
+      .meta {
         display: flex;
-        align-items: baseline;
+        align-items: flex-start;
         gap: 8px;
+        padding-top: 4px;
+        min-height: 32px;
+      }
+      .meta .chip {
+        min-width: 0;
+        min-height: 26px;
+        font-size: 0.8125rem;
+        color: var(--secondary-text-color);
+      }
+      .meta .chip.recipient,
+      .meta .chip.route:not(.group) {
+        padding-left: 0;
+        border-color: transparent;
+        background: none;
+      }
+      .meta .chip > span {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .meta .avatar {
+        width: 20px;
+        height: 20px;
+      }
+      .who {
+        flex: 1;
+        min-width: 0;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 4px 8px;
+      }
+      .spoken {
+        display: inline-flex;
+        color: var(--secondary-text-color);
+      }
+      .stamp {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-height: 28px;
+        margin-left: auto;
       }
       h3 {
-        flex: 1;
-        margin: 0;
-        font-size: 1.12rem;
+        margin: 2px 0 0;
+        font-size: 1rem;
         font-weight: 500;
-        line-height: 1.35;
+        line-height: 1.4;
         color: var(--primary-text-color);
         overflow-wrap: anywhere;
       }
@@ -902,11 +904,13 @@ export class NotificationJournalRecord extends LitElement {
         background: color-mix(in srgb, var(--status-color) 14%, transparent);
       }
       .message {
-        margin: 8px 0 0;
+        margin: 4px 0 0;
+        max-width: 75ch;
         color: var(--primary-text-color);
+        font-size: 1rem;
         white-space: pre-wrap;
         overflow-wrap: anywhere;
-        line-height: 1.45;
+        line-height: 1.55;
       }
       .message.clamp {
         display: -webkit-box;
@@ -928,9 +932,6 @@ export class NotificationJournalRecord extends LitElement {
         color: var(--error-color);
         background: color-mix(in srgb, var(--error-color) 10%, transparent);
         overflow-wrap: anywhere;
-      }
-      .indent {
-        padding-left: 14px;
       }
       .actions {
         display: grid;
@@ -1007,10 +1008,6 @@ export class NotificationJournalRecord extends LitElement {
         display: flex;
         flex-wrap: wrap;
         gap: 6px;
-        margin-top: 16px;
-      }
-      .chips.recipients {
-        margin-top: 8px;
       }
       .chip.tag {
         color: var(--secondary-text-color);
@@ -1253,9 +1250,6 @@ export class NotificationJournalRecord extends LitElement {
       li + li {
         border-top: 1px solid var(--divider-color);
       }
-      li .chips {
-        margin: 0;
-      }
       li .recipient {
         background: var(--card-background-color);
       }
@@ -1317,7 +1311,6 @@ export class NotificationJournalRecord extends LitElement {
         display: flex;
         align-items: center;
         gap: 2px;
-        margin: 6px 0 0 auto;
         padding: 4px 6px;
         border: none;
         border-radius: 6px;
@@ -1338,11 +1331,16 @@ export class NotificationJournalRecord extends LitElement {
       }
       .footer {
         display: flex;
+        flex-wrap: wrap;
         align-items: center;
+        gap: 4px 8px;
+        margin-top: 8px;
+      }
+      .more.details {
+        margin-left: auto;
       }
       .more.send-to {
         gap: 4px;
-        margin-left: 0;
       }
       .send-to .icon {
         width: 16px;
@@ -1356,15 +1354,11 @@ export class NotificationJournalRecord extends LitElement {
       @media (max-width: 600px) {
         .card {
           gap: 10px;
-          padding: 12px 12px 4px;
+          padding: 8px 12px 4px;
         }
-        .status,
         .check {
           width: 30px;
           height: 30px;
-        }
-        .indent {
-          padding-left: 8px;
         }
       }
     `,
