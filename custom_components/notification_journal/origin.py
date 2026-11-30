@@ -4,8 +4,11 @@ from __future__ import annotations
 
 from contextvars import ContextVar
 from dataclasses import replace
+from datetime import datetime
 
 from homeassistant.components.persistent_notification import DOMAIN as PN_DOMAIN
+from homeassistant.components.trace.const import DATA_TRACE
+from homeassistant.components.trace.models import BaseTrace
 from homeassistant.core import Context, HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.frame import MissingIntegrationFrame, get_integration_frame
@@ -30,15 +33,14 @@ a replayed call comes from its recorded context instead of the trace and the cal
 def resolve_origin(hass: HomeAssistant, context: Context) -> Origin:
     """Return the origin of a service call that is running right now.
 
-    Home Assistant keeps the trace of the running automation or script in a context variable; it
-    is still set while the listeners of the call_service event run, also for the calls a notify
-    group makes for its members. Those listeners run inside the call, so without an automation,
-    script or user the call stack still holds the integration that made it.
+    The automation or script that made the call is the run in its context (`_run`). Without one, the user of the
+    context, else the integration on the call stack: the listeners of the call_service event usually run inside the
+    call.
     """
     if (replayed := replayed_origins.get()) is not None:
         return _replayed_origin(replayed, context)
-    if (trace_id := trace_id_get()) is not None:
-        key, run_id = trace_id
+    if (run := _run(hass, context)) is not None:
+        key, run_id = run
         domain, _, item_id = key.partition(".")
         if domain in KINDS:
             entity_id = er.async_get(hass).async_get_entity_id(domain, domain, item_id)
@@ -54,6 +56,34 @@ def resolve_origin(hass: HomeAssistant, context: Context) -> Origin:
     if context.user_id:
         return Origin(kind=OriginKind.USER, user_id=context.user_id)
     return _calling_integration(hass)
+
+
+def _run(hass: HomeAssistant, context: Context) -> tuple[str, str] | None:
+    """Return the trace key and run id of the automation or script whose run made a call in this context.
+
+    Home Assistant keeps the running trace in a context variable, but an event fired while another one is being
+    dispatched reaches its listeners afterwards, in the context of whoever fired the outer one, and a trigger that does
+    not fire sets the variable too. A script runs in the context of the automation that called it; a call in a context
+    of its own, as a legacy notify group's member calls, has no run to find.
+    """
+    traces = hass.data.get(DATA_TRACE) or {}
+    current = trace_id_get()
+    if current is not None and (bucket := traces.get(current[0])) is not None:
+        trace = bucket.runs.get(current[1])
+        if trace is not None and trace.context.id == context.id:
+            return current
+        if current[1] in bucket.not_triggered:
+            current = None
+    runs = [trace for bucket in traces.values() for trace in bucket.runs.values() if trace.context.id == context.id]
+    if not runs:
+        return current
+    run = max(runs, key=_running_then_newest)
+    return run.key, run.run_id
+
+
+def _running_then_newest(trace: BaseTrace) -> tuple[bool, datetime]:
+    summary = trace.as_short_dict()
+    return summary["state"] == "running", summary["timestamp"]["start"]
 
 
 def _replayed_origin(origins: dict[str, Origin], context: Context) -> Origin:
