@@ -2,7 +2,9 @@
 
 The Companion app's notify actions catch a push that fails (push server unreachable, timeout, rate limit) and only
 log it; the action itself succeeds. The log line is written while the action runs, in the asyncio context of the
-call, where the notify source has left which record and channel the call belongs to.
+call, where the notify source has left which record and channel the call belongs to. A call whose event reached the
+notify source late (see `NotifySource`) left nothing there; its log line goes to the latest call to the device it
+names, if that call was made while the push could still be running.
 """
 
 from __future__ import annotations
@@ -12,10 +14,12 @@ import logging
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant
 
 from .recipients import MOBILE_APP_DOMAIN, NOTIFY_DOMAIN, mobile_app_entry
-from .sources.notify import current_call
+from .sources.notify import SentCall, current_call, recent_calls
 from .store import NotificationStore
 
 MOBILE_APP_LOGGER = "homeassistant.components.mobile_app.notify"
+PUSH_WINDOW = 15.0
+"""Seconds a push can take before it fails: the Companion app gives up after 10."""
 
 
 class _FailureLog(logging.Handler):
@@ -25,9 +29,23 @@ class _FailureLog(logging.Handler):
         self._store = store
 
     def emit(self, record: logging.LogRecord) -> None:
+        message = record.getMessage()
         call = current_call.get()
-        if call is not None and _names_target(self._hass, call.channel, message := record.getMessage()):
+        if call is None or not _names_target(self._hass, call.channel, message):
+            call = _latest_call_to(self._hass, message, record.created)
+        if call is not None:
             self._store.mark_failed(call.record_id, call.channel, message)
+
+
+def _latest_call_to(hass: HomeAssistant, message: str, logged: float) -> SentCall | None:
+    """Return the latest call to the Companion app's device a message names, made at most a push's time before."""
+    for call in reversed(recent_calls):
+        if not 0 <= logged - call.time < PUSH_WINDOW:
+            continue
+        entry = mobile_app_entry(hass, call.channel.removeprefix(f"{NOTIFY_DOMAIN}."))
+        if entry is not None and entry.title in message:
+            return call
+    return None
 
 
 def _names_target(hass: HomeAssistant, channel: str, message: str) -> bool:

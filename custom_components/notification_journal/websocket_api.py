@@ -25,7 +25,8 @@ from .models import CHANNEL_SEPARATOR, NotificationRecord, RecipientKind
 from .origin import OriginNames, origin_key
 from .recipients import NOTIFY_DOMAIN, SEND_MESSAGE, member_defaults
 from .send import TARGET, SendCall, calls, targets, titled
-from .sources.notify import is_command, resend
+from .sources import sending_again
+from .sources.notify import is_command
 from .statistics import FAILED, PERIOD_KINDS, period, summarize
 from .store import NotificationStore, Query, StatusFilter
 
@@ -383,7 +384,7 @@ async def _send_each(
 
     async def send(call: SendCall) -> str | None:
         context = new_context()
-        with resend(context.id, record_id) as sent:
+        with sending_again(context.id, record_id) as sent:
             try:
                 await hass.services.async_call(call.domain, call.service, call.data, blocking=True, context=context)
             except Exception as err:  # every target on its own, whatever its integration raises
