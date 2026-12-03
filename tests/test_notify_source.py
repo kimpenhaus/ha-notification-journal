@@ -1,8 +1,10 @@
 """Tests of recording notify calls: recipients, groups and origin."""
 
+import asyncio
 from types import SimpleNamespace
 
 import pytest
+from homeassistant.components.trace.const import DATA_TRACE
 from homeassistant.const import EVENT_CALL_SERVICE
 from homeassistant.core import Context, HomeAssistant, ServiceCall
 from homeassistant.helpers import area_registry as ar
@@ -17,7 +19,13 @@ from custom_components.notification_journal.const import (
     DEFAULT_OPTIONS,
     DOMAIN,
 )
-from custom_components.notification_journal.models import NotificationRecord, OriginKind, RecipientKind, Status
+from custom_components.notification_journal.models import (
+    NotificationRecord,
+    Origin,
+    OriginKind,
+    RecipientKind,
+    Status,
+)
 from custom_components.notification_journal.store import Query
 
 
@@ -129,38 +137,142 @@ async def test_group_call_is_one_record_with_inner_calls(hass: HomeAssistant, ph
     assert record.user_ids == {anna}
 
 
+async def _automations(hass: HomeAssistant, *automations: dict) -> None:
+    assert await async_setup_component(hass, "automation", {"automation": list(automations)})
+    await hass.async_block_till_done()
+
+
+def _last_run(hass: HomeAssistant, key: str) -> str:
+    return list(hass.data[DATA_TRACE][key].runs)[-1]
+
+
+def _assert_last_run(hass: HomeAssistant, origin: Origin | None, key: str) -> None:
+    assert origin is not None
+    assert (origin.entity_id, origin.trace_key, origin.run_id) == (key, key, _last_run(hass, key))
+
+
 async def test_call_from_automation_carries_exact_trace(hass: HomeAssistant, phones: list) -> None:
     runtime = await _setup(hass)
-    assert await async_setup_component(
+    await _automations(
         hass,
-        "automation",
         {
-            "automation": {
-                "id": "garage_door",
-                "alias": "Garage door",
-                "triggers": {"trigger": "event", "event_type": "garage_open"},
-                "actions": [
-                    {"action": "notify.family", "data": {"message": "Garage open"}},
-                    {"action": "notify.phone_ben", "data": {"message": "Close it"}},
-                ],
-            }
+            "id": "garage_door",
+            "alias": "Garage door",
+            "triggers": {"trigger": "event", "event_type": "garage_open"},
+            "actions": [
+                {"action": "notify.family", "data": {"message": "Garage open"}},
+                {"action": "notify.phone_ben", "data": {"message": "Close it"}},
+            ],
         },
     )
-    await hass.async_block_till_done()
 
     hass.bus.async_fire("garage_open")
     await hass.async_block_till_done()
 
     records = await _records(runtime)
     assert [r.message for r in records] == ["Close it", "Garage open"]
-    run_ids = list(hass.data["trace"]["automation.garage_door"].runs)
     for record in records:
         assert record.origin.kind is OriginKind.AUTOMATION
-        assert record.origin.entity_id == "automation.garage_door"
         assert record.origin.name == "Garage door"
-        assert record.origin.run_id == run_ids[-1]
+        _assert_last_run(hass, record.origin, "automation.garage_door")
     assert len(records[1].inner_calls) == 2
     assert records[0].inner_calls == []
+
+
+@pytest.fixture
+async def level(hass: HomeAssistant) -> None:
+    """input_number.level at 50."""
+    assert await async_setup_component(
+        hass, "input_number", {"input_number": {"level": {"min": 0, "max": 100, "initial": 50}}}
+    )
+
+
+REFRESH = {
+    "id": "refresh",
+    "alias": "Refresh",
+    "triggers": {"trigger": "event", "event_type": "refresh"},
+    "actions": [
+        {"action": "input_number.set_value", "target": {"entity_id": "input_number.level"}, "data": {"value": 10}}
+    ],
+}
+"""An automation that sets input_number.level to 10 on the event "refresh"."""
+
+NOTIFY_LOW = {"action": "notify.phone_ben", "data": {"message": "Level low"}}
+
+
+def _low_level(*actions: dict, entity_id: str = "input_number.level") -> dict:
+    """An automation that runs when the entity falls below 20."""
+    return {
+        "id": "low_level",
+        "alias": "Low level",
+        "triggers": {"trigger": "numeric_state", "entity_id": entity_id, "below": 20},
+        "actions": list(actions),
+    }
+
+
+async def _refresh(hass: HomeAssistant, runtime: RuntimeData, *automations: dict) -> NotificationRecord:
+    """Set up the automations, fire "refresh" and return the only notification."""
+    await _automations(hass, *automations)
+    hass.bus.async_fire("refresh")
+    await hass.async_block_till_done()
+    return await _only(runtime)
+
+
+@pytest.mark.usefixtures("phones", "level")
+@pytest.mark.parametrize(
+    ("refresh", "action"),
+    [
+        (REFRESH, NOTIFY_LOW),
+        ({key: value for key, value in REFRESH.items() if key != "id"}, NOTIFY_LOW),
+        (REFRESH, {"action": "persistent_notification.create", "data": {"message": "Level low"}}),
+    ],
+    ids=["notify", "starter_without_trace", "bell"],
+)
+async def test_call_from_automation_started_by_another_one_has_its_own_trace(
+    hass: HomeAssistant, refresh: dict, action: dict
+) -> None:
+    runtime = await _setup(hass)
+
+    record = await _refresh(hass, runtime, refresh, _low_level(action))
+
+    _assert_last_run(hass, record.origin, "automation.low_level")
+
+
+@pytest.mark.usefixtures("phones")
+async def test_call_from_automation_started_by_a_state_change_has_its_trace(hass: HomeAssistant) -> None:
+    runtime = await _setup(hass)
+    hass.states.async_set("sensor.level", "50")
+    await _automations(hass, _low_level(NOTIFY_LOW, entity_id="sensor.level"))
+
+    hass.states.async_set("sensor.level", "10")
+    await hass.async_block_till_done()
+
+    _assert_last_run(hass, (await _only(runtime)).origin, "automation.low_level")
+
+
+@pytest.mark.usefixtures("phones", "level")
+async def test_call_from_script_run_by_automation_is_the_script(hass: HomeAssistant) -> None:
+    runtime = await _setup(hass)
+    assert await async_setup_component(hass, "script", {"script": {"warn": {"sequence": [NOTIFY_LOW]}}})
+
+    record = await _refresh(hass, runtime, REFRESH, _low_level({"action": "script.warn"}))
+
+    assert record.origin.kind is OriginKind.SCRIPT
+    _assert_last_run(hass, record.origin, "script.warn")
+
+
+@pytest.mark.usefixtures("level")
+async def test_call_after_a_script_ended_is_the_automation(hass: HomeAssistant) -> None:
+    async def push(call: ServiceCall) -> None:
+        await asyncio.sleep(0)
+
+    hass.services.async_register("notify", "phone_ben", push)
+    runtime = await _setup(hass)
+    assert await async_setup_component(hass, "script", {"script": {"mark": {"sequence": [{"event": "marked"}]}}})
+
+    record = await _refresh(hass, runtime, REFRESH, _low_level({"action": "script.mark"}, NOTIFY_LOW))
+
+    _assert_last_run(hass, record.origin, "automation.low_level")
 
 
 async def test_call_by_user_has_user_origin(hass: HomeAssistant, phones: list) -> None:
@@ -430,6 +542,18 @@ async def test_clear_notification_withdraws_and_is_no_record(hass: HomeAssistant
 
     assert len(companion) == 5
     assert await _statuses(runtime) == [("Dinner", Status.WITHDRAWN), ("Door open", Status.WITHDRAWN)]
+
+
+@pytest.mark.usefixtures("companion", "level")
+async def test_withdrawal_by_automation_started_by_another_one_names_it(hass: HomeAssistant) -> None:
+    runtime = await _setup(hass)
+    await _send(hass, "phone_ben", "Level low", tag="level")
+    clear = {"action": "notify.phone_ben", "data": {"message": "clear_notification", "data": {"tag": "level"}}}
+
+    record = await _refresh(hass, runtime, REFRESH, _low_level(clear))
+
+    assert record.status is Status.WITHDRAWN
+    _assert_last_run(hass, record.status_by, "automation.low_level")
 
 
 async def test_clear_notification_without_tag_stays_a_record(hass: HomeAssistant, companion: list) -> None:
