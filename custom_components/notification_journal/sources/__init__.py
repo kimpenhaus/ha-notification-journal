@@ -42,6 +42,11 @@ def sending_again(context_id: str, record_id: str) -> Iterator[Resend]:
         _resends.pop(context_id, None)
 
 
+def is_resend(context_id: str) -> bool:
+    """Whether a call in this context sends a notification again."""
+    return context_id in _resends
+
+
 type Listener = tuple[str, Callable[[Event], Any], Callable[[dict[str, Any]], bool] | None]
 """An event type, the handler and the filter of its data, as for `hass.bus.async_listen`."""
 

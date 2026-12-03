@@ -3,8 +3,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Iterator
-from contextlib import contextmanager
+from collections import deque
 from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any
@@ -33,7 +32,7 @@ from ..recipients import (
     legacy_group_members,
 )
 from ..store import NotificationStore, TagClose
-from . import ATTR_MESSAGE, ATTR_TITLE, TARGET_KEYS, Listener, Resend, as_list, new_record, sending_again
+from . import ATTR_MESSAGE, ATTR_TITLE, TARGET_KEYS, Listener, as_list, is_resend, new_record
 
 GROUP_CALL_WINDOW = 5.0
 EVENT_NOTIFICATION_ACTION = "mobile_app_notification_action"
@@ -75,32 +74,27 @@ class _GroupCall:
     """A notify group entity calls its members in its own context, a legacy group in a new one."""
 
 
-_group_call: ContextVar[_GroupCall | None] = ContextVar("notification_journal_group_call", default=None)
-
-
-@contextmanager
-def resend(context_id: str, record_id: str) -> Iterator[Resend]:
-    """Record the call made in a context as sending a notification again, apart from any group call before."""
-    _group_call.set(None)
-    with sending_again(context_id, record_id) as entry:
-        yield entry
-
-
 @dataclass(frozen=True, slots=True)
 class SentCall:
     record_id: str
     channel: str
+    time: float
 
 
 current_call: ContextVar[SentCall | None] = ContextVar("notification_journal_current_call", default=None)
 """Set while a recorded call runs: the action runs in the same asyncio context, so what it logs belongs to the call."""
+recent_calls: deque[SentCall] = deque(maxlen=100)
+"""The latest recorded calls, for what an action logs where `current_call` is not set (see `NotifySource`)."""
 
 
 class NotifySource:
     """Record every call of a notify action, legacy actions and notify entities alike.
 
-    A group calls the action of each member itself, right after its own call and in the same
-    asyncio context; those calls are attached to the group's record instead of becoming records.
+    A group calls the action of each member itself, right after its own call; those calls are attached to the
+    group's record instead of becoming records. They are matched by member, message and time, not by the asyncio
+    context: since Home Assistant 2026.7, the call_service event of an action called while another event is being
+    dispatched reaches the listeners only afterwards, in the context of whoever fired the outer event, while the group
+    calls its members from the context of the call.
     A button someone taps in the Companion app is attached to the record that offered it. A notification
     with a tag replaces the earlier ones with that tag on the Companion app's devices it reaches;
     `clear_notification` with a tag withdraws them there; like the commands to the Companion app, it is no
@@ -121,6 +115,7 @@ class NotifySource:
         self._store = store
         self._excluded = excluded_channels
         self._resolver = RecipientResolver(hass)
+        self._groups: list[_GroupCall] = []
 
     def listeners(self) -> list[Listener]:
         """The calls of notify actions and the answers to their buttons."""
@@ -150,7 +145,7 @@ class NotifySource:
         message = str(data.get(ATTR_MESSAGE, ""))
         excluded = bool(self._excluded.intersection(channels))
 
-        if (parent := _group_call.get()) is not None and self._is_inner_call(parent, event, channels, message):
+        if (parent := self._parent(event, channels, message)) is not None:
             if parent.record_id is not None and not excluded:
                 for channel in channels:
                     call = Call(
@@ -160,7 +155,7 @@ class NotifySource:
                         group=self._is_group(service, channel),
                     )
                     self._store.add_inner_call(parent.record_id, call)
-                _track(parent.record_id, channels)
+                _track(parent.record_id, channels, event)
             return
 
         members = self._group_members(service, channels)
@@ -187,9 +182,9 @@ class NotifySource:
             )
         if record is not None:
             self._store.add(record)
-            _track(record.id, channels)
+            _track(record.id, channels, event)
         if members is not None:
-            _group_call.set(
+            self._groups.append(
                 _GroupCall(
                     record_id=record.id if record is not None else None,
                     members=frozenset(members),
@@ -269,19 +264,30 @@ class NotifySource:
                     pending.append(member)
         return found
 
-    @staticmethod
-    def _is_inner_call(parent: _GroupCall, event: Event, channels: list[str], message: str) -> bool:
-        return (
-            (event.context.id != parent.context_id or parent.entity_group)
-            and parent.members.issuperset(channels)
-            and message == parent.message
-            and event.time_fired_timestamp - parent.started < GROUP_CALL_WINDOW
+    def _parent(self, event: Event, channels: list[str], message: str) -> _GroupCall | None:
+        """Return the latest group call this call is one of the member calls of; a call sending again is none."""
+        now = event.time_fired_timestamp
+        self._groups = [group for group in self._groups if now - group.started < GROUP_CALL_WINDOW]
+        if is_resend(event.context.id):
+            return None
+        return next(
+            (
+                group
+                for group in reversed(self._groups)
+                if (event.context.id != group.context_id or group.entity_group)
+                and group.members.issuperset(channels)
+                and message == group.message
+                and now >= group.started
+            ),
+            None,
         )
 
 
-def _track(record_id: str, channels: list[str]) -> None:
+def _track(record_id: str, channels: list[str], event: Event) -> None:
     if len(channels) == 1:
-        current_call.set(SentCall(record_id, channels[0]))
+        call = SentCall(record_id, channels[0], event.time_fired_timestamp)
+        current_call.set(call)
+        recent_calls.append(call)
 
 
 @callback
