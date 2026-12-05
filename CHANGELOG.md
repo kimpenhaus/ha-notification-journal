@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.7.1](https://github.com/kimpenhaus/ha-notification-journal/compare/v0.7.0...v0.7.1) (2026-12-05)
+
+
+### Fixed
+
+* **origin:** credit the automation that sent it ([#172](https://github.com/kimpenhaus/ha-notification-journal/issues/172)) ([d35ef9d](https://github.com/kimpenhaus/ha-notification-journal/commit/d35ef9d7169a9285ee25a0c12f4e2b22a8898807))
+* **sources:** match calls that arrive after they ran ([#184](https://github.com/kimpenhaus/ha-notification-journal/issues/184)) ([023dc44](https://github.com/kimpenhaus/ha-notification-journal/commit/023dc44d6e8e4c556d907533fa1ac79c76a727dc))
+
 ## [0.7.0](https://github.com/kimpenhaus/ha-notification-journal/compare/v0.6.0...v0.7.0) (2026-11-29)
 
 
