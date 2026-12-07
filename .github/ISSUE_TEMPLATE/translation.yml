@@ -1,11 +1,13 @@
 name: Translation
-description: Translate Notification Journal into your language, no Git needed.
+description: Ask for your language on Crowdin, or translate without an account.
 labels: [translation]
 body:
   - type: markdown
     attributes:
       value: |
-        Thanks for translating! Notification Journal has two files of texts, both in English:
+        Thanks for translating! The easiest way is in the browser, in the [Notification Journal project on Crowdin](https://crowdin.com/project/ha-notification-journal). Your language is not listed there? Name it below and leave the translation empty: it will be added.
+
+        Without a Crowdin account: Notification Journal has two files of texts, both in English:
 
         1. [The integration's texts](https://github.com/kimpenhaus/ha-notification-journal/blob/main/custom_components/notification_journal/translations/en.json): the setup and the options.
         2. [The panel's texts](https://github.com/kimpenhaus/ha-notification-journal/blob/main/frontend/src/translations/en.json): everything in the sidebar panel.
@@ -22,13 +24,13 @@ body:
     id: files
     attributes:
       label: Your translation
-      description: Attach the two files, or paste them here.
+      description: Attach the two files, or paste them here; empty to have your language added to Crowdin.
     validations:
-      required: true
+      required: false
   - type: checkboxes
     id: licence
     attributes:
       label: Licence
       options:
-        - label: My translation may be published under the project's MIT licence.
-          required: true
+        - label: If I attached a translation, it may be published under the project's MIT licence.
+          required: false
