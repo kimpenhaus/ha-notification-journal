@@ -1,0 +1,79 @@
+name: crowdin
+
+# Sends the English texts to Crowdin (crowdin.yml) and brings the translations made there back as one pull request,
+# which is updated until it is merged. Translations are not sent: Crowdin holds them for its languages.
+on:
+  push:
+    branches: [main]
+    paths:
+      - custom_components/notification_journal/strings.json
+      - frontend/src/translations/en.json
+      - crowdin.yml
+      - .github/workflows/crowdin.yml
+  schedule:
+    - cron: "17 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: crowdin
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Upload the sources, download the translations
+        uses: crowdin/github-action@c056ce8775da27bb0648edc1b2164349b2a25cc0 # v3.6.1
+        with:
+          upload_sources: true
+          upload_translations: false
+          download_translations: true
+          skip_untranslated_strings: true
+          push_translations: false
+          create_pull_request: false
+          user: auto
+        env:
+          CROWDIN_PROJECT_ID: ${{ secrets.CROWDIN_PROJECT_ID }}
+          CROWDIN_PERSONAL_TOKEN: ${{ secrets.CROWDIN_PERSONAL_TOKEN }}
+      - name: Leave out the files of languages without a translated text
+        run: |
+          git ls-files --others --modified --exclude-standard -- custom_components/notification_journal/translations \
+            frontend/src/translations | python3 -c '
+          import json, sys
+          from pathlib import Path
+
+          def has_text(node):
+              return any(map(has_text, node.values())) if isinstance(node, dict) else bool(node)
+
+          for name in sys.stdin.read().split():
+              if not has_text(json.loads(Path(name).read_text())):
+                  Path(name).unlink()
+          '
+      # As a GitHub App, the pull request starts the CI and the title check, which the workflow token's would not.
+      - id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+      - uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
+        with:
+          token: ${{ steps.app-token.outputs.token }}
+          branch: l10n/crowdin
+          delete-branch: true
+          add-paths: |
+            custom_components/notification_journal/translations/*.json
+            frontend/src/translations/*.json
+          commit-message: "chore(i18n): update translations from Crowdin"
+          title: "chore(i18n): update translations from Crowdin"
+          labels: translation
+          body: |
+            Translations from Crowdin, opened by the `crowdin` workflow and updated by it until merged.
+
+            A new language is worth a title in the release notes before merging: `feat(i18n): add <language>`.

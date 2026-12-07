@@ -8,15 +8,13 @@ Thanks for helping to improve Notification Journal!
 
 ## Translations
 
-Notification Journal speaks English and German; every other language is welcome, and half a translation too: what is missing stays English. No code is involved, only two files of texts.
+Notification Journal speaks English and German; every other language is welcome, and half a translation too: what is missing stays English. No code is involved.
 
-**Without Git:** open a [translation issue](https://github.com/kimpenhaus/ha-notification-journal/issues/new?template=translation.yml), which explains what to download and where to send it back.
+**On Crowdin, in the browser:** translate in the [Notification Journal project on Crowdin](https://crowdin.com/project/ha-notification-journal), signed in with GitHub or a Crowdin account. Keep the words in curly braces, such as `{count}`, as they are: they are filled in. Once a day the translations come here as a pull request and are in the next release. Your language is not listed there? Ask for it in a [translation issue](https://github.com/kimpenhaus/ha-notification-journal/issues/new?template=translation.yml).
 
-**As a pull request, in the browser:**
+**Without an account:** the [translation issue](https://github.com/kimpenhaus/ha-notification-journal/issues/new?template=translation.yml) explains which two files to download and translate; the maintainer brings them to Crowdin.
 
-1. Copy [`custom_components/notification_journal/translations/en.json`](custom_components/notification_journal/translations/en.json) to `<language>.json` in the same folder, with the language code Home Assistant uses (`fr`, `nl`, `pt-BR`), and translate the texts on the right of each colon. This file holds the setup and the options; its title is the name of the panel in the sidebar.
-2. Do the same with [`frontend/src/translations/en.json`](frontend/src/translations/en.json), the panel's texts.
-3. Open a pull request titled `feat(i18n): add <language>`. Keep the words in curly braces, such as `{count}`, as they are; a test checks them and that every key exists in English.
+Translations of languages on Crowdin are not taken as pull requests: the next update from Crowdin would replace them. German is kept in the repository by the maintainer.
 
 ## Pull requests
 
