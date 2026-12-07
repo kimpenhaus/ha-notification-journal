@@ -41,7 +41,8 @@ jobs:
         env:
           CROWDIN_PROJECT_ID: ${{ secrets.CROWDIN_PROJECT_ID }}
           CROWDIN_PERSONAL_TOKEN: ${{ secrets.CROWDIN_PERSONAL_TOKEN }}
-      - name: Leave out the files of languages without a translated text
+      # Crowdin's Apple locales write some regions with an underscore (pt_BR), Home Assistant with a hyphen (pt-BR).
+      - name: Leave out the files of languages without a translated text, name the others as Home Assistant does
         run: |
           git ls-files --others --modified --exclude-standard -- custom_components/notification_journal/translations \
             frontend/src/translations | python3 -c '
@@ -52,8 +53,13 @@ jobs:
               return any(map(has_text, node.values())) if isinstance(node, dict) else bool(node)
 
           for name in sys.stdin.read().split():
-              if not has_text(json.loads(Path(name).read_text())):
-                  Path(name).unlink()
+              path = Path(name)
+              target = path.with_name(path.name.replace("_", "-"))
+              if has_text(json.loads(path.read_text())):
+                  path.replace(target)
+              else:
+                  path.unlink()
+                  target.unlink(missing_ok=True)
           '
       # As a GitHub App, the pull request starts the CI and the title check, which the workflow token's would not.
       - id: app-token
