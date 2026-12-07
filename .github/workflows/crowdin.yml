@@ -61,7 +61,7 @@ jobs:
                   path.unlink()
                   target.unlink(missing_ok=True)
           '
-      # A language is new when main has no file of it; its English name comes from Node's ICU data.
+      # A language is new when main has no file of it.
       - id: languages
         name: Title the pull request after the languages it adds
         run: |
@@ -73,10 +73,14 @@ jobs:
           const names = new Intl.DisplayNames(["en"], { type: "language" });
           const added = process.argv.slice(1).map((code) => names.of(code));
           const list = new Intl.ListFormat("en").format(added);
-          const named = `feat(i18n): add ${list}`;
-          const title = !added.length ? "chore(i18n): update translations from Crowdin"
-            : named.length <= 50 ? named : `feat(i18n): add ${added.length} languages`;
-          console.log(`title=${title}\nadded=${list}`);
+          let title = "chore(i18n): update translations from Crowdin";
+          let note = "";
+          if (added.length) {
+            title = `feat(i18n): add ${list}`;
+            if (title.length > 50) title = `feat(i18n): add ${added.length} languages`;
+            note = `New languages: ${list}.`;
+          }
+          console.log(`title=${title}\nnote=${note}`);
           ' $(comm -23 <(codes --others --exclude-standard) <(codes)) >> "$GITHUB_OUTPUT"
       # As a GitHub App, the pull request starts the CI and the title check, which the workflow token's would not.
       - id: app-token
@@ -99,4 +103,4 @@ jobs:
           labels: translation
           body: |
             Translations from Crowdin, opened by the `crowdin` workflow and updated by it until merged.
-            ${{ steps.languages.outputs.added && format('New languages: {0}.', steps.languages.outputs.added) }}
+            ${{ steps.languages.outputs.note }}
