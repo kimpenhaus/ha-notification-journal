@@ -1,0 +1,153 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Diario Di Notifica",
+        "description": "Registra ogni notifica Home Assistant invia, con i suoi destinatari, l'automazione o lo script che lo ha inviato e il suo stato. È possibile modificare ciò che viene mantenuto e per quanto tempo nelle opzioni."
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "Notification Journal è già impostato."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Diario Di Notifica",
+        "sections": {
+          "sources": {
+            "name": "Sorgenti",
+            "description": "Ciò che viene registrato. Una fonte disattivata non registra più niente; ciò che è già nella storia rimane.",
+            "data": {
+              "record_notify": "Notifiche",
+              "record_persistent_notifications": "Notifiche di Home Assistant",
+              "record_speech": "Annunci vocali",
+              "record_telegram": "Telegram",
+              "excluded_channels": "Non registrare"
+            },
+            "data_description": {
+              "record_notify": "Chiamate di azioni di notifica: app di compagnia, gruppi e ogni altra azione di notifica.",
+              "record_persistent_notifications": "La campana nella barra laterale, con quando e da chi sono stati licenziati. Come in Home Assistant, ogni utente li vede.",
+              "record_speech": "tts.speak su media player e assist_satellite.announce sui satelliti vocali, con testo. Ogni utente li vede.",
+              "record_telegram": "Messaggi, foto, video e file catturati e sondaggi inviati con le azioni del bot di Telegram. Solo gli amministratori li vedono.",
+              "excluded_channels": "Canali le cui notifiche non sono registrate, da qualsiasi fonte: un'azione di notifica o entità, un lettore multimediale o un satellite vocale."
+            }
+          },
+          "retention": {
+            "name": "Conservazione",
+            "data": {
+              "retention_days": "Tieni per",
+              "max_entries": "Al massimo",
+              "statistics_years": "Mantieni le statistiche per (anni)"
+            },
+            "data_description": {
+              "retention_days": "Le voci più vecchie vengono eliminate una volta al giorno.",
+              "max_entries": "Quando ci sono più, i più vecchi vengono eliminati prima.",
+              "statistics_years": "Contano orariamente dietro le statistiche, senza alcun testo; anni civili interi, almeno due per confrontare un anno con quello precedente, e mai più breve delle notifiche."
+            }
+          },
+          "access": {
+            "name": "Accesso",
+            "data": {
+              "non_admin_visibility": "Utenti senza diritti di amministratore vedere"
+            },
+            "data_description": {
+              "non_admin_visibility": "Gli amministratori vedono sempre tutto."
+            }
+          },
+          "sidebar": {
+            "name": "Sidebar",
+            "data": {
+              "show_in_sidebar": "Mostra nella barra laterale",
+              "panel_title": "Titolo",
+              "panel_icon": "Icona"
+            },
+            "data_description": {
+              "show_in_sidebar": "Quando nascosto, la cronologia rimane raggiungibile sotto /notification-journal.",
+              "panel_title": "Vuoto: il nome nella lingua di Home Assistant.",
+              "panel_icon": "Vuoto: l'icona dell'integrazione."
+            }
+          }
+        }
+      }
+    }
+  },
+  "selector": {
+    "non_admin_visibility": {
+      "options": {
+        "own": "Le notifiche inviate a loro e la campana",
+        "none": "Niente"
+      }
+    },
+    "query_status": {
+      "options": {
+        "failed": "Fallito",
+        "answered": "Risposto"
+      }
+    }
+  },
+  "device": {
+    "journal": {
+      "name": "Diario Di Notifica"
+    }
+  },
+  "entity": {
+    "sensor": {
+      "notifications_today": {
+        "name": "Notifiche oggi"
+      },
+      "failed_today": {
+        "name": "Non riuscito oggi"
+      }
+    }
+  },
+  "exceptions": {
+    "not_loaded": {
+      "message": "Notification Journal non è configurato."
+    }
+  },
+  "services": {
+    "query": {
+      "name": "Interrogazione",
+      "description": "Restituisce le notifiche registrate che corrispondono ai filtri come dati di risposta, più recenti prima a meno che non venga chiesto diversamente. Chiamato da un utente che non è amministratore, solo ciò che il pannello li mostra.",
+      "fields": {
+        "text": {
+          "name": "Testo",
+          "description": "Parole nel titolo, messaggio, destinatari o origine; ogni parola come inizio di una parola."
+        },
+        "channel": {
+          "name": "Canale",
+          "description": "L'azione di notifica, l'entità o il gruppo delle notifiche sono andati a."
+        },
+        "origin": {
+          "name": "Origine",
+          "description": "L'automazione o lo script che li ha inviati, `integration.` seguito da un dominio di integrazione, o `user`, `system` o `unknown`."
+        },
+        "status": {
+          "name": "Stato",
+          "description": "Solo notifiche fallite (in tutto o in parte), o solo quelle risposte."
+        },
+        "tag": {
+          "name": "Tag",
+          "description": "Il tag dell'app Companion con cui sono state inviate le notifiche."
+        },
+        "since": {
+          "name": "Dal",
+          "description": "Solo notifiche inviate a o dopo questo momento."
+        },
+        "until": {
+          "name": "Fino A",
+          "description": "Solo notifiche inviate prima di questo momento."
+        },
+        "limit": {
+          "name": "Limite",
+          "description": "Quante notifiche da restituire, al massimo 200."
+        },
+        "newest_first": {
+          "name": "Più recente prima",
+          "description": "Restituisce prima le notifiche più recenti; off per il primo più vecchio."
+        }
+      }
+    }
+  }
+}
