@@ -1,6 +1,6 @@
 # English is the source; every target language of the Crowdin project comes back as a translation file.
 # German is kept in the repository and is no target language there, nor is English: their files are de.json and
-# en.json. The file name is the language's Apple locale, which is the code Home Assistant uses (fr, pt-BR, zh-Hans).
+# en.json. The file name is the language's Apple locale, which is mostly the code Home Assistant uses (fr, zh-Hans).
 project_id_env: CROWDIN_PROJECT_ID
 api_token_env: CROWDIN_PERSONAL_TOKEN
 preserve_hierarchy: true
@@ -11,6 +11,7 @@ files:
     # Crowdin's language IDs whose Apple locale is not the code Home Assistant uses.
     languages_mapping: &home-assistant-codes
       osx_locale:
+        pt-BR: pt-BR
         "no": nb
         nb: nb
   - source: /frontend/src/translations/en.json

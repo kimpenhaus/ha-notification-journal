@@ -1,7 +1,7 @@
 name: crowdin
 
 # Sends the English texts to Crowdin (crowdin.yml) and brings the translations made there back as one pull request,
-# which is updated until it is merged. Translations are not sent: Crowdin holds them for its languages.
+# which is updated until it is merged. Only approved translations come back; none are sent: Crowdin holds them.
 on:
   push:
     branches: [main]
@@ -34,6 +34,7 @@ jobs:
           upload_translations: false
           download_translations: true
           skip_untranslated_strings: true
+          export_only_approved: true
           push_translations: false
           create_pull_request: false
           user: auto
