@@ -61,6 +61,34 @@ jobs:
                   path.unlink()
                   target.unlink(missing_ok=True)
           '
+      # A language is new when main has no file of it.
+      - id: languages
+        name: Title the pull request after the languages it adds
+        run: |
+          codes() {
+            git ls-files "$@" -- custom_components/notification_journal/translations frontend/src/translations |
+              xargs -r basename -a -s .json | sort -u
+          }
+          node -e '
+          const names = new Intl.DisplayNames(["en"], { type: "language" });
+          const name = (code) => {
+            try {
+              return names.of(code);
+            } catch {
+              return code; // not a well-formed language tag
+            }
+          };
+          const added = process.argv.slice(1).map(name);
+          const list = new Intl.ListFormat("en").format(added);
+          let title = "chore(i18n): update translations from Crowdin";
+          let note = "";
+          if (added.length) {
+            title = `feat(i18n): add ${list}`;
+            if (title.length > 50) title = `feat(i18n): add ${added.length} languages`;
+            note = `New languages: ${list}.`;
+          }
+          console.log(`title=${title}\nnote=${note}`);
+          ' $(comm -23 <(codes --others --exclude-standard) <(codes)) >> "$GITHUB_OUTPUT"
       # As a GitHub App, the pull request starts the CI and the title check, which the workflow token's would not.
       - id: app-token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
@@ -77,10 +105,9 @@ jobs:
           add-paths: |
             custom_components/notification_journal/translations/*.json
             frontend/src/translations/*.json
-          commit-message: "chore(i18n): update translations from Crowdin"
-          title: "chore(i18n): update translations from Crowdin"
+          commit-message: ${{ steps.languages.outputs.title }}
+          title: ${{ steps.languages.outputs.title }}
           labels: translation
           body: |
             Translations from Crowdin, opened by the `crowdin` workflow and updated by it until merged.
-
-            A new language is worth a title in the release notes before merging: `feat(i18n): add <language>`.
+            ${{ steps.languages.outputs.note }}
