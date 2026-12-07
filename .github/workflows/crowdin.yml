@@ -71,7 +71,14 @@ jobs:
           }
           node -e '
           const names = new Intl.DisplayNames(["en"], { type: "language" });
-          const added = process.argv.slice(1).map((code) => names.of(code));
+          const name = (code) => {
+            try {
+              return names.of(code);
+            } catch {
+              return code; // not a well-formed language tag
+            }
+          };
+          const added = process.argv.slice(1).map(name);
           const list = new Intl.ListFormat("en").format(added);
           let title = "chore(i18n): update translations from Crowdin";
           let note = "";
