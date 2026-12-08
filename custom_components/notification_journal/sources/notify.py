@@ -65,11 +65,12 @@ def is_command(message: str) -> bool:
     return message == CLEAR_NOTIFICATION or message in COMMANDS or PREFIXED_COMMAND.fullmatch(message) is not None
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(slots=True)
 class _GroupCall:
     record_id: str | None
     """None when the group is excluded: its member calls are dropped too."""
-    members: frozenset[str]
+    members: set[str]
+    """The members whose calls have not come yet; each is the group's once."""
     context_id: str
     message: str
     started: float
@@ -151,6 +152,7 @@ class NotifySource:
         excluded = bool(self._excluded.intersection(channels))
 
         if (parent := self._parent(event, channels, message)) is not None:
+            parent.members.difference_update(channels)
             if parent.record_id is not None and not excluded:
                 for channel in channels:
                     self._store.add_inner_call(parent.record_id, self._member_call(event, service, channel))
@@ -181,7 +183,7 @@ class NotifySource:
             else:
                 recipients = unique_recipients(r for call in phone_calls for r in call.recipients)
                 inner_calls = phone_calls
-            group = channels[0] if members is not None else None
+            group = channels[0] if members is not None and len(channels) == 1 else None
             record = self._record(event, data, channels, recipients, group=group, inner_calls=inner_calls)
         if tag is not None and reached:
             self._store.close_tagged(
@@ -202,7 +204,7 @@ class NotifySource:
             self._groups.append(
                 _GroupCall(
                     record_id=record.id if record is not None else None,
-                    members=frozenset(members),
+                    members=set(members),
                     context_id=event.context.id,
                     message=message,
                     started=event.time_fired_timestamp,
@@ -270,17 +272,16 @@ class NotifySource:
         return [m for m in members if legacy_group_members(self._hass, m.removeprefix(f"{NOTIFY_DOMAIN}.")) is None]
 
     def _group_members(self, service: str, channels: list[str]) -> list[str] | None:
-        """Return every channel a group reaches, nested groups included, or None for no group."""
+        """Return every channel the groups among a call's targets reach, nested groups included, or None for no
+        group."""
         if service != SEND_MESSAGE:
-            lookup, start, prefix = legacy_group_members, service, f"{NOTIFY_DOMAIN}."
-        elif len(channels) == 1:
-            lookup, start, prefix = entity_group_members, channels[0], ""
+            lookup, starts, prefix = legacy_group_members, [service], f"{NOTIFY_DOMAIN}."
         else:
-            return None
-        if lookup(self._hass, start) is None:
+            lookup, starts, prefix = entity_group_members, channels, ""
+        pending = [start for start in starts if lookup(self._hass, start) is not None]
+        if not pending:
             return None
         found: list[str] = []
-        pending = [start]
         while pending:
             for member in lookup(self._hass, pending.pop()) or []:
                 if f"{prefix}{member}" not in found:

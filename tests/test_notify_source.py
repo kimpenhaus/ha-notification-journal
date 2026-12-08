@@ -736,3 +736,70 @@ async def test_notify_notify_to_excluded_phones_only_is_not_recorded(
     await _send(hass, "notify", "Dinner")
 
     assert await _records(runtime) == []
+
+
+async def test_a_direct_call_to_a_member_after_its_group_is_a_record_of_its_own(
+    hass: HomeAssistant, phones: list
+) -> None:
+    runtime = await _setup(hass)
+
+    await hass.services.async_call("notify", "family", {"message": "Motion"}, blocking=True, context=Context())
+    await hass.async_block_till_done()
+    await hass.services.async_call("notify", "phone_anna", {"message": "Motion"}, blocking=True, context=Context())
+    await hass.async_block_till_done()
+
+    direct, group = await _records(runtime)
+    assert len(phones) == 3
+    assert [call.channel for call in group.inner_calls] == ["notify.phone_anna", "notify.phone_ben"]
+    assert (direct.channel, direct.group, direct.inner_calls) == ("notify.phone_anna", None, [])
+
+
+def _displays(hass: HomeAssistant) -> None:
+    for entity, name in (("notify.kitchen_display", "Kitchen display"), ("notify.hall_display", "Hall display")):
+        hass.states.async_set(entity, "unknown", {"friendly_name": name})
+    hass.states.async_set("notify.tv", "unknown", {"friendly_name": "TV"})
+    hass.states.async_set(
+        "notify.displays", "unknown", {"entity_id": ["notify.kitchen_display", "notify.hall_display"]}
+    )
+
+
+def _send_message(hass: HomeAssistant, context: Context, *entity_ids: str) -> None:
+    hass.bus.async_fire(
+        EVENT_CALL_SERVICE,
+        {
+            "domain": "notify",
+            "service": "send_message",
+            "service_data": {"entity_id": list(entity_ids), "message": "Rain"},
+        },
+        context=context,
+    )
+
+
+async def test_a_member_of_a_group_entity_called_again_gets_a_record_of_its_own(hass: HomeAssistant) -> None:
+    runtime = await _setup(hass)
+    _displays(hass)
+    context = Context()
+
+    _send_message(hass, context, "notify.displays")
+    _send_message(hass, context, "notify.kitchen_display", "notify.hall_display")
+    _send_message(hass, context, "notify.kitchen_display")
+    await hass.async_block_till_done()
+
+    direct, group = await _records(runtime)
+    assert [call.channel for call in group.inner_calls] == ["notify.kitchen_display", "notify.hall_display"]
+    assert (direct.channel, direct.inner_calls) == ("notify.kitchen_display", [])
+
+
+async def test_a_group_entity_among_several_targets_attaches_its_member_call(hass: HomeAssistant) -> None:
+    runtime = await _setup(hass)
+    _displays(hass)
+    context = Context()
+
+    _send_message(hass, context, "notify.displays", "notify.tv")
+    _send_message(hass, context, "notify.kitchen_display", "notify.hall_display")
+    await hass.async_block_till_done()
+
+    record = await _only(runtime)
+    assert (record.channel, record.group) == ("notify.displays, notify.tv", None)
+    assert [r.name for r in record.recipients] == ["Kitchen display", "Hall display", "TV"]
+    assert [call.channel for call in record.inner_calls] == ["notify.kitchen_display", "notify.hall_display"]
