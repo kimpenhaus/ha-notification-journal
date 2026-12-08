@@ -11,6 +11,8 @@ EVENT_RECORDED: Final = f"{DOMAIN}_recorded"
 """Fired for every notification recorded live."""
 EVENT_FAILED: Final = f"{DOMAIN}_failed"
 """Fired whenever a notification, or a member of its group, is found to have failed."""
+PUSH_TIMEOUT: Final = "Timeout sending notification to "
+"""How the Companion app's error begins when its push server did not answer in time; the push may have gone out."""
 SERVICE_QUERY: Final = "query"
 INTEGRATION_KEY_PREFIX: Final = "integration."
 

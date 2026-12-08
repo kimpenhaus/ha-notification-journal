@@ -231,9 +231,11 @@ async def test_status_filters(store: NotificationStore) -> None:
     store.add(_record("partial", "x", [ANNA, BEN], status=Status.PARTIAL, age=timedelta(minutes=2)))
     answered = [Answer(action="open", time=dt_util.utcnow(), user_id="user-ben")]
     store.add(_record("answered", "x", [ANNA, BEN], answers=answered, age=timedelta(minutes=1)))
+    store.add(_record("unconfirmed", "x", [ANNA], status=Status.UNCONFIRMED, age=timedelta(seconds=30)))
     store.add(_record("sent", "x", [ANNA]))
 
     assert await _ids(store, status=StatusFilter.FAILED) == ["partial", "failed"]
+    assert await _ids(store, status=StatusFilter.UNCONFIRMED) == ["unconfirmed"]
     assert await _ids(store, status=StatusFilter.ANSWERED) == ["answered"]
     assert await _ids(store, status=StatusFilter.ANSWERED, user_id="user-ben") == ["answered"]
     assert await _ids(store, status=StatusFilter.ANSWERED, user_id="user-anna") == []
@@ -250,6 +252,7 @@ async def test_tag_close_changes_only_unanswered_sent_records_on_the_devices(sto
     store.add(_tagged("other_tag", "notify.phone_anna", 5, tag="window"))
     store.add(_tagged("other_device", "notify.phone_ben", 5))
     store.add(_tagged("failed", "notify.phone_anna", 4, status=Status.FAILED))
+    store.add(_tagged("unconfirmed", "notify.phone_anna", 4, status=Status.UNCONFIRMED))
     store.add(_tagged("answered", "notify.phone_anna", 3, answers=[Answer(action="ok", time=dt_util.utcnow())]))
     store.add(
         _tagged(
@@ -280,6 +283,7 @@ async def test_tag_close_changes_only_unanswered_sent_records_on_the_devices(sto
         "other_tag": Status.SENT,
         "other_device": Status.SENT,
         "failed": Status.FAILED,
+        "unconfirmed": Status.REPLACED,
         "answered": Status.SENT,
         "family": Status.SENT,
     }

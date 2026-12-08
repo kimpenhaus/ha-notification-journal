@@ -1,7 +1,8 @@
 """Mark a notification failed when the action that sent it reports an error it does not raise.
 
 The Companion app's notify actions catch a push that fails (push server unreachable, timeout, rate limit) and only
-log it; the action itself succeeds. The log line is written while the action runs, in the asyncio context of the
+log it; the action itself succeeds. A timeout makes it unconfirmed instead: the push server may have sent the push
+and only answered too late. The log line is written while the action runs, in the asyncio context of the
 call, where the notify source has left which record and channel the call belongs to. A call whose event reached the
 notify source late (see `NotifySource`) left nothing there; its log line goes to the latest call to the device it
 names, if that call was made while the push could still be running.
@@ -13,6 +14,7 @@ import logging
 
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant
 
+from .const import PUSH_TIMEOUT
 from .recipients import MOBILE_APP_DOMAIN, NOTIFY_DOMAIN, mobile_app_entry
 from .sources.notify import SentCall, current_call, recent_calls
 from .store import NotificationStore
@@ -34,7 +36,7 @@ class _FailureLog(logging.Handler):
         if call is None or not _names_target(self._hass, call.channel, message):
             call = _latest_call_to(self._hass, message, record.created)
         if call is not None:
-            self._store.mark_failed(call.record_id, call.channel, message)
+            self._store.mark_failed(call.record_id, call.channel, message, unconfirmed=message.startswith(PUSH_TIMEOUT))
 
 
 def _latest_call_to(hass: HomeAssistant, message: str, logged: float) -> SentCall | None:

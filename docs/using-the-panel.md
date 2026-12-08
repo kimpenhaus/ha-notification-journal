@@ -60,7 +60,7 @@ In detail:
 | **The answers** | The buttons of an actionable notification in the Companion app, which one was tapped, by whom and when, and the text typed into a reply button. Everyone sees their own answers; administrators see all. |
 | **The media** | An image as a preview that opens in an overlay; a video with its image or first frame as a preview that plays in the card; audio as a link. Images that are gone fall back to a link. |
 | **The tag** | The Companion app's tag as a chip; a click shows all notifications with that tag, so you can follow what replaced what. A newer notification with the same tag marks the one it replaced on the phone, `clear_notification` the one it withdrew; see [Tags](how-it-records.md#tags). |
-| **What failed** | Home Assistant's error for a notification whose sending failed, and for a group that failed in part the error at each member that failed. Administrators send it again; see [Sending again](sending-again.md). |
+| **What failed** | Home Assistant's error for a notification whose sending failed, and for a group that failed in part the error at each member that failed. A push the push server did not confirm in time shows a note in place of the error. Administrators send it again; see [Sending again](sending-again.md). |
 
 ## Status
 
@@ -75,14 +75,22 @@ A card shows its status beside the time; one that was simply sent shows none.
 | *Withdrawn* | `clear_notification` with its tag removed it from the phones (see [Tags](how-it-records.md#tags)). |
 | *Failed* | Sending failed, with Home Assistant's error; see [Failures](how-it-records.md#failures) for where the error comes from. |
 | *Partly failed* | A group whose members failed in part; the error is shown at each failed member. |
+| *Unconfirmed* | The Companion app's push server did not confirm a push within 10 seconds, for the notification or a member of its group, and nothing else failed. The push may have arrived anyway; see [Failures](how-it-records.md#failures). |
 | *Answered* | Someone tapped one of its buttons in the Companion app. |
+
+An unconfirmed notification, with the note in place of the error:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/unconfirmed-nordic-dark.png">
+  <img src="screenshots/unconfirmed-nordic-light.png" alt="An unconfirmed notification with its note" width="720">
+</picture>
 
 ## Search and filters
 
 | Control | Finds |
 |---------|-------|
 | *Search notifications* | Full text in the title, message, recipients and origin. |
-| *Every status* | *Failed*: failed in whole or in part. *Answered*: someone tapped a button; a user who sees only their own notifications gets those they answered. The other statuses show on the cards, beside the time. |
+| *Every status* | *Failed*: failed in whole or in part. *Unconfirmed*: not confirmed by the push server, nothing failed. *Answered*: someone tapped a button; a user who sees only their own notifications gets those they answered. The other statuses show on the cards, beside the time. |
 | *Every origin* | The notifications of one automation, script or integration, those *Sent by hand*, Home Assistant's own, or those of unknown origin. |
 | *Any time* | The notifications of a period. |
 | The tag on a card | Every notification with that tag. |

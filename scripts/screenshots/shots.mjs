@@ -16,6 +16,10 @@ const failed = async (page) => {
   await page.locator("notification-journal-record").nth(2).waitFor({ state: "detached" });
   await group(page);
 };
+const unconfirmed = async (page) => {
+  await page.locator("select:has(option[value=unconfirmed])").selectOption("unconfirmed");
+  await page.locator("notification-journal-record").nth(1).waitFor({ state: "detached" });
+};
 const sendMenu = async (page) => {
   await page.locator(".more-targets").first().click();
   await page.getByRole("menuitem", { name: "To the same recipients" }).waitFor();
@@ -60,6 +64,7 @@ export const shots = {
   timeline: { viewport: { width: 1280, height: 1250 }, actions: group },
   automations: { viewport: { width: 1280, height: 1100 }, actions: byOrigin },
   failed: { viewport: { width: 1280, height: 900 }, actions: failed },
+  unconfirmed: { viewport: { width: 1280, height: 640 }, actions: unconfirmed },
   send: { viewport: { width: 1280, height: 1000 }, actions: sendTo, bottom: null },
   "send-menu": { viewport: { width: 1280, height: 1250 }, actions: sendMenu },
   "send-confirm": { viewport: { width: 1280, height: 1250 }, actions: sendConfirm },
@@ -75,7 +80,7 @@ export const shots = {
  */
 export const pictures = [
   { name: "hero-nordic", layout: "hero", a: "timeline", b: "mobile" },
-  ...["timeline", "automations", "failed", "send", "send-menu", "send-confirm", "menu", "select", "statistics"].map(
+  ...["timeline", "automations", "failed", "unconfirmed", "send", "send-menu", "send-confirm", "menu", "select", "statistics"].map(
     (view) => ({
       name: `${view}-nordic`,
       layout: "window",

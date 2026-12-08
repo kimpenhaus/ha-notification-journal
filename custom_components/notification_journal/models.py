@@ -36,7 +36,9 @@ class Status(StrEnum):
     DELIVERED = "delivered"
     FAILED = "failed"
     PARTIAL = "partial"
-    """Some of the members of a group failed, the others were sent."""
+    """Some of the members of a group failed, the others were sent or went unconfirmed."""
+    UNCONFIRMED = "unconfirmed"
+    """The push server did not confirm a push in time, for the notification or a member of its group; none failed."""
     DISMISSED = "dismissed"
     REPLACED = "replaced"
     """Replaced under the bell by one of the same ID, or on every device it reached by one of the same tag."""
@@ -102,6 +104,8 @@ class Call:
     error: str | None = None
     group: bool = False
     """The member is itself a group, whose members are calls of their own."""
+    unconfirmed: bool = False
+    """The error is a push the push server did not confirm in time, which may have arrived."""
 
 
 @dataclass(slots=True)
@@ -141,6 +145,8 @@ class NotificationRecord:
     status_by: Origin | None = None
     answers: list[Answer] = field(default_factory=list)
     resent_from: str | None = None
+    unconfirmed: bool = False
+    """The error is a push the push server did not confirm in time, which may have arrived."""
 
     @property
     def spoken_text(self) -> str | None:
@@ -209,4 +215,5 @@ def call_from_dict(data: dict[str, Any]) -> Call:
         context_id=data["context_id"],
         error=data.get("error"),
         group=data.get("group", False),
+        unconfirmed=data.get("unconfirmed", False),
     )

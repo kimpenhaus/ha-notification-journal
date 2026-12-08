@@ -346,8 +346,9 @@ async def ws_delete(hass: HomeAssistant, connection: websocket_api.ActiveConnect
 @websocket_api.require_admin
 @websocket_api.async_response
 async def ws_resend(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
-    """Send a notify notification again as it was: a failed one only to what failed, any other to its channel again,
-    but no command to the Companion app that went out; administrators only."""
+    """Send a notify notification again as it was: a failed one only to what failed, an unconfirmed one only to what
+    went unconfirmed, any other to its channel again, but no command to the Companion app that went out; administrators
+    only."""
     if (scope := _store_and_scope(hass, connection, msg)) is None:
         return
     store, _ = scope
@@ -398,10 +399,14 @@ async def _send_each(
 
 
 def _calls_again(hass: HomeAssistant, record: NotificationRecord) -> list[SendCall]:
-    """The notify calls that send a notification again: to each failed member of a group once, else as it was;
+    """The notify calls that send a notification again: to each failed member of a group once, else to each
+    unconfirmed one, else as it was;
     notify entities through send_message, which takes text only, without those removed since. A channel that is gone
     gives no call."""
-    failed = list(dict.fromkeys(call.channel for call in record.inner_calls if call.error and not call.group))
+    members = [call for call in record.inner_calls if call.error and not call.group]
+    failed = list(dict.fromkeys(call.channel for call in members if not call.unconfirmed)) or list(
+        dict.fromkeys(call.channel for call in members)
+    )
     found = []
     for channel in failed or [record.channel]:
         entities = channel.split(CHANNEL_SEPARATOR)

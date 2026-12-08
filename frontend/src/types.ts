@@ -1,6 +1,7 @@
-export type Status = "sent" | "delivered" | "failed" | "partial" | "dismissed" | "replaced" | "withdrawn";
-/** What the list can be limited to by status: failed in whole or in part, or answered. */
-export type StatusFilter = "failed" | "answered";
+export type Status =
+  "sent" | "delivered" | "failed" | "partial" | "unconfirmed" | "dismissed" | "replaced" | "withdrawn";
+/** What the list can be limited to by status: failed in whole or in part, unconfirmed, or answered. */
+export type StatusFilter = "failed" | "unconfirmed" | "answered";
 export type RecipientKind = "person" | "entity" | "channel" | "everyone" | "speaker" | "chat";
 export type OriginKind = "automation" | "script" | "user" | "integration" | "system" | "unknown";
 
@@ -37,6 +38,8 @@ export interface Call {
   context_id: string;
   error?: string | null;
   group?: boolean;
+  /** The error is a push the push server did not confirm in time, which may have arrived. */
+  unconfirmed?: boolean;
 }
 
 export interface NotificationRecord {
@@ -53,6 +56,8 @@ export interface NotificationRecord {
   context_id: string;
   status: Status;
   error: string | null;
+  /** The error is a push the push server did not confirm in time, which may have arrived. */
+  unconfirmed?: boolean;
   group: string | null;
   inner_calls: Call[];
   trace_path: string | null;

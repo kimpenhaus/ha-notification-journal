@@ -82,6 +82,7 @@
     "query_status": {
       "options": {
         "failed": "Fehlgeschlagen",
+        "unconfirmed": "Unbestätigt",
         "answered": "Beantwortet"
       }
     }
@@ -125,7 +126,7 @@
         },
         "status": {
           "name": "Status",
-          "description": "Nur fehlgeschlagene Benachrichtigungen (ganz oder teilweise) oder nur beantwortete."
+          "description": "Nur fehlgeschlagene Benachrichtigungen (ganz oder teilweise), nur unbestätigte (der Push-Server hat sie nicht rechtzeitig bestätigt) oder nur beantwortete."
         },
         "tag": {
           "name": "Tag",

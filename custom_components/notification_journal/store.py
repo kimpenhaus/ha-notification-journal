@@ -22,7 +22,7 @@ from typing import Any
 
 from homeassistant.util import dt as dt_util
 
-from .const import INTEGRATION_KEY_PREFIX
+from .const import INTEGRATION_KEY_PREFIX, PUSH_TIMEOUT
 from .models import (
     EVERYONE,
     Answer,
@@ -55,7 +55,7 @@ from .statistics import (
 
 _LOGGER = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 7
+SCHEMA_VERSION = 8
 VISIBLE_TO_USER = f"rowid IN (SELECT notification FROM notification_users WHERE user_id IN (?, '{EVERYONE}'))"
 BACKUP_PAUSE_LIMIT = 1800
 MIGRATION_COPY_DAYS = 7
@@ -104,7 +104,8 @@ CREATE TABLE IF NOT EXISTS notifications (
     status_by TEXT,
     answers TEXT NOT NULL DEFAULT '[]',
     origin_key TEXT NOT NULL DEFAULT '',
-    resent_from TEXT
+    resent_from TEXT,
+    unconfirmed INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS notifications_time ON notifications (time);
 CREATE INDEX IF NOT EXISTS notifications_origin ON notifications (origin_entity_id);
@@ -176,6 +177,36 @@ def _count_failed(db: sqlite3.Connection) -> None:
     )
 
 
+def _timed_out(error: str | None) -> bool:
+    return bool(error) and error.startswith(PUSH_TIMEOUT)
+
+
+def _mark_unconfirmed(db: sqlite3.Connection) -> None:
+    """Make the pushes the push server did not confirm in time, which were recorded as failed, unconfirmed; those no
+    longer failed in whole or in part stop counting as failed."""
+    uncounted = []
+    rows = db.execute(
+        f"SELECT rowid, time, origin_key, status, error, inner_calls, {USERS_OF_ROW} FROM notifications n "
+        f"WHERE {FAILED_ROW}"
+    ).fetchall()
+    for rowid, sent, key, before, error, inner_calls, users in rows:
+        calls = [call_from_dict(c) for c in json.loads(inner_calls)]
+        calls = [replace(c, unconfirmed=True) if not c.group and _timed_out(c.error) else c for c in calls]
+        unconfirmed = _timed_out(error)
+        status = _status(error, unconfirmed, calls) or Status(before)
+        db.execute(
+            "UPDATE notifications SET status = ?, unconfirmed = ?, inner_calls = ? WHERE rowid = ?",
+            (status.value, unconfirmed, json.dumps([asdict(c) for c in calls]), rowid),
+        )
+        if status not in FAILED:
+            uncounted.extend((view, slot_of(sent), key) for view in views_of(_users_of(users)))
+    db.executemany(
+        "UPDATE notification_counts SET failed = failed - 1 "
+        "WHERE user_id = ? AND slot = ? AND origin = ? AND failed > 0",
+        uncounted,
+    )
+
+
 Migration = str | Callable[[sqlite3.Connection], None]
 
 MIGRATIONS: dict[int, tuple[Migration, ...]] = {
@@ -204,6 +235,7 @@ MIGRATIONS: dict[int, tuple[Migration, ...]] = {
     ),
     6: (_count_failed, "ALTER TABLE notifications ADD COLUMN resent_from TEXT"),
     7: (TAG_INDEX,),
+    8: ("ALTER TABLE notifications ADD COLUMN unconfirmed INTEGER NOT NULL DEFAULT 0", _mark_unconfirmed),
 }
 """The steps from the previous schema version to each version; a new version adds its step here."""
 
@@ -246,6 +278,8 @@ class StatusFilter(StrEnum):
 
     FAILED = "failed"
     """Failed in whole or in part."""
+    UNCONFIRMED = "unconfirmed"
+    """A push the push server did not confirm in time, and nothing failed."""
     ANSWERED = "answered"
     """Someone tapped a button; for a user limited to their own notifications, that user."""
 
@@ -350,6 +384,8 @@ def _where(query: Query) -> tuple[str, list[Any]]:
         params.append(query.origin)
     if query.status is StatusFilter.FAILED:
         where.append(FAILED_ROW)
+    elif query.status is StatusFilter.UNCONFIRMED:
+        where.append(f"status = '{Status.UNCONFIRMED}'")
     elif query.status is StatusFilter.ANSWERED and query.user_id is not None:
         where.append("EXISTS (SELECT 1 FROM json_each(answers) WHERE json_extract(value, '$.user_id') = ?)")
         params.append(query.user_id)
@@ -368,11 +404,20 @@ def _where(query: Query) -> tuple[str, list[Any]]:
 
 
 def _group_status(calls: list[Call]) -> Status | None:
-    """The status of a group from its members that are no groups themselves; None while none of them failed."""
-    errors = [bool(call.error) for call in calls if not call.group]
-    if not any(errors):
-        return None
-    return Status.FAILED if all(errors) else Status.PARTIAL
+    """The status of a group from its members that are no groups themselves; None while none of them failed or went
+    unconfirmed."""
+    members = [call for call in calls if not call.group]
+    failed = [bool(call.error) and not call.unconfirmed for call in members]
+    if any(failed):
+        return Status.FAILED if all(failed) else Status.PARTIAL
+    return Status.UNCONFIRMED if any(call.unconfirmed for call in members) else None
+
+
+def _status(error: str | None, unconfirmed: bool, calls: list[Call]) -> Status | None:
+    """The status of a notification from its own error and those of its members; None while it has none."""
+    if error and not unconfirmed:
+        return Status.FAILED
+    return _group_status(calls) or (Status.UNCONFIRMED if error else None)
 
 
 def _fts_query(text: str) -> str | None:
@@ -465,10 +510,15 @@ class NotificationStore:
         """Submit a call a group made for one of its members."""
         self._submit(self._append_call, record_id, call)
 
-    def mark_failed(self, record_id: str, channel: str | None, error: str) -> None:
+    def mark_failed(self, record_id: str, channel: str | None, error: str, *, unconfirmed: bool = False) -> None:
         """Submit an error of a call: on the member of a group with that channel, which then failed in part or whole,
-        else on the record; a channel of None fails the record unless its members already show what failed."""
-        self._submit(self._mark_failed, record_id, channel, error, change="failed")
+        else on the record; a channel of None fails the record unless its members already show what failed.
+
+        An unconfirmed error, a push the push server did not confirm in time, makes it unconfirmed where nothing failed,
+        and is reported as an update rather than a failure.
+        """
+        change = "updated" if unconfirmed else "failed"
+        self._submit(self._mark_failed, record_id, channel, error, unconfirmed, change=change)
 
     def set_status(self, record_id: str, status: Status, time: datetime, by: Origin | None) -> None:
         """Submit a change of status, with when and by whom it happened."""
@@ -671,8 +721,8 @@ class NotificationStore:
             cursor = db.execute(
                 """INSERT INTO notifications (id, time, source, channel, title, message, data, recipients, origin,
                        origin_kind, origin_entity_id, context_id, status, error, grp, inner_calls, source_ref,
-                       status_time, status_by, answers, origin_key, resent_from)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                       status_time, status_by, answers, origin_key, resent_from, unconfirmed)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
                     record.id,
                     record.time.timestamp(),
@@ -696,6 +746,7 @@ class NotificationStore:
                     json.dumps([answer.as_dict() for answer in record.answers]),
                     origin_key(record.origin),
                     record.resent_from,
+                    record.unconfirmed,
                 ),
             )
             self._index(db, cursor.lastrowid, record)
@@ -722,27 +773,39 @@ class NotificationStore:
             self._recount(db, before, record)
         return [record_id]
 
-    def _mark_failed(self, record_id: str, channel: str | None, error: str) -> list[str]:
+    def _mark_failed(self, record_id: str, channel: str | None, error: str, unconfirmed: bool) -> list[str]:
         db = self._db()
         if (record := self._get(record_id)) is None:
             return []
-        calls, record_error = record.inner_calls, record.error
+        calls, record_error, record_unconfirmed = record.inner_calls, record.error, record.unconfirmed
         if channel is not None and calls:
             failed = next((c for c in calls if c.channel == channel and c.error is None and not c.group), None)
             if failed is None:
                 return []
-            calls = [replace(c, error=error) if c is failed else c for c in calls]
-        elif record_error or _group_status(calls):
+            calls = [replace(c, error=error, unconfirmed=unconfirmed) if c is failed else c for c in calls]
+        elif record_error or _group_status(calls) in FAILED:
             return []
         else:
-            record_error = error
-        status = Status.FAILED if record_error else _group_status(calls)
+            record_error, record_unconfirmed = error, unconfirmed
+        after = replace(
+            record,
+            status=_status(record_error, record_unconfirmed, calls) or record.status,
+            error=record_error,
+            inner_calls=calls,
+            unconfirmed=record_unconfirmed,
+        )
         with db:
             db.execute(
-                "UPDATE notifications SET status = ?, error = ?, inner_calls = ? WHERE id = ?",
-                (status.value, record_error, json.dumps([asdict(c) for c in calls]), record_id),
+                "UPDATE notifications SET status = ?, error = ?, inner_calls = ?, unconfirmed = ? WHERE id = ?",
+                (
+                    after.status.value,
+                    record_error,
+                    json.dumps([asdict(c) for c in calls]),
+                    after.unconfirmed,
+                    record_id,
+                ),
             )
-            self._recount(db, record, replace(record, status=status, error=record_error, inner_calls=calls))
+            self._recount(db, record, after)
         return [record_id]
 
     def _update_status(self, record_id: str, status: Status, time: datetime, by: Origin | None) -> list[str]:
@@ -756,9 +819,9 @@ class NotificationStore:
     def _close_tagged(self, close: TagClose) -> list[str]:
         db = self._db()
         rows = db.execute(
-            "SELECT * FROM notifications WHERE source = ? AND status = ? AND json_array_length(answers) = 0 "
+            "SELECT * FROM notifications WHERE source = ? AND status IN (?, ?) AND json_array_length(answers) = 0 "
             f"AND time <= ? AND {TAG_OF_ROW} = ?",
-            (close.source, Status.SENT.value, close.time.timestamp(), close.tag),
+            (close.source, Status.SENT.value, Status.UNCONFIRMED.value, close.time.timestamp(), close.tag),
         ).fetchall()
         closed = []
         with db:
@@ -1023,6 +1086,7 @@ class NotificationStore:
             answers,
             _origin_key,
             resent_from,
+            unconfirmed,
         ) = row
         return NotificationRecord(
             id=record_id,
@@ -1044,4 +1108,5 @@ class NotificationStore:
             status_by=None if status_by is None else origin_from_dict(json.loads(status_by)),
             answers=[answer_from_dict(a) for a in json.loads(answers)],
             resent_from=resent_from,
+            unconfirmed=bool(unconfirmed),
         )
