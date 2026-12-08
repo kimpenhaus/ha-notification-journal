@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from collections import deque
+from collections import Counter, deque
 from collections.abc import Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -65,16 +65,19 @@ def is_command(message: str) -> bool:
     return message == CLEAR_NOTIFICATION or message in COMMANDS or PREFIXED_COMMAND.fullmatch(message) is not None
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(slots=True)
 class _GroupCall:
     record_id: str | None
     """None when the group is excluded: its member calls are dropped too."""
-    members: frozenset[str]
+    members: Counter[str]
+    """How many calls of each member are still to come, one for every way the groups reach it."""
     context_id: str
     message: str
     started: float
     entity_group: bool
     """A notify group entity calls its members in its own context, a legacy group in a new one."""
+    attach: bool
+    """Whether the member calls become calls of the record; not where the groups were some of several targets."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -151,7 +154,8 @@ class NotifySource:
         excluded = bool(self._excluded.intersection(channels))
 
         if (parent := self._parent(event, channels, message)) is not None:
-            if parent.record_id is not None and not excluded:
+            parent.members.subtract(channels)
+            if parent.attach and parent.record_id is not None and not excluded:
                 for channel in channels:
                     self._store.add_inner_call(parent.record_id, self._member_call(event, service, channel))
                 _track(parent.record_id, channels, event)
@@ -167,7 +171,9 @@ class NotifySource:
             ]
             excluded = excluded or not phone_calls
         phones = None if phone_calls is None else [call.channel for call in phone_calls]
-        members = phones if phones is not None else self._group_members(service, channels)
+        group_calls = None if phones is not None else self._group_calls(service, channels)
+        one_group = group_calls is not None and (service != SEND_MESSAGE or len(channels) == 1)
+        members = phones if phones is not None else list(group_calls) if one_group else None
         command = message in COMMANDS or PREFIXED_COMMAND.fullmatch(message) is not None
         tag = None if excluded or command or message == SPOKEN_MESSAGE else tag_of(data)
         companion = companion_channels(self._hass) if tag is not None or command else frozenset()
@@ -198,15 +204,16 @@ class NotifySource:
         if record is not None:
             self._store.add(record)
             _track(record.id, channels, event, phones or ())
-        if members is not None and phones is None:
+        if group_calls is not None:
             self._groups.append(
                 _GroupCall(
                     record_id=record.id if record is not None else None,
-                    members=frozenset(members),
+                    members=group_calls,
                     context_id=event.context.id,
                     message=message,
                     started=event.time_fired_timestamp,
                     entity_group=service == SEND_MESSAGE,
+                    attach=one_group,
                 )
             )
 
@@ -269,24 +276,27 @@ class NotifySource:
             return channels
         return [m for m in members if legacy_group_members(self._hass, m.removeprefix(f"{NOTIFY_DOMAIN}.")) is None]
 
-    def _group_members(self, service: str, channels: list[str]) -> list[str] | None:
-        """Return every channel a group reaches, nested groups included, or None for no group."""
+    def _group_calls(self, service: str, channels: list[str]) -> Counter[str] | None:
+        """Return how often the groups among a call's targets call each channel, nested groups included and counted
+        once for every way they reach it, or None for no group."""
         if service != SEND_MESSAGE:
-            lookup, start, prefix = legacy_group_members, service, f"{NOTIFY_DOMAIN}."
-        elif len(channels) == 1:
-            lookup, start, prefix = entity_group_members, channels[0], ""
+            lookup, starts, prefix = legacy_group_members, [service], f"{NOTIFY_DOMAIN}."
         else:
+            lookup, starts, prefix = entity_group_members, channels, ""
+        groups = [start for start in starts if lookup(self._hass, start) is not None]
+        if not groups:
             return None
-        if lookup(self._hass, start) is None:
-            return None
-        found: list[str] = []
-        pending = [start]
-        while pending:
-            for member in lookup(self._hass, pending.pop()) or []:
-                if f"{prefix}{member}" not in found:
-                    found.append(f"{prefix}{member}")
-                    pending.append(member)
-        return found
+        calls: Counter[str] = Counter()
+
+        def walk(group: str, path: frozenset[str]) -> None:
+            for member in lookup(self._hass, group) or []:
+                if member not in path:
+                    calls[f"{prefix}{member}"] += 1
+                    walk(member, path | {member})
+
+        for group in groups:
+            walk(group, frozenset({group}))
+        return calls
 
     def _parent(self, event: Event, channels: list[str], message: str) -> _GroupCall | None:
         """Return the latest group call this call is one of the member calls of; a call sending again is none."""
@@ -299,7 +309,7 @@ class NotifySource:
                 group
                 for group in reversed(self._groups)
                 if (event.context.id != group.context_id or group.entity_group)
-                and group.members.issuperset(channels)
+                and all(group.members[channel] > 0 for channel in channels)
                 and message == group.message
                 and now >= group.started
             ),
