@@ -11,7 +11,7 @@ Notification Journal records what your home sends as it goes out, without changi
 | **Spoken announcements** | Announcements with text: `tts.speak` on media players and `assist_satellite.announce` on voice satellites. |
 | **Telegram** | Messages, captioned photos, videos and files, and polls sent with the Telegram bot's own actions, named after the chats. |
 
-Each source can be turned off in the [configuration](configuration.md); *Do not record* skips single channels of any source.
+Each source can be turned off in the [configuration](configuration.md); *Do not record* skips single channels of any source. A notify call to a group or to several targets is recorded without the skipped ones, neither as recipients nor as calls of the group, and not at all only when nothing else is left.
 
 ## Import from the recorder
 
@@ -60,7 +60,7 @@ The rules in detail:
 - Only when every phone the earlier notification reached is among those the newer one or the command reaches: a notification to a group keeps its status when only one member's phone gets the newer one, as it is still shown on the others.
 - A failed, partly failed or answered notification keeps its status; tapping a button removes a notification from the phone anyway.
 - Other notify services keep every notification *sent*, tag or not, and record `clear_notification` as it is; a group counts only its phones with the Companion app.
-- An excluded action or entity changes nothing in the journal, also not with a tag. A notification to a group is recorded without its excluded members, so a newer one with the same tag to the other members marks it *replaced*, although the excluded phone still shows it.
+- A notification that reaches only excluded actions or entities changes nothing in the journal, also not with a tag. A notification to a group is recorded without its excluded members, so a newer one with the same tag to the other members marks it *replaced*, although the excluded phone still shows it.
 - A newer notification or a `clear_notification` that fails after it was sent still counts: the earlier one stays *replaced* or *withdrawn*. A failed `clear_notification` is not recorded, so its error shows nowhere.
 - While the first setup imports from the recorder, a notification sent live with a tag cannot replace the older ones the import has not reached yet; those stay *sent*.
 

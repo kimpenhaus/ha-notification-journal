@@ -168,11 +168,12 @@ def phone_name(hass: HomeAssistant, entry: ConfigEntry) -> str:
 
 
 class RecipientResolver:
-    """Turn notify actions and notify entities into recipients."""
+    """Turn notify actions and notify entities into recipients; an excluded one, and what it reaches, are none."""
 
-    def __init__(self, hass: HomeAssistant) -> None:
-        """Bind the resolver to Home Assistant."""
+    def __init__(self, hass: HomeAssistant, *, excluded: set[str]) -> None:
+        """Bind the resolver to Home Assistant and the actions and entities left out."""
         self._hass = hass
+        self._excluded = excluded
 
     def for_service(self, service: str) -> list[Recipient]:
         """Resolve a legacy notify action such as notify.mobile_app_phone, groups included."""
@@ -187,7 +188,7 @@ class RecipientResolver:
         return unique_recipients(found)
 
     def _service(self, service: str, seen: set[str], people: dict[str, Recipient]) -> list[Recipient]:
-        if service in seen:
+        if service in seen or f"{NOTIFY_DOMAIN}.{service}" in self._excluded:
             return []
         seen.add(service)
         if (members := legacy_group_members(self._hass, service)) is not None:
@@ -199,7 +200,7 @@ class RecipientResolver:
         return [Recipient(kind=RecipientKind.CHANNEL, id=f"{NOTIFY_DOMAIN}.{service}", name=name.strip())]
 
     def _entity(self, entity_id: str, seen: set[str], people: dict[str, Recipient]) -> list[Recipient]:
-        if entity_id in seen:
+        if entity_id in seen or entity_id in self._excluded:
             return []
         seen.add(entity_id)
         if (members := entity_group_members(self._hass, entity_id)) is not None:

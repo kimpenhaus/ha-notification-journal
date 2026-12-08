@@ -17,7 +17,7 @@ What the journal records. A source turned off records nothing more; what is reco
 | *Home Assistant's notifications* | on | The notifications under the bell. |
 | *Speech announcements* | on | Spoken announcements with text on media players and voice satellites. |
 | *Telegram* | on | Messages, captioned photos, videos and files, and polls sent with the Telegram bot's actions. |
-| *Do not record* | none | Channels whose notifications are skipped, from any source: a notify action or entity, a media player, a voice satellite. |
+| *Do not record* | none | Channels whose notifications are skipped, from any source: a notify action or entity, a media player, a voice satellite. A notify call to a group or to several targets is recorded without them, as long as something else is left. |
 
 ## Retention
 
