@@ -1,6 +1,6 @@
 ---
 name: user-docs
-description: Write and update Notification Journal's user documentation (README.md and docs/*.md other than DEVELOPMENT.md) and render its screenshots. Use for every change users can see or use (panel, options, statuses, events, query, sensors, limits, texts), before a pull request is pushed, and for the documentation check before a release.
+description: Write and update Notification Journal's user documentation (README.md and docs/*.md other than DEVELOPMENT.md and recording-cases.md) and render its screenshots. Use for every change users can see or use (panel, options, statuses, events, query, sensors, limits, texts), before a pull request is pushed, and for the documentation check before a release.
 ---
 
 # User docs
@@ -35,6 +35,7 @@ People who run Home Assistant at home and installed the integration, or consider
 | `docs/privacy.md` | Who sees what, what is stored, how long. |
 | `docs/troubleshooting.md` | Questions users ask, each answered in short with a link to the page that explains it. |
 | `docs/DEVELOPMENT.md` | For developers, not part of this skill except where it describes the screenshots. |
+| `docs/recording-cases.md` | For developers: what each kind of notify call records, checked by `tests/test_recording_cases.py`; not part of this skill. |
 
 A new feature gets a mention in its group of the README's features and its explanation on the page it belongs to; keep each group to two or three sentences, and regroup rather than add a seventh; a new page is added to `docs/README.md` and the README's *Documentation*. A rule users trip over gets a question in `troubleshooting.md`.
 

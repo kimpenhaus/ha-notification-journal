@@ -2,7 +2,7 @@
 
 import logging
 import re
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -18,7 +18,8 @@ from custom_components.notification_journal.models import Call, NotificationReco
 from custom_components.notification_journal.store import Query
 
 DOC = Path(__file__).parent.parent / "docs" / "recording-cases.md"
-ROW = re.compile(r"^\| ([A-Z]\d+) \|")
+ROW = re.compile(r"^\|\s*([A-Z]\d+)\s*\|")
+HEADER = re.compile(r"^\|\s*(Case\s*\||-)")
 NONE = "\N{EN DASH}"
 PHONES = {"anna": "Anna's phone", "ben": "Ben's phone"}
 GROUPS = {
@@ -27,18 +28,36 @@ GROUPS = {
     "house": ["family", "kids"],
     "everyone": ["notify"],
 }
+DISPLAYS = ["notify.kitchen_display", "notify.hall_display"]
 
-Steps = Callable[[HomeAssistant], Awaitable[None]]
+Step = Callable[[HomeAssistant], Awaitable[None]]
 
 
-def _documented() -> dict[str, tuple[str, ...]]:
-    """The rows of the table: the case's ID and what it records, the case's description left out."""
-    rows = {}
+def _rows() -> tuple[list[tuple[str, tuple[str, ...]]], list[str]]:
+    """The rows of the tables, each the case's ID and what it records (its description left out), and the table
+    lines that are neither such a row nor a header."""
+    rows, unread = [], []
     for line in DOC.read_text(encoding="utf-8").splitlines():
-        if ROW.match(line):
-            cells = [cell.strip().replace("`", "") for cell in line.strip("|").split("|")]
-            rows[cells[0]] = tuple(cells[2:])
-    return rows
+        if (row := ROW.match(line)) is not None:
+            cells = [cell.strip().replace("`", "") for cell in line.strip().strip("|").split("|")]
+            rows.append((row[1], tuple(cells[2:])))
+        elif line.startswith("|") and not HEADER.match(line):
+            unread.append(line)
+    return rows, unread
+
+
+ROWS, UNREAD = _rows()
+DOCUMENTED = dict(ROWS)
+
+
+class Case:
+    """The calls made one after the other, the actions and entities excluded, and the phones that fail with the
+    error they log."""
+
+    def __init__(self, *steps: Step, excluded: Sequence[str] = (), failing: dict[str, str] | None = None) -> None:
+        self.steps = steps
+        self.excluded = list(excluded)
+        self.failing = failing or {}
 
 
 async def _world(hass: HomeAssistant, failing: dict[str, str]) -> None:
@@ -58,10 +77,9 @@ async def _world(hass: HomeAssistant, failing: dict[str, str]) -> None:
 
     def phone(*names: str) -> Callable[[ServiceCall], None]:
         def send(call: ServiceCall) -> None:
-            reached = [f"webhook-{name}" for name in names]
-            wanted = call.data.get("target") or reached
+            target = call.data.get("target")
             for name in names:
-                if name in failing and f"webhook-{name}" in wanted:
+                if name in failing and (not target or f"webhook-{name}" in target):
                     logging.getLogger(MOBILE_APP_LOGGER).error(failing[name].format(PHONES[name]))
 
         return send
@@ -74,15 +92,13 @@ async def _world(hass: HomeAssistant, failing: dict[str, str]) -> None:
         for group, members in GROUPS.items()
     ]
     assert await async_setup_component(hass, "notify", {"notify": groups})
-    for entity in ("notify.kitchen_display", "notify.hall_display", "notify.tv"):
+    for entity in (*DISPLAYS, "notify.tv"):
         hass.states.async_set(entity, "unknown")
-    hass.states.async_set(
-        "notify.displays", "unknown", {"entity_id": ["notify.kitchen_display", "notify.hall_display"]}
-    )
+    hass.states.async_set("notify.displays", "unknown", {"entity_id": DISPLAYS})
     await hass.async_block_till_done()
 
 
-def _action(service: str, message: str = "Dinner", **data: object) -> Steps:
+def _action(service: str, message: str = "Dinner", **data: object) -> Step:
     async def run(hass: HomeAssistant) -> None:
         await hass.services.async_call("notify", service, {"message": message, **data}, blocking=True)
         await hass.async_block_till_done()
@@ -90,15 +106,16 @@ def _action(service: str, message: str = "Dinner", **data: object) -> Steps:
     return run
 
 
-def _entities(*entity_ids: str) -> Steps:
-    """notify.send_message to notify entities; a group entity calls send_message for its members in the same
-    context, as Home Assistant's does."""
+def _entities(*entity_ids: str) -> Step:
+    """notify.send_message to notify entities; a group entity among them calls send_message for its members (its
+    `entity_id` attribute) in the same context, as Home Assistant's does."""
 
     async def run(hass: HomeAssistant) -> None:
         context = Context()
         calls = [list(entity_ids)]
-        if "notify.displays" in entity_ids:
-            calls.append(["notify.kitchen_display", "notify.hall_display"])
+        for entity_id in entity_ids:
+            if members := hass.states.get(entity_id).attributes.get("entity_id"):
+                calls.append(list(members))
         for targets in calls:
             data = {"entity_id": targets, "message": "Dinner"}
             hass.bus.async_fire(
@@ -111,62 +128,57 @@ def _entities(*entity_ids: str) -> Steps:
     return run
 
 
-def _then(*steps: Steps) -> Steps:
-    async def run(hass: HomeAssistant) -> None:
-        for step in steps:
-            await step(hass)
-
-    return run
-
-
 FAILED = "Error sending notification to {}"
 TIMEOUT = "Timeout sending notification to {}"
 TAG = {"data": {"tag": "door"}}
 
-CASES: dict[str, tuple[Steps, dict[str, object], dict[str, str]]] = {
-    # ID: (what is sent, options, failing phones)
-    "N1": (_action("mobile_app_anna"), {}, {}),
-    "N2": (_entities("notify.tv"), {}, {}),
-    "N3": (_entities("notify.kitchen_display", "notify.tv"), {}, {}),
-    "N4": (_action("family"), {}, {}),
-    "N5": (_action("house"), {}, {}),
-    "N6": (_entities("notify.displays"), {}, {}),
-    "N7": (_entities("notify.displays", "notify.tv"), {}, {}),
-    "N8": (_action("notify"), {}, {}),
-    "N9": (_action("notify", target=["webhook-ben"]), {}, {}),
-    "N10": (_action("everyone"), {}, {}),
-    "N11": (_then(_action("family"), _action("mobile_app_anna")), {}, {}),
-    "X1": (_action("family"), {CONF_EXCLUDED_CHANNELS: ["notify.mobile_app_ben"]}, {}),
-    "X2": (_action("family"), {CONF_EXCLUDED_CHANNELS: ["notify.mobile_app_anna", "notify.mobile_app_ben"]}, {}),
-    "X3": (_action("family"), {CONF_EXCLUDED_CHANNELS: ["notify.family"]}, {}),
-    "X4": (_action("notify"), {CONF_EXCLUDED_CHANNELS: ["notify.mobile_app_ben"]}, {}),
-    "X5": (_action("notify"), {CONF_EXCLUDED_CHANNELS: ["notify.mobile_app_anna", "notify.mobile_app_ben"]}, {}),
-    "X6": (_entities("notify.displays"), {CONF_EXCLUDED_CHANNELS: ["notify.hall_display"]}, {}),
-    "X7": (_entities("notify.kitchen_display", "notify.tv"), {CONF_EXCLUDED_CHANNELS: ["notify.tv"]}, {}),
-    "F1": (_action("mobile_app_ben"), {}, {"ben": FAILED}),
-    "F2": (_action("family"), {}, {"ben": FAILED}),
-    "F3": (_action("family"), {}, {"anna": FAILED, "ben": FAILED}),
-    "F4": (_action("notify"), {}, {"ben": FAILED}),
-    "F5": (_action("family"), {}, {"ben": TIMEOUT}),
-    "F6": (_action("family"), {}, {"anna": FAILED, "ben": TIMEOUT}),
-    "T1": (_then(_action("family", **TAG), _action("mobile_app_anna", **TAG)), {}, {}),
-    "T2": (_then(_action("family", **TAG), _action("family", **TAG)), {}, {}),
-    "T3": (_then(_action("notify", **TAG), _action("family", **TAG)), {}, {}),
-    "T4": (_then(_action("family", **TAG), _action("notify", "clear_notification", **TAG)), {}, {}),
-    "T5": (_action("family", "clear_notification", **TAG), {}, {}),
+CASES = {
+    "N1": Case(_action("mobile_app_anna")),
+    "N2": Case(_entities("notify.tv")),
+    "N3": Case(_entities("notify.kitchen_display", "notify.tv")),
+    "N4": Case(_action("family")),
+    "N5": Case(_action("house")),
+    "N6": Case(_entities("notify.displays")),
+    "N7": Case(_entities("notify.displays", "notify.tv")),
+    "N8": Case(_action("notify")),
+    "N9": Case(_action("notify", target=["webhook-ben"])),
+    "N10": Case(_action("everyone")),
+    "N11": Case(_action("family"), _action("mobile_app_anna")),
+    "X1": Case(_action("family"), excluded=["notify.mobile_app_ben"]),
+    "X2": Case(_action("family"), excluded=["notify.mobile_app_anna", "notify.mobile_app_ben"]),
+    "X3": Case(_action("family"), excluded=["notify.family"]),
+    "X4": Case(_action("notify"), excluded=["notify.mobile_app_ben"]),
+    "X5": Case(_action("notify"), excluded=["notify.mobile_app_anna", "notify.mobile_app_ben"]),
+    "X6": Case(_entities("notify.displays"), excluded=["notify.hall_display"]),
+    "X7": Case(_entities("notify.kitchen_display", "notify.tv"), excluded=["notify.tv"]),
+    "F1": Case(_action("mobile_app_ben"), failing={"ben": FAILED}),
+    "F2": Case(_action("family"), failing={"ben": FAILED}),
+    "F3": Case(_action("family"), failing={"anna": FAILED, "ben": FAILED}),
+    "F4": Case(_action("notify"), failing={"ben": FAILED}),
+    "F5": Case(_action("family"), failing={"ben": TIMEOUT}),
+    "F6": Case(_action("family"), failing={"anna": FAILED, "ben": TIMEOUT}),
+    "T1": Case(_action("family", **TAG), _action("mobile_app_anna", **TAG)),
+    "T2": Case(_action("family", **TAG), _action("family", **TAG)),
+    "T3": Case(_action("notify", **TAG), _action("family", **TAG)),
+    "T4": Case(_action("family", **TAG), _action("notify", message="clear_notification", **TAG)),
+    "T5": Case(_action("family", message="clear_notification", **TAG)),
 }
 
 
 def _calls(calls: list[Call]) -> str:
     def call(c: Call) -> str:
-        return f"{c.channel} (unconfirmed)" if c.unconfirmed else f"{c.channel} (failed)" if c.error else c.channel
+        if c.unconfirmed:
+            return f"{c.channel} (unconfirmed)"
+        if c.error:
+            return f"{c.channel} (failed)"
+        return c.channel
 
     return ", ".join(sorted(call(c) for c in calls)) or NONE
 
 
 def _recorded(records: list[NotificationRecord]) -> tuple[str, ...]:
-    """What the records hold, as the table's columns: their number, and for each status, group, member calls and
-    recipients, records separated by a slash."""
+    """What the records hold, as the table's columns: their number, and for each status, channel, group, member
+    calls and recipients, records separated by a slash."""
 
     def each(value: Callable[[NotificationRecord], str]) -> str:
         return " / ".join(value(record) for record in records) or NONE
@@ -174,6 +186,7 @@ def _recorded(records: list[NotificationRecord]) -> tuple[str, ...]:
     return (
         str(len(records)),
         each(lambda r: r.status.value),
+        each(lambda r: r.channel),
         each(lambda r: r.group or NONE),
         each(lambda r: _calls(r.inner_calls)),
         each(lambda r: ", ".join(sorted(x.id for x in r.recipients)) or NONE),
@@ -181,23 +194,26 @@ def _recorded(records: list[NotificationRecord]) -> tuple[str, ...]:
 
 
 def test_every_documented_case_is_run_and_every_case_documented() -> None:
-    assert sorted(_documented()) == sorted(CASES)
+    assert UNREAD == []
+    assert len(ROWS) == len(DOCUMENTED), "a case is in the tables twice"
+    assert sorted(DOCUMENTED) == sorted(CASES)
 
 
 @pytest.mark.parametrize("case", sorted(CASES))
 async def test_the_case_records_what_the_table_says(hass: HomeAssistant, case: str) -> None:
-    steps, options, failing = CASES[case]
-    await _world(hass, failing)
-    entry = MockConfigEntry(domain=DOMAIN, options={**DEFAULT_OPTIONS, **options})
+    run = CASES[case]
+    await _world(hass, run.failing)
+    entry = MockConfigEntry(domain=DOMAIN, options={**DEFAULT_OPTIONS, CONF_EXCLUDED_CHANNELS: run.excluded})
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
     runtime = entry.runtime_data
 
-    await steps(hass)
+    for step in run.steps:
+        await step(hass)
     await runtime.store.async_flush()
     await hass.async_block_till_done(wait_background_tasks=True)
     await runtime.store.async_flush()
     records = (await runtime.store.async_query(Query(newest_first=False))).records
 
-    assert _recorded(records) == _documented().get(case)
+    assert _recorded(records) == DOCUMENTED.get(case)
