@@ -9,8 +9,8 @@
   const today = new Date();
   today.setHours(0, 0, 0, 0);
   const at = (dayOffset, h, m) => new Date(today.getTime() + dayOffset * 86400000 + (h * 60 + m) * 60000).toISOString();
-  const alex = { kind: "person", id: "person.alex", name: "Alex", picture: avatar("#5e81ac", "#d8dee9"), user_id: "user-alex" };
-  const sam = { kind: "person", id: "person.sam", name: "Sam", picture: avatar("#b48ead", "#eceff4"), user_id: "user-sam" };
+  const alex = { kind: "person", id: "person.alex", name: "Alex", picture: avatar("#5e5e5e", "#e6e6e6"), user_id: "user-alex" };
+  const sam = { kind: "person", id: "person.sam", name: "Sam", picture: avatar("#989898", "#f3f3f3"), user_id: "user-sam" };
   const automation = (id, name) => ({ kind: "automation", entity_id: `automation.${id}`, name, trace_key: `automation.${id}`, run_id: "r1", user_id: null });
   const system = { kind: "system", entity_id: null, name: null, trace_key: null, run_id: null, user_id: null };
   const everyone = { kind: "everyone", id: "persistent_notification", name: "Home Assistant", picture: null, user_id: null };

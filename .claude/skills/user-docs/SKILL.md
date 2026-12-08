@@ -80,7 +80,7 @@ The screenshots in `docs/screenshots/` are rendered from made-up data with a moc
 |------|------|
 | `scripts/screenshots/readme-data.js` | The made-up household (Alex and Sam): records, targets, statistics. Extend it for a new feature; keep it believable and free of real data. |
 | `scripts/screenshots/readme.html` | Mock `hass` with the variables of Home Assistant's default theme, light and dark; answers the panel's websocket calls from the data. |
-| `scripts/screenshots/shots.mjs` | The list: `shots`, each the panel in one state (viewport, the clicks that bring it there in `actions`, extra `query` for `readme.html`, where it ends in `bottom`), and `pictures`, each a layout of `frame.html` with one or two shots, named `<name>-<theme>.png` in `docs/screenshots/`. |
+| `scripts/screenshots/shots.mjs` | The list: `shots`, each the panel in one state (viewport, the clicks that bring it there in `actions`, extra `query` for `readme.html`, where it ends in `bottom`), and `pictures`, each a layout of `frame.html` with one or two shots, named `<name>-<mode>.png` in `docs/screenshots/`, the mode `light` or `dark`. |
 | `scripts/screenshots/render.mjs` | Renders the pictures from the list, both themes, quantised to a palette. Its clock is fixed to Saturday, 21 November 2026, 16:40 UTC. |
 | `scripts/screenshots/frame.html` | The layouts `window`, `hero` (computer and phone) and `social` (1280 × 640, rendered at twice that size so it stays sharp). |
 
