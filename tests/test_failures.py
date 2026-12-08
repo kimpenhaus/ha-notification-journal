@@ -2,6 +2,7 @@
 
 import logging
 from contextvars import Context
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from homeassistant.core import HomeAssistant, ServiceCall
@@ -201,4 +202,25 @@ async def test_a_group_with_a_failed_and_a_timed_out_member_failed_in_part(hass:
     assert record.status == Status.PARTIAL
     assert [event.data["failed_calls"] for event in events] == [
         [{"channel": "notify.phone_ben", "error": "Error sending notification to phone_ben"}]
+    ]
+
+
+async def test_a_failed_phone_of_notify_notify_fails_it_in_part(hass: HomeAssistant) -> None:
+    targets = {"mobile_app_anna": "webhook-anna", "mobile_app_ben": "webhook-ben"}
+    for target, webhook in targets.items():
+        MockConfigEntry(
+            domain="mobile_app", title=target.removeprefix("mobile_app_"), data={"webhook_id": webhook}
+        ).add_to_hass(hass)
+    hass.data.setdefault("notify_services", {}).setdefault("mobile_app", []).append(
+        SimpleNamespace(registered_targets=targets, _service_name="notify")
+    )
+    _phone(hass, "notify", FAILED.format("ben"))
+    runtime = await _setup(hass)
+
+    record = await _send(hass, runtime, "notify")
+
+    assert record.status == Status.PARTIAL
+    assert [(c.channel, c.error) for c in record.inner_calls] == [
+        ("notify.mobile_app_anna", None),
+        ("notify.mobile_app_ben", "Error sending notification to ben"),
     ]

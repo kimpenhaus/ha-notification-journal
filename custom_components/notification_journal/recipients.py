@@ -21,6 +21,7 @@ PERSON_DOMAIN = "person"
 ATTR_USER_ID = "user_id"
 ATTR_WEBHOOK_ID = "webhook_id"
 ATTR_DEVICE_NAME = "device_name"
+ATTR_TARGET = "target"
 GROUP_MEMBER_KEYS = ("action", "service")
 SEND_MESSAGE = "send_message"
 
@@ -116,6 +117,23 @@ def _companion_targets(hass: HomeAssistant) -> Iterable[tuple[str, str]]:
             yield from getattr(notify_service, "registered_targets", {}).items()
 
 
+def companion_broadcast(hass: HomeAssistant, service: str, data: dict[str, Any]) -> list[str] | None:
+    """Return the legacy actions of the phones that the Companion app's own notify action, usually notify.notify,
+    sends a call to: every phone, or those whose webhooks its target names. None for any other action."""
+    for platform, notify_service in _legacy_services(hass):
+        if platform != MOBILE_APP_DOMAIN or getattr(notify_service, "_service_name", None) != service:
+            continue
+        wanted = data.get(ATTR_TARGET)
+        wanted = [wanted] if isinstance(wanted, str) else wanted
+        phones = [
+            f"{NOTIFY_DOMAIN}.{target}"
+            for target, webhook in getattr(notify_service, "registered_targets", {}).items()
+            if not wanted or webhook in wanted
+        ]
+        return phones or None
+    return None
+
+
 def companion_channels(hass: HomeAssistant) -> frozenset[str]:
     """Return the legacy notify actions of the Companion app with their domain, such as notify.mobile_app_phone."""
     return frozenset(f"{NOTIFY_DOMAIN}.{target}" for target, _ in _companion_targets(hass))
@@ -161,7 +179,12 @@ class RecipientResolver:
 
     def for_service(self, service: str) -> list[Recipient]:
         """Resolve a legacy notify action such as notify.mobile_app_phone, groups included."""
-        return self._dedupe(self._service(service, set(), _people(self._hass)))
+        return self.for_services([service])
+
+    def for_services(self, services: Iterable[str]) -> list[Recipient]:
+        """Resolve legacy notify actions, groups included."""
+        people = _people(self._hass)
+        return self._dedupe([r for service in services for r in self._service(service, set(), people)])
 
     def for_entities(self, entity_ids: Iterable[str]) -> list[Recipient]:
         """Resolve notify entities, groups included."""

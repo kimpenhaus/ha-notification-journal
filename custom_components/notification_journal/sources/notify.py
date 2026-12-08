@@ -27,6 +27,7 @@ from ..recipients import (
     NOTIFY_DOMAIN,
     SEND_MESSAGE,
     RecipientResolver,
+    companion_broadcast,
     companion_channels,
     entity_group_members,
     legacy_group_members,
@@ -79,6 +80,8 @@ class SentCall:
     record_id: str
     channel: str
     time: float
+    phones: tuple[str, ...] = ()
+    """The phones the Companion app's own notify action sends the call to, one after the other."""
 
 
 current_call: ContextVar[SentCall | None] = ContextVar("notification_journal_current_call", default=None)
@@ -158,7 +161,8 @@ class NotifySource:
                 _track(parent.record_id, channels, event)
             return
 
-        members = self._group_members(service, channels)
+        phones = None if service == SEND_MESSAGE else companion_broadcast(self._hass, service, data)
+        members = phones if phones is not None else self._group_members(service, channels)
         command = message in COMMANDS or PREFIXED_COMMAND.fullmatch(message) is not None
         tag = None if excluded or command or message == SPOKEN_MESSAGE else tag_of(data)
         companion = companion_channels(self._hass) if tag is not None or command else frozenset()
@@ -168,6 +172,12 @@ class NotifySource:
         record = None
         if not excluded and not silent:
             record = self._record(event, service, data, channels, group=channels[0] if members is not None else None)
+            if phones is not None:
+                record.recipients = self._resolver.for_services(self._services(phones))
+                record.inner_calls = [
+                    Call(channel=phone, recipients=self._resolver.for_service(service), context_id=event.context.id)
+                    for phone, service in zip(phones, self._services(phones), strict=True)
+                ]
         if tag is not None and reached:
             self._store.close_tagged(
                 TagClose(
@@ -182,8 +192,8 @@ class NotifySource:
             )
         if record is not None:
             self._store.add(record)
-            _track(record.id, channels, event)
-        if members is not None:
+            _track(record.id, channels, event, phones)
+        if members is not None and phones is None:
             self._groups.append(
                 _GroupCall(
                     record_id=record.id if record is not None else None,
@@ -211,6 +221,10 @@ class NotifySource:
             if entity_id.startswith(f"{NOTIFY_DOMAIN}.") and entity_id not in explicit
         )
         return explicit + indirect
+
+    @staticmethod
+    def _services(channels: list[str]) -> list[str]:
+        return [channel.removeprefix(f"{NOTIFY_DOMAIN}.") for channel in channels]
 
     def _record(
         self, event: Event, service: str, data: dict[str, Any], channels: list[str], *, group: str | None
@@ -283,11 +297,14 @@ class NotifySource:
         )
 
 
-def _track(record_id: str, channels: list[str], event: Event) -> None:
-    if len(channels) == 1:
-        call = SentCall(record_id, channels[0], event.time_fired_timestamp)
-        current_call.set(call)
-        recent_calls.append(call)
+def _track(record_id: str, channels: list[str], event: Event, phones: list[str] | None = None) -> None:
+    """Leave the call for what its action logs; a call of the Companion app's own notify action as one call to each
+    phone it reaches, for what is logged where `current_call` is not set."""
+    if len(channels) != 1:
+        return
+    sent = event.time_fired_timestamp
+    current_call.set(SentCall(record_id, channels[0], sent, tuple(phones or ())))
+    recent_calls.extend(SentCall(record_id, channel, sent) for channel in phones or channels)
 
 
 @callback
