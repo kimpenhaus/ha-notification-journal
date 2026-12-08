@@ -21,7 +21,7 @@ from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.util import dt as dt_util
 
 from .const import CONF_NON_ADMIN_VISIBILITY, DEFAULT_OPTIONS, DOMAIN, SIGNAL_CHANGED, Visibility
-from .models import CHANNEL_SEPARATOR, NotificationRecord, RecipientKind
+from .models import CHANNEL_SEPARATOR, NotificationRecord, RecipientKind, Status
 from .origin import OriginNames, origin_key
 from .recipients import NOTIFY_DOMAIN, SEND_MESSAGE, member_defaults
 from .send import TARGET, SendCall, calls, targets, titled
@@ -399,14 +399,13 @@ async def _send_each(
 
 
 def _calls_again(hass: HomeAssistant, record: NotificationRecord) -> list[SendCall]:
-    """The notify calls that send a notification again: to each failed member of a group once, else to each
-    unconfirmed one, else as it was;
+    """The notify calls that send a notification again: to each failed member of a group once, else for an unconfirmed
+    notification to each unconfirmed one, else as it was;
     notify entities through send_message, which takes text only, without those removed since. A channel that is gone
     gives no call."""
     members = [call for call in record.inner_calls if call.error and not call.group]
-    failed = list(dict.fromkeys(call.channel for call in members if not call.unconfirmed)) or list(
-        dict.fromkeys(call.channel for call in members)
-    )
+    chosen = [call for call in members if call.failed] or (members if record.status is Status.UNCONFIRMED else [])
+    failed = list(dict.fromkeys(call.channel for call in chosen))
     found = []
     for channel in failed or [record.channel]:
         entities = channel.split(CHANNEL_SEPARATOR)

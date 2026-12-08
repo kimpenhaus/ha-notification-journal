@@ -22,7 +22,7 @@ from typing import Any
 
 from homeassistant.util import dt as dt_util
 
-from .const import INTEGRATION_KEY_PREFIX, PUSH_TIMEOUT
+from .const import INTEGRATION_KEY_PREFIX
 from .models import (
     EVERYONE,
     Answer,
@@ -32,8 +32,10 @@ from .models import (
     Status,
     answer_from_dict,
     call_from_dict,
+    can_replace,
     origin_from_dict,
     recipient_from_dict,
+    timed_out,
 )
 from .origin import origin_key
 from .statistics import (
@@ -177,10 +179,6 @@ def _count_failed(db: sqlite3.Connection) -> None:
     )
 
 
-def _timed_out(error: str | None) -> bool:
-    return bool(error) and error.startswith(PUSH_TIMEOUT)
-
-
 def _mark_unconfirmed(db: sqlite3.Connection) -> None:
     """Make the pushes the push server did not confirm in time, which were recorded as failed, unconfirmed; those no
     longer failed in whole or in part stop counting as failed."""
@@ -191,8 +189,8 @@ def _mark_unconfirmed(db: sqlite3.Connection) -> None:
     ).fetchall()
     for rowid, sent, key, before, error, inner_calls, users in rows:
         calls = [call_from_dict(c) for c in json.loads(inner_calls)]
-        calls = [replace(c, unconfirmed=True) if not c.group and _timed_out(c.error) else c for c in calls]
-        unconfirmed = _timed_out(error)
+        calls = [replace(c, unconfirmed=True) if not c.group and timed_out(c.error) else c for c in calls]
+        unconfirmed = timed_out(error)
         status = _status(error, unconfirmed, calls) or Status(before)
         db.execute(
             "UPDATE notifications SET status = ?, unconfirmed = ?, inner_calls = ? WHERE rowid = ?",
@@ -407,7 +405,7 @@ def _group_status(calls: list[Call]) -> Status | None:
     """The status of a group from its members that are no groups themselves; None while none of them failed or went
     unconfirmed."""
     members = [call for call in calls if not call.group]
-    failed = [bool(call.error) and not call.unconfirmed for call in members]
+    failed = [call.failed for call in members]
     if any(failed):
         return Status.FAILED if all(failed) else Status.PARTIAL
     return Status.UNCONFIRMED if any(call.unconfirmed for call in members) else None
@@ -418,6 +416,14 @@ def _status(error: str | None, unconfirmed: bool, calls: list[Call]) -> Status |
     if error and not unconfirmed:
         return Status.FAILED
     return _group_status(calls) or (Status.UNCONFIRMED if error else None)
+
+
+def _next_status(before: Status, error: str | None, unconfirmed: bool, calls: list[Call]) -> Status:
+    """The status after a change to the errors; unconfirmed only replaces sent, as a later status says more."""
+    status = _status(error, unconfirmed, calls)
+    if status is None or (status is Status.UNCONFIRMED and before is not Status.SENT):
+        return before
+    return status
 
 
 def _fts_query(text: str) -> str | None:
@@ -763,7 +769,8 @@ class NotificationStore:
             if before is None:
                 return []
             calls = [*before.inner_calls, call]
-            record = replace(before, inner_calls=calls, status=_group_status(calls) or before.status)
+            status = _next_status(before.status, before.error, before.unconfirmed, calls)
+            record = replace(before, inner_calls=calls, status=status)
             db.execute(
                 "UPDATE notifications SET inner_calls = json_insert(inner_calls, '$[#]', json(?)), status = ? "
                 "WHERE rowid = ?",
@@ -779,17 +786,24 @@ class NotificationStore:
             return []
         calls, record_error, record_unconfirmed = record.inner_calls, record.error, record.unconfirmed
         if channel is not None and calls:
-            failed = next((c for c in calls if c.channel == channel and c.error is None and not c.group), None)
+            failed = next(
+                (
+                    c
+                    for c in calls
+                    if c.channel == channel and not c.group and can_replace(c.error, c.unconfirmed, unconfirmed)
+                ),
+                None,
+            )
             if failed is None:
                 return []
             calls = [replace(c, error=error, unconfirmed=unconfirmed) if c is failed else c for c in calls]
-        elif record_error or _group_status(calls) in FAILED:
+        elif not can_replace(record_error, record_unconfirmed, unconfirmed) or _group_status(calls) in FAILED:
             return []
         else:
             record_error, record_unconfirmed = error, unconfirmed
         after = replace(
             record,
-            status=_status(record_error, record_unconfirmed, calls) or record.status,
+            status=_next_status(record.status, record_error, record_unconfirmed, calls),
             error=record_error,
             inner_calls=calls,
             unconfirmed=record_unconfirmed,

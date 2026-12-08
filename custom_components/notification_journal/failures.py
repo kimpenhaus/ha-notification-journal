@@ -14,7 +14,7 @@ import logging
 
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant
 
-from .const import PUSH_TIMEOUT
+from .models import timed_out
 from .recipients import MOBILE_APP_DOMAIN, NOTIFY_DOMAIN, mobile_app_entry
 from .sources.notify import SentCall, current_call, recent_calls
 from .store import NotificationStore
@@ -36,7 +36,7 @@ class _FailureLog(logging.Handler):
         if call is None or not _names_target(self._hass, call.channel, message):
             call = _latest_call_to(self._hass, message, record.created)
         if call is not None:
-            self._store.mark_failed(call.record_id, call.channel, message, unconfirmed=message.startswith(PUSH_TIMEOUT))
+            self._store.mark_failed(call.record_id, call.channel, message, unconfirmed=timed_out(message))
 
 
 def _latest_call_to(hass: HomeAssistant, message: str, logged: float) -> SentCall | None:

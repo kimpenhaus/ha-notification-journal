@@ -234,3 +234,22 @@ async def test_only_administrators_send_again(
 
     assert result["error"]["code"] == "unauthorized"
     assert len(anna) == 1
+
+
+async def test_a_replaced_group_with_an_unconfirmed_member_goes_again_to_all(
+    hass: HomeAssistant, hass_ws_client: WebSocketGenerator
+) -> None:
+    anna = _phone(hass, "phone_anna", TIMED_OUT)
+    ben = _phone(hass, "phone_ben")
+    assert await async_setup_component(hass, "notify", {"notify": [_family("phone_anna", "phone_ben")]})
+    await hass.async_block_till_done()
+    runtime = await _setup(hass)
+    await hass.services.async_call("notify", "family", {"message": "Dinner"}, blocking=True)
+    [unconfirmed] = await _records(hass, runtime)
+    runtime.store.set_status(unconfirmed.id, Status.REPLACED, unconfirmed.time, None)
+
+    result = await _resend(await hass_ws_client(hass), unconfirmed.id)
+    await _records(hass, runtime)
+
+    assert result["success"], result
+    assert (len(anna), len(ben)) == (2, 2)

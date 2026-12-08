@@ -48,7 +48,7 @@ import {
 import { focusMenu, menu } from "./menu";
 import { controlStyles, menuStyles, surface } from "./styles";
 import { errorMessage, showWhenReady } from "./util";
-import type { Answer, NotificationRecord, Origin, OriginKind, Recipient } from "./types";
+import type { Answer, Call, NotificationRecord, Origin, OriginKind, Recipient } from "./types";
 
 const BELL = "persistent_notification";
 const SPEECH = "speech";
@@ -154,6 +154,22 @@ function unconfirmedLine(text: string, error: string, extra = ""): TemplateResul
   return html`<p class="error unconfirmed ${extra}" title=${error}>${icon(mdiAlertOutline)}${text}</p>`;
 }
 
+/** The line for an error: the error itself, or the note for a push the push server did not confirm in time. */
+function errorOf(
+  error: string | null | undefined,
+  unconfirmed: boolean | undefined,
+  note: string,
+  extra = "",
+): TemplateResult | typeof nothing {
+  if (!error) return nothing;
+  return unconfirmed ? unconfirmedLine(note, error, extra) : errorLine(error, extra);
+}
+
+/** Whether a call failed for sure: an error that is no unconfirmed push. */
+export function callFailed(call: Call): boolean {
+  return Boolean(call.error) && !call.unconfirmed;
+}
+
 export function recipientChip(recipient: Recipient): TemplateResult {
   let avatar: TemplateResult;
   if (recipient.kind === "person") {
@@ -253,11 +269,11 @@ export class NotificationJournalRecord extends LitElement {
     const title = record.title || localize(spoken ? "untitled_speech" : "untitled");
     const answered = (record.status === "sent" || record.status === "unconfirmed") && record.answers.length > 0;
     const plain = record.status === "sent" && !open && !answered;
+    const tone = open ? "bell-open" : answered ? "answered" : record.status;
+    // An answer shows it arrived, so the notes that it may not have are left out.
     return html`
       <article
-        class="card ${open ? "bell-open" : answered ? "answered" : record.status} ${this.selectable ? "selectable" : ""} ${
-          this.selected ? "selected" : ""
-        }"
+        class="card ${tone} ${this.selectable ? "selectable" : ""} ${this.selected ? "selected" : ""}"
         @click=${this._clicked}
       >
         ${
@@ -294,13 +310,8 @@ export class NotificationJournalRecord extends LitElement {
           <div class="content">
             <h3 class=${record.title ? "" : "untitled"}>${title}</h3>
             ${this._message()} ${this._statusNote(statusText)}
-            ${
-              record.error
-                ? record.unconfirmed
-                  ? unconfirmedLine(localize("unconfirmed_note"), record.error)
-                  : errorLine(record.error)
-                : this._failedCalls()
-            }
+            ${record.unconfirmed && answered ? nothing : errorOf(record.error, record.unconfirmed, localize("unconfirmed_note"))}
+            ${!record.error || record.unconfirmed ? this._failedCalls(answered) : nothing}
             ${record.resent_from ? statusNote(this.localize("resent_note")) : nothing} ${this._sentAgain()}
             ${this._media()} ${this._buttons()} ${this._calls ? this._innerCalls() : nothing}
             ${this._details ? this._detailList() : nothing}
@@ -728,13 +739,18 @@ export class NotificationJournalRecord extends LitElement {
         : nothing;
     }
     const again = failed(record);
-    const unconfirmed = !again && record.status === "unconfirmed";
     const tone = again ? record.status : "";
     const sending = this._resend === "sending";
+    let question = localize("confirm_send_again");
+    let hint: string | undefined;
+    if (again) {
+      question = localize("confirm_resend");
+      hint = localize("only_failed");
+    } else if (record.status === "unconfirmed" && !record.answers.length) {
+      question = localize("confirm_resend_unconfirmed");
+      if (record.inner_calls.some((call) => call.unconfirmed)) hint = localize("only_unconfirmed");
+    }
     if (this._confirming) {
-      const question = localize(
-        again ? "confirm_resend" : unconfirmed ? "confirm_resend_unconfirmed" : "confirm_send_again",
-      );
       return html`<div
         class="confirm ${tone}"
         role="alertdialog"
@@ -776,11 +792,7 @@ export class NotificationJournalRecord extends LitElement {
                   path: mdiReplay,
                   action: this._ask,
                   disabled: sending,
-                  hint: again
-                    ? localize("only_failed")
-                    : unconfirmed && record.inner_calls.some((call) => call.unconfirmed)
-                      ? localize("only_unconfirmed")
-                      : undefined,
+                  hint,
                 },
                 { label: localize("send_to_others"), path: mdiSendOutline, action: () => this.sendTo!(record) },
               ],
@@ -809,13 +821,13 @@ export class NotificationJournalRecord extends LitElement {
     }
   };
 
-  private _failedCalls(): TemplateResult | typeof nothing {
+  private _failedCalls(answered: boolean): TemplateResult | typeof nothing {
     const record = this.record;
     if (!failed(record) && record.status !== "unconfirmed") return nothing;
     const members = record.inner_calls.filter((call) => !call.group);
     const total = members.length;
-    const count = members.filter((call) => call.error && !call.unconfirmed).length;
-    const unsure = members.filter((call) => call.error && call.unconfirmed);
+    const count = members.filter(callFailed).length;
+    const unsure = answered ? [] : members.filter((call) => call.unconfirmed);
     return html`${count ? errorLine(this.localize("failed_calls", { count, total })) : nothing}
     ${
       unsure.length
@@ -839,13 +851,7 @@ export class NotificationJournalRecord extends LitElement {
               <span class="chips"
                 >${call.recipients.filter((recipient) => recipient.id !== call.channel).map(recipientChip)}</span
               >
-              ${
-                call.error
-                  ? call.unconfirmed
-                    ? unconfirmedLine(this.localize("unconfirmed_note"), call.error, "call-error")
-                    : errorLine(call.error, "call-error")
-                  : nothing
-              }
+              ${errorOf(call.error, call.unconfirmed, this.localize("unconfirmed_note"), "call-error")}
             </li>`,
         )}
       </ul>
