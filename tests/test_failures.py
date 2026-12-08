@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.setup import async_setup_component
-from pytest_homeassistant_custom_component.common import MockConfigEntry, async_capture_events
+from pytest_homeassistant.common import MockConfigEntry, async_capture_events
 
 from custom_components.notification_journal import RuntimeData, failures
 from custom_components.notification_journal.const import DEFAULT_OPTIONS, DOMAIN, EVENT_FAILED

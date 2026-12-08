@@ -5,8 +5,8 @@ from pathlib import Path
 import pytest
 from homeassistant.components import frontend
 from homeassistant.core import HomeAssistant
-from pytest_homeassistant_custom_component.common import MockConfigEntry
-from pytest_homeassistant_custom_component.typing import ClientSessionGenerator, WebSocketGenerator
+from pytest_homeassistant.common import MockConfigEntry
+from pytest_homeassistant.typing import ClientSessionGenerator, WebSocketGenerator
 
 from custom_components.notification_journal import panel
 from custom_components.notification_journal.const import (
