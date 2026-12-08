@@ -25,7 +25,7 @@ Notification Journal is a Home Assistant integration from the Marketplace. It ke
 
 | Page | What you find there |
 |------|---------------------|
-| [How it records](how-it-records.md) | What it records from each source, how it follows tags, how it notices failures, and what it does not record. |
+| [How it records](how-it-records.md) | What it records from each source, the rules every notify call is recorded by, how it notices failures and follows tags, and what it cannot know or does not record. |
 | [Privacy](privacy.md) | What it stores, who sees what, and how long. |
 | [Troubleshooting](troubleshooting.md) | A notification is missing, a status looks wrong, and other questions. |
 
@@ -33,4 +33,4 @@ Notification Journal is a Home Assistant integration from the Marketplace. It ke
 
 The screenshots show made-up data in Home Assistant's default theme, light or dark as GitHub shows this page; the panel follows whichever theme you use.
 
-How the integration is built, tested and released is in [DEVELOPMENT.md](DEVELOPMENT.md).
+How the integration is built, tested and released is in [DEVELOPMENT.md](../DEVELOPMENT.md).
