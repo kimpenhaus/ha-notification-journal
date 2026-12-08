@@ -20,6 +20,10 @@ Answers to common questions, each with a link to where it is explained in full.
 
 The Companion app does not report delivery, so *sent* is as far as Home Assistant knows. Failed pushes are read from what the Companion app logs at *warning* and above; with its log level set higher (`logger:` in `configuration.yaml`), they stay *sent*. See [Failures](how-it-records.md#failures).
 
+## The card says *Unconfirmed*, but the notification arrived
+
+The Companion app's push server answered later than the 10 seconds the Companion app waits, so Home Assistant could not tell whether the push went out. It often has: *unconfirmed* only means that nobody confirmed it. *Send again* asks before it sends, as the phone may show the notification twice. See [Failures](how-it-records.md#failures).
+
 ## An action failed, but the card shows no error
 
 An action called from the developer tools that raises leaves no trace to read, so the journal cannot see its error. Inside an automation or script, the error comes from the trace; see [Failures](how-it-records.md#failures).

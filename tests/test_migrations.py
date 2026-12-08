@@ -1,5 +1,6 @@
 """Tests of the versioned schema migrations."""
 
+import json
 import logging
 import os
 import sqlite3
@@ -43,13 +44,13 @@ CREATE TABLE notification_archive (
 ORIGIN = '{"kind": "unknown", "entity_id": null, "name": null, "trace_key": null, "run_id": null, "user_id": null}'
 
 
-def _old_database(path: Path, version: int, status: str = "sent") -> None:
+def _old_database(path: Path, version: int, status: str = "sent", error: str | None = None) -> None:
     connection = sqlite3.connect(path)
     connection.executescript(SCHEMA_1 + (ARCHIVE if version >= 2 else ""))
     connection.execute(
         "INSERT INTO notifications VALUES (1, 'old', ?, 'notify', 'notify.phone', 'Old', 'Kept', NULL, '[]', ?,"
-        " 'unknown', NULL, 'c', ?, NULL, NULL, '[]')",
-        (time.time() - 60, ORIGIN, status),
+        " 'unknown', NULL, 'c', ?, ?, NULL, '[]')",
+        (time.time() - 60, ORIGIN, status, error),
     )
     connection.execute(f"PRAGMA user_version = {version}")
     connection.commit()
@@ -238,6 +239,7 @@ async def test_failed_notifications_count_after_the_step_to_version_6(tmp_path: 
     with connection:
         connection.execute("ALTER TABLE notification_counts DROP COLUMN failed")
         connection.execute("ALTER TABLE notifications DROP COLUMN resent_from")
+        connection.execute("ALTER TABLE notifications DROP COLUMN unconfirmed")
         connection.execute("PRAGMA user_version = 5")
     connection.close()
 
@@ -274,6 +276,7 @@ async def test_tag_lookup_uses_the_index_after_the_step_to_version_7(tmp_path: P
     connection = sqlite3.connect(path)
     with connection:
         connection.execute("DROP INDEX notifications_tag")
+        connection.execute("ALTER TABLE notifications DROP COLUMN unconfirmed")
         connection.execute("PRAGMA user_version = 6")
     connection.close()
     assert "notifications_tag" not in _tag_plan(path)
@@ -281,4 +284,48 @@ async def test_tag_lookup_uses_the_index_after_the_step_to_version_7(tmp_path: P
     await _open_and_close(path)
 
     assert "USING INDEX notifications_tag" in _tag_plan(path)
+    assert _version(path) == SCHEMA_VERSION
+
+
+TIMEOUT = "Timeout sending notification to Anna's phone"
+
+
+def _member(channel: str, error: str | None) -> dict:
+    return {"channel": channel, "recipients": [], "context_id": "c", "error": error, "group": False}
+
+
+async def test_timed_out_pushes_become_unconfirmed_in_the_step_to_version_8(tmp_path: Path) -> None:
+    path = tmp_path / "v7.db"
+    _old_database(path, 2, status="failed", error=TIMEOUT)
+    connection = sqlite3.connect(path)
+    with connection:
+        for rowid, record_id, status, ben in (
+            (2, "partly", "partial", "Error sending notification to Ben"),
+            (3, "family", "partial", None),
+        ):
+            calls = json.dumps([_member("notify.phone_anna", TIMEOUT), _member("notify.phone_ben", ben)])
+            connection.execute(
+                "INSERT INTO notifications VALUES (?, ?, ?, 'notify', 'notify.family', 'Old', 'Kept', NULL, '[]', ?,"
+                " 'unknown', NULL, 'c', ?, NULL, 'notify.family', ?)",
+                (rowid, record_id, time.time() - 60, ORIGIN, status, calls),
+            )
+    connection.close()
+
+    await _open_and_close(path)
+
+    connection = sqlite3.connect(path)
+    try:
+        rows = connection.execute("SELECT id, status, unconfirmed, inner_calls FROM notifications ORDER BY rowid")
+        stored = {
+            record_id: (status, unconfirmed, [call.get("unconfirmed") for call in json.loads(calls)])
+            for record_id, status, unconfirmed, calls in rows
+        }
+    finally:
+        connection.close()
+    assert stored == {
+        "old": ("unconfirmed", 1, []),
+        "partly": ("partial", 0, [True, False]),
+        "family": ("unconfirmed", 0, [True, False]),
+    }
+    assert _counts(path) == [("", "unknown", 3, 1)]
     assert _version(path) == SCHEMA_VERSION

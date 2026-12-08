@@ -6,6 +6,7 @@ Administrators send a notification again from its card with one button. Each sen
 |-------------|-----------|----------|
 | *Send again* | A notification sent through a notify action | As it was, to the same recipients. |
 | *Send again* in red | A notify notification that failed in whole or in part | Only to what failed. |
+| *Send again* on an unconfirmed notification | A notify notification the push server did not confirm | Only to what went unconfirmed. |
 | *Send to others …* in the menu ▾ of *Send again* | A notification sent through a notify action | To the recipients you pick. |
 | *Send to …* | Any other notification, such as one under the bell or a spoken announcement | To the recipients you pick. |
 
@@ -22,7 +23,7 @@ The menu ▾ of *Send again*:
 ## Send again
 
 1. Choose *Send again*, or *To the same recipients* in its menu ▾.
-2. Choose *Send* in the question the card asks: *Send it again to the same recipients?*, or for a failed notification *Send it again to what failed?*.
+2. Choose *Send* in the question the card asks: *Send it again to the same recipients?*, for a failed notification *Send it again to what failed?*, and for an unconfirmed one *It may have arrived already. Send it again anyway?*.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="screenshots/send-confirm-nordic-dark.png">
@@ -34,12 +35,13 @@ It calls the same action with the same text and data, buttons and tag included:
 | Sent before to | Gets |
 |----------------|------|
 | A notify action | The same call again. |
-| A group that failed in part | A call only to the members that failed, with what the group adds to their calls. |
+| A group that failed in part | A call only to the members that failed, with what the group adds to their calls; members that went unconfirmed get nothing. |
+| A group whose members went unconfirmed, none failed | A call only to those members, in the same way. |
 | A notify entity (`notify.send_message`) | Title and message again, as it takes text only. |
 | A notify entity removed since | Nothing: it is left out. |
-| A command to the Companion app (`clear_notification`, `request_location_update` and the like) | The command again only when it failed. |
+| A command to the Companion app (`clear_notification`, `request_location_update` and the like) | The command again only when it failed, not when it went unconfirmed. |
 
-The new notification is recorded as one sent by hand that says it was sent again from an earlier one; when the action fails again, that one is marked failed.
+The new notification is recorded as one sent by hand that says it was sent again from an earlier one; when the action fails again, that one is marked failed, or *unconfirmed* when the push server did not confirm it in time.
 
 The status filter on *Failed*: a group notification that reached one phone and not the other, with the error at the member that failed and the red *Send again*.
 

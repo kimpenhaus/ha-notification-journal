@@ -82,6 +82,7 @@
     "query_status": {
       "options": {
         "failed": "Failed",
+        "unconfirmed": "Unconfirmed",
         "answered": "Answered"
       }
     }
@@ -125,7 +126,7 @@
         },
         "status": {
           "name": "Status",
-          "description": "Only failed notifications (in whole or in part), or only answered ones."
+          "description": "Only failed notifications (in whole or in part), only unconfirmed ones (the push server did not confirm them in time), or only answered ones."
         },
         "tag": {
           "name": "Tag",

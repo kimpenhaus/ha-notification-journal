@@ -10,7 +10,7 @@ The chart button in the panel's toolbar opens the statistics: who notifies how m
 | *Answered* | The share of answered notifications with buttons, also as a bar. |
 | *At night (22–7)* | Notifications between 10 pm and 7 am. |
 | *Bursts* | Quarter hours with five or more from one origin. |
-| *Failed* | Failed notifications, with their change against the period before: green when there were fewer, red when more. |
+| *Failed* | Notifications that failed in whole or in part, with their change against the period before: green when there were fewer, red when more. Unconfirmed ones do not count. |
 | *History* | The notifications by origin over the period. |
 | *When* | A heatmap of weekday and hour. |
 | *Who* | A ranking of origins. |

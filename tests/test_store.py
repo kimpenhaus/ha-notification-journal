@@ -231,9 +231,11 @@ async def test_status_filters(store: NotificationStore) -> None:
     store.add(_record("partial", "x", [ANNA, BEN], status=Status.PARTIAL, age=timedelta(minutes=2)))
     answered = [Answer(action="open", time=dt_util.utcnow(), user_id="user-ben")]
     store.add(_record("answered", "x", [ANNA, BEN], answers=answered, age=timedelta(minutes=1)))
+    store.add(_record("unconfirmed", "x", [ANNA], status=Status.UNCONFIRMED, age=timedelta(seconds=30)))
     store.add(_record("sent", "x", [ANNA]))
 
     assert await _ids(store, status=StatusFilter.FAILED) == ["partial", "failed"]
+    assert await _ids(store, status=StatusFilter.UNCONFIRMED) == ["unconfirmed"]
     assert await _ids(store, status=StatusFilter.ANSWERED) == ["answered"]
     assert await _ids(store, status=StatusFilter.ANSWERED, user_id="user-ben") == ["answered"]
     assert await _ids(store, status=StatusFilter.ANSWERED, user_id="user-anna") == []
@@ -250,6 +252,7 @@ async def test_tag_close_changes_only_unanswered_sent_records_on_the_devices(sto
     store.add(_tagged("other_tag", "notify.phone_anna", 5, tag="window"))
     store.add(_tagged("other_device", "notify.phone_ben", 5))
     store.add(_tagged("failed", "notify.phone_anna", 4, status=Status.FAILED))
+    store.add(_tagged("unconfirmed", "notify.phone_anna", 4, status=Status.UNCONFIRMED))
     store.add(_tagged("answered", "notify.phone_anna", 3, answers=[Answer(action="ok", time=dt_util.utcnow())]))
     store.add(
         _tagged(
@@ -280,6 +283,7 @@ async def test_tag_close_changes_only_unanswered_sent_records_on_the_devices(sto
         "other_tag": Status.SENT,
         "other_device": Status.SENT,
         "failed": Status.FAILED,
+        "unconfirmed": Status.REPLACED,
         "answered": Status.SENT,
         "family": Status.SENT,
     }
@@ -303,3 +307,45 @@ async def test_tag_close_leaves_newer_records_alone(store: NotificationStore) ->
     live = await store.async_get("live")
     assert live is not None
     assert live.status == Status.SENT
+
+
+TIMEOUT = "Timeout sending notification to Ben's phone"
+
+
+def _family(record_id: str, **kw) -> NotificationRecord:
+    calls = [Call("notify.phone_anna", [ANNA], "c1"), Call("notify.phone_ben", [BEN], "c2")]
+    return _record(record_id, "x", [], channel="notify.family", group="notify.family", inner_calls=calls, **kw)
+
+
+async def test_a_failure_takes_the_place_of_an_unconfirmed_push(store: NotificationStore) -> None:
+    store.add(_record("phone", "x", [BEN]))
+    store.add(_family("family"))
+    for record_id, channel in (("phone", None), ("family", "notify.phone_ben")):
+        store.mark_failed(record_id, channel, TIMEOUT, unconfirmed=True)
+        store.mark_failed(record_id, channel, "Rate limit exceeded")
+    store.mark_failed("phone", None, TIMEOUT, unconfirmed=True)
+    await store.async_flush()
+
+    phone, family = await store.async_get("phone"), await store.async_get("family")
+    assert (phone.status, phone.error, phone.unconfirmed) == (Status.FAILED, "Rate limit exceeded", False)
+    assert family.status == Status.PARTIAL
+    assert [(c.error, c.unconfirmed) for c in family.inner_calls] == [(None, False), ("Rate limit exceeded", False)]
+
+
+async def test_an_unconfirmed_push_keeps_a_later_status(store: NotificationStore) -> None:
+    store.add(_record("phone", "x", [BEN], status=Status.REPLACED))
+    store.mark_failed("phone", None, TIMEOUT, unconfirmed=True)
+    await store.async_flush()
+
+    phone = await store.async_get("phone")
+    assert (phone.status, phone.unconfirmed) == (Status.REPLACED, True)
+
+
+async def test_a_late_member_call_keeps_a_failure_of_the_notification(store: NotificationStore) -> None:
+    store.add(_family("family"))
+    store.mark_failed("family", "notify.phone_ben", TIMEOUT, unconfirmed=True)
+    store.mark_failed("family", None, "Group failed")
+    store.add_inner_call("family", Call("notify.phone_carl", [], "c3"))
+    await store.async_flush()
+
+    assert (await store.async_get("family")).status == Status.FAILED

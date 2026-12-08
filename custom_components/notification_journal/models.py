@@ -7,6 +7,8 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Any
 
+from .const import PUSH_TIMEOUT
+
 EVERYONE: str = "*"
 """The user id under which a record counts for every user."""
 CHANNEL_SEPARATOR = ", "
@@ -15,6 +17,16 @@ SPOKEN_MESSAGE = "TTS"
 """The message that makes the Companion app on Android speak `data.tts_text` instead of showing a notification."""
 ATTR_TTS_TEXT = "tts_text"
 ATTR_TAG = "tag"
+
+
+def timed_out(error: str | None) -> bool:
+    """Whether an error is the Companion app's timeout waiting for its push server, which may have sent the push."""
+    return bool(error) and error.startswith(PUSH_TIMEOUT)
+
+
+def can_replace(error: str | None, unconfirmed: bool, new_unconfirmed: bool) -> bool:
+    """Whether a new error takes the place of an error: where there is none, or a failure where one went unconfirmed."""
+    return error is None or (unconfirmed and not new_unconfirmed)
 
 
 def app_data(data: dict[str, Any] | None) -> dict[str, Any]:
@@ -36,7 +48,9 @@ class Status(StrEnum):
     DELIVERED = "delivered"
     FAILED = "failed"
     PARTIAL = "partial"
-    """Some of the members of a group failed, the others were sent."""
+    """Some of the members of a group failed, the others were sent or went unconfirmed."""
+    UNCONFIRMED = "unconfirmed"
+    """The push server did not confirm a push in time, for the notification or a member of its group; none failed."""
     DISMISSED = "dismissed"
     REPLACED = "replaced"
     """Replaced under the bell by one of the same ID, or on every device it reached by one of the same tag."""
@@ -102,6 +116,13 @@ class Call:
     error: str | None = None
     group: bool = False
     """The member is itself a group, whose members are calls of their own."""
+    unconfirmed: bool = False
+    """The error is a push the push server did not confirm in time, which may have arrived."""
+
+    @property
+    def failed(self) -> bool:
+        """Whether the call failed for sure: an error that is no unconfirmed push."""
+        return bool(self.error) and not self.unconfirmed
 
 
 @dataclass(slots=True)
@@ -141,6 +162,8 @@ class NotificationRecord:
     status_by: Origin | None = None
     answers: list[Answer] = field(default_factory=list)
     resent_from: str | None = None
+    unconfirmed: bool = False
+    """The error is a push the push server did not confirm in time, which may have arrived."""
 
     @property
     def spoken_text(self) -> str | None:
@@ -209,4 +232,5 @@ def call_from_dict(data: dict[str, Any]) -> Call:
         context_id=data["context_id"],
         error=data.get("error"),
         group=data.get("group", False),
+        unconfirmed=data.get("unconfirmed", False),
     )

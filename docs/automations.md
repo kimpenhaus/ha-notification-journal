@@ -13,7 +13,7 @@ Notification Journal gives your automations three things:
 | Event | Fired when |
 |-------|------------|
 | `notification_journal_recorded` | A notification was recorded. |
-| `notification_journal_failed` | A notification, or a member of its group, failed; fired again for each further member that fails. |
+| `notification_journal_failed` | A notification, or a member of its group, failed; fired again for each further member that fails. Not for a push the push server did not confirm in time (*unconfirmed*). |
 
 Both carry:
 
@@ -25,7 +25,7 @@ Both carry:
 | `recipients` | `id` and `name` of each. |
 | `origin` | `key` and current `name` of what sent it. |
 | `status`, `tag` | Its status and tag. |
-| `error`, `failed_calls` | The error, and `channel` and `error` of each member that failed. |
+| `error`, `failed_calls` | The error, and `channel` and `error` of each member that failed; members that went unconfirmed are left out. |
 
 > [!NOTE]
 > Nothing is fired for what the first setup imports from the recorder; a notification sent while it imports fires as usual.
@@ -55,7 +55,7 @@ actions:
 | `text` | Full text. |
 | `channel` | The channel it went to. |
 | `origin` | An automation or script, `integration.<domain>`, `user`, `system` or `unknown`. |
-| `status` | `failed` or `answered`. |
+| `status` | `failed` (in whole or in part), `unconfirmed` or `answered`. |
 | `tag` | The tag. |
 | `since`, `until` | The period. |
 | `limit` | The number of notifications returned, at most 200. |
@@ -93,7 +93,7 @@ actions:
 | Sensor | Counts since local midnight |
 |--------|-----------------------------|
 | *Notifications today* | Every notification. |
-| *Failed today* | The notifications that failed in whole or in part. |
+| *Failed today* | The notifications that failed in whole or in part; unconfirmed ones do not count. |
 
 Both count from the [statistics](statistics.md) and start again at zero at midnight (state class *total* with its reset then), so the long-term statistics sum them up per day.
 

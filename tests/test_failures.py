@@ -6,16 +6,17 @@ from unittest.mock import patch
 
 from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.setup import async_setup_component
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant_custom_component.common import MockConfigEntry, async_capture_events
 
 from custom_components.notification_journal import RuntimeData, failures
-from custom_components.notification_journal.const import DEFAULT_OPTIONS, DOMAIN
+from custom_components.notification_journal.const import DEFAULT_OPTIONS, DOMAIN, EVENT_FAILED
 from custom_components.notification_journal.failures import MOBILE_APP_LOGGER
 from custom_components.notification_journal.models import NotificationRecord, Status
 from custom_components.notification_journal.store import Query
 
 FAILED = "Error sending notification to {}"
 RATE_LIMIT = "Rate limit exceeded sending notification to {}"
+TIMEOUT = "Timeout sending notification to {}"
 
 
 def _phone(hass: HomeAssistant, name: str, *errors: str, level: int = logging.ERROR) -> None:
@@ -154,3 +155,50 @@ async def test_an_error_naming_another_device_is_not_the_calls(hass: HomeAssista
         assert failures._names_target(hass, "notify.mobile_app_annas_phone", "error_sending_notification")
     with patch.object(failures, "mobile_app_entry", return_value=None):
         assert failures._names_target(hass, "notify.mobile_app", "Error sending notification to Ben's phone")
+
+
+async def test_a_timeout_leaves_the_notification_unconfirmed_without_a_failed_event(hass: HomeAssistant) -> None:
+    _phone(hass, "phone_anna", TIMEOUT)
+    runtime = await _setup(hass)
+    events = async_capture_events(hass, EVENT_FAILED)
+
+    record = await _send(hass, runtime, "phone_anna")
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+    assert (record.status, record.error, record.unconfirmed) == (
+        Status.UNCONFIRMED,
+        "Timeout sending notification to phone_anna",
+        True,
+    )
+    assert events == []
+
+
+async def test_a_timed_out_member_leaves_the_group_unconfirmed(hass: HomeAssistant) -> None:
+    _phone(hass, "phone_anna", TIMEOUT)
+    _phone(hass, "phone_ben")
+    await _family(hass)
+    runtime = await _setup(hass)
+
+    record = await _send(hass, runtime, "family")
+
+    assert (record.status, record.error) == (Status.UNCONFIRMED, None)
+    assert {call.channel: call.unconfirmed for call in record.inner_calls} == {
+        "notify.phone_anna": True,
+        "notify.phone_ben": False,
+    }
+
+
+async def test_a_group_with_a_failed_and_a_timed_out_member_failed_in_part(hass: HomeAssistant) -> None:
+    _phone(hass, "phone_anna", TIMEOUT)
+    _phone(hass, "phone_ben", FAILED)
+    await _family(hass)
+    runtime = await _setup(hass)
+    events = async_capture_events(hass, EVENT_FAILED)
+
+    record = await _send(hass, runtime, "family")
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+    assert record.status == Status.PARTIAL
+    assert [event.data["failed_calls"] for event in events] == [
+        [{"channel": "notify.phone_ben", "error": "Error sending notification to phone_ben"}]
+    ]

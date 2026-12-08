@@ -55,7 +55,7 @@
     { ...base, ...toAlex, id: "r11", time: at(-1, 18, 40), source: "notify", title: "Car outside", message: "A delivery van stopped in front of the house.", origin: street, data: { data: { tag: "street_vehicle" } }, status: "replaced", status_time: at(0, 13, 24), status_by: street },
     { ...base, ...family, id: "r12", time: at(-1, 16, 5), source: "notify", channel: "notify.family", title: "Visitor in the garden", message: "A hedgehog is looking around the raised bed.", origin: garden, data: { data: { tag: "garden_animal", image: "/garden-hedgehog.jpg" } } },
     { ...base, id: "r13", time: at(-1, 14, 2), source: "persistent_notification", channel: "persistent_notification", title: "New devices discovered", message: "We discovered new devices on your network. [Check it out](/config/integrations/dashboard).", recipients: [everyone], origin: system, trace_path: null, source_ref: "config_entry_discovery" },
-    { ...base, ...toSam, id: "r14", time: at(-1, 6, 48), source: "notify", title: "Visitor in the garden", message: "A cat is sitting on the terrace.", origin: garden, data: { data: { tag: "garden_animal" } } },
+    { ...base, ...toSam, id: "r14", time: at(-1, 6, 48), source: "notify", status: "unconfirmed", unconfirmed: true, error: "Timeout sending notification to Sam's phone", title: "Visitor in the garden", message: "A cat is sitting on the terrace.", origin: garden, data: { data: { tag: "garden_animal" } } },
   ];
   window.MOCK = {
     records,

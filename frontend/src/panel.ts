@@ -68,7 +68,7 @@ const SUBSCRIBE_RETRY = 5000;
 const PERIODS: Record<Exclude<Period, "">, number> = { day: 1, week: 7, month: 30, quarter: 90 };
 /** The user docs, opened by *Help* in the menu; `documentation` in manifest.json names the same address. */
 const DOCS_URL = "https://github.com/kimpenhaus/ha-notification-journal/blob/main/docs/README.md";
-const STATUS_FILTERS: StatusFilter[] = ["failed", "answered"];
+const STATUS_FILTERS: StatusFilter[] = ["failed", "unconfirmed", "answered"];
 const DEFAULT_FILTERS: Filters = {
   text: "",
   status: "",

@@ -16,6 +16,7 @@ query:
         select:
           options:
             - failed
+            - unconfirmed
             - answered
           translation_key: query_status
     tag:

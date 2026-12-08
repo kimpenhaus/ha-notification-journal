@@ -21,9 +21,9 @@ from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.util import dt as dt_util
 
 from .const import CONF_NON_ADMIN_VISIBILITY, DEFAULT_OPTIONS, DOMAIN, SIGNAL_CHANGED, Visibility
-from .models import CHANNEL_SEPARATOR, NotificationRecord, RecipientKind
+from .models import CHANNEL_SEPARATOR, NotificationRecord, RecipientKind, Status
 from .origin import OriginNames, origin_key
-from .recipients import NOTIFY_DOMAIN, SEND_MESSAGE, member_defaults
+from .recipients import NOTIFY_DOMAIN, SEND_MESSAGE, member_defaults, push_unconfirmed
 from .send import TARGET, SendCall, calls, targets, titled
 from .sources import sending_again
 from .sources.notify import is_command
@@ -346,8 +346,9 @@ async def ws_delete(hass: HomeAssistant, connection: websocket_api.ActiveConnect
 @websocket_api.require_admin
 @websocket_api.async_response
 async def ws_resend(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
-    """Send a notify notification again as it was: a failed one only to what failed, any other to its channel again,
-    but no command to the Companion app that went out; administrators only."""
+    """Send a notify notification again as it was: a failed one only to what failed, an unconfirmed one only to what
+    went unconfirmed, any other to its channel again, but no command to the Companion app that went out; administrators
+    only."""
     if (scope := _store_and_scope(hass, connection, msg)) is None:
         return
     store, _ = scope
@@ -380,7 +381,8 @@ async def _send_each(
     sends: list[SendCall],
 ) -> list[str | None]:
     """Make the calls at once, each in its own context, recorded as sending the notification again; return the error of
-    each call or None. A call that raises fails the notification it made."""
+    each call or None. A call that raises fails the notification it made; one whose push went unconfirmed leaves it
+    unconfirmed and reports no error."""
 
     async def send(call: SendCall) -> str | None:
         context = new_context()
@@ -389,19 +391,24 @@ async def _send_each(
                 await hass.services.async_call(call.domain, call.service, call.data, blocking=True, context=context)
             except Exception as err:  # every target on its own, whatever its integration raises
                 error = str(err) or type(err).__name__
-                if sent.sent is not None:
-                    store.mark_failed(sent.sent, None, error)
-                return error
+                if sent.sent is None:
+                    return error
+                unconfirmed = push_unconfirmed(hass, sent.sent.channels, error)
+                store.mark_failed(sent.sent.id, None, error, unconfirmed=unconfirmed)
+                return None if unconfirmed else error
         return None
 
     return list(await asyncio.gather(*(send(call) for call in sends)))
 
 
 def _calls_again(hass: HomeAssistant, record: NotificationRecord) -> list[SendCall]:
-    """The notify calls that send a notification again: to each failed member of a group once, else as it was;
+    """The notify calls that send a notification again: to each failed member of a group once, else for an unconfirmed
+    notification to each unconfirmed one, else as it was;
     notify entities through send_message, which takes text only, without those removed since. A channel that is gone
     gives no call."""
-    failed = list(dict.fromkeys(call.channel for call in record.inner_calls if call.error and not call.group))
+    members = [call for call in record.inner_calls if call.error and not call.group]
+    chosen = [call for call in members if call.failed] or (members if record.status is Status.UNCONFIRMED else [])
+    failed = list(dict.fromkeys(call.channel for call in chosen))
     found = []
     for channel in failed or [record.channel]:
         entities = channel.split(CHANNEL_SEPARATOR)

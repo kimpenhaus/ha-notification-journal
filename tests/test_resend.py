@@ -1,6 +1,7 @@
 """Tests of sending a notification again from the panel."""
 
 import logging
+from types import SimpleNamespace
 
 from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.exceptions import HomeAssistantError
@@ -16,6 +17,8 @@ from custom_components.notification_journal.store import Query
 
 LOGGED = "logged"
 """A call the Companion app answers by logging a failed push."""
+TIMED_OUT = "timed out"
+"""A call the Companion app answers by logging that the push server did not answer in time."""
 
 
 def _phone(hass: HomeAssistant, name: str, *outcomes: str | Exception) -> list[dict]:
@@ -27,6 +30,8 @@ def _phone(hass: HomeAssistant, name: str, *outcomes: str | Exception) -> list[d
         outcome = outcomes[len(received) - 1] if len(received) <= len(outcomes) else None
         if outcome == LOGGED:
             logging.getLogger(MOBILE_APP_LOGGER).error("Error sending notification to %s", name)
+        elif outcome == TIMED_OUT:
+            logging.getLogger(MOBILE_APP_LOGGER).error("Timeout sending notification to %s", name)
         elif isinstance(outcome, Exception):
             raise outcome
 
@@ -95,6 +100,47 @@ async def test_only_the_failed_members_of_a_group_get_it_again(
     assert anna[1] == {"message": "Dinner", "data": {"push": {"sound": "alarm"}}}
 
 
+def _family(*members: str) -> dict:
+    return {"platform": "group", "name": "family", "services": [{"action": member} for member in members]}
+
+
+async def test_a_partly_failed_group_goes_again_only_to_what_failed_for_sure(
+    hass: HomeAssistant, hass_ws_client: WebSocketGenerator
+) -> None:
+    anna = _phone(hass, "phone_anna", TIMED_OUT)
+    ben = _phone(hass, "phone_ben", LOGGED)
+    carl = _phone(hass, "phone_carl")
+    assert await async_setup_component(hass, "notify", {"notify": [_family("phone_anna", "phone_ben", "phone_carl")]})
+    await hass.async_block_till_done()
+    runtime = await _setup(hass)
+    await hass.services.async_call("notify", "family", {"message": "Dinner"}, blocking=True)
+    [partial] = await _records(hass, runtime)
+
+    result = await _resend(await hass_ws_client(hass), partial.id)
+
+    assert result["success"], result
+    assert partial.status == Status.PARTIAL
+    assert (len(anna), len(ben), len(carl)) == (1, 2, 1)
+
+
+async def test_an_unconfirmed_group_goes_again_to_what_went_unconfirmed(
+    hass: HomeAssistant, hass_ws_client: WebSocketGenerator
+) -> None:
+    anna = _phone(hass, "phone_anna", TIMED_OUT)
+    ben = _phone(hass, "phone_ben")
+    assert await async_setup_component(hass, "notify", {"notify": [_family("phone_anna", "phone_ben")]})
+    await hass.async_block_till_done()
+    runtime = await _setup(hass)
+    await hass.services.async_call("notify", "family", {"message": "Dinner"}, blocking=True)
+    [unconfirmed] = await _records(hass, runtime)
+
+    result = await _resend(await hass_ws_client(hass), unconfirmed.id)
+
+    assert result["success"], result
+    assert unconfirmed.status == Status.UNCONFIRMED
+    assert (len(anna), len(ben)) == (2, 1)
+
+
 async def test_a_send_again_that_raises_fails_its_notification(
     hass: HomeAssistant, hass_ws_client: WebSocketGenerator
 ) -> None:
@@ -108,6 +154,39 @@ async def test_a_send_again_that_raises_fails_its_notification(
 
     assert result["error"]["message"] == "Push server unreachable"
     assert (again.status, again.error, again.resent_from) == (Status.FAILED, "Push server unreachable", failed.id)
+
+
+async def test_a_send_again_that_times_out_leaves_its_notification_unconfirmed(
+    hass: HomeAssistant, hass_ws_client: WebSocketGenerator
+) -> None:
+    _phone(hass, "flaky", LOGGED, HomeAssistantError("Timeout sending notification to flaky"))
+    hass.data.setdefault("notify_services", {}).setdefault("mobile_app", []).append(
+        SimpleNamespace(registered_targets={"flaky": "webhook-flaky"})
+    )
+    runtime = await _setup(hass)
+    await hass.services.async_call("notify", "flaky", {"message": "Door open"}, blocking=True)
+    [failed] = await _records(hass, runtime)
+
+    result = await _resend(await hass_ws_client(hass), failed.id)
+    _, again = await _records(hass, runtime)
+
+    assert result["success"], result
+    assert (again.status, again.unconfirmed) == (Status.UNCONFIRMED, True)
+
+
+async def test_a_send_again_that_times_out_elsewhere_fails_its_notification(
+    hass: HomeAssistant, hass_ws_client: WebSocketGenerator
+) -> None:
+    _phone(hass, "bridge", LOGGED, HomeAssistantError("Timeout sending notification to bridge"))
+    runtime = await _setup(hass)
+    await hass.services.async_call("notify", "bridge", {"message": "Door open"}, blocking=True)
+    [failed] = await _records(hass, runtime)
+
+    result = await _resend(await hass_ws_client(hass), failed.id)
+    _, again = await _records(hass, runtime)
+
+    assert not result["success"]
+    assert (again.status, again.unconfirmed) == (Status.FAILED, False)
 
 
 async def test_a_sent_notification_is_sent_again_as_it_was(
@@ -189,3 +268,22 @@ async def test_only_administrators_send_again(
 
     assert result["error"]["code"] == "unauthorized"
     assert len(anna) == 1
+
+
+async def test_a_replaced_group_with_an_unconfirmed_member_goes_again_to_all(
+    hass: HomeAssistant, hass_ws_client: WebSocketGenerator
+) -> None:
+    anna = _phone(hass, "phone_anna", TIMED_OUT)
+    ben = _phone(hass, "phone_ben")
+    assert await async_setup_component(hass, "notify", {"notify": [_family("phone_anna", "phone_ben")]})
+    await hass.async_block_till_done()
+    runtime = await _setup(hass)
+    await hass.services.async_call("notify", "family", {"message": "Dinner"}, blocking=True)
+    [unconfirmed] = await _records(hass, runtime)
+    runtime.store.set_status(unconfirmed.id, Status.REPLACED, unconfirmed.time, None)
+
+    result = await _resend(await hass_ws_client(hass), unconfirmed.id)
+    await _records(hass, runtime)
+
+    assert result["success"], result
+    assert (len(anna), len(ben)) == (2, 2)

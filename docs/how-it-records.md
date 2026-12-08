@@ -27,15 +27,26 @@ A notification whose sending failed is marked *failed* with Home Assistant's err
 | Where it fails | The error comes from |
 |----------------|----------------------|
 | An action in an automation or script | The action that raised it, as the automation's or script's trace shows. |
-| A push of the Companion app | What the Companion app logs when a push fails (push server unreachable, timeout, rate limit), as it does not raise an error then. |
+| A push of the Companion app | What the Companion app logs when a push fails (push server unreachable, an error from it, rate limit), as it does not raise an error then. |
 | An action called from the developer tools | Nowhere: it leaves no trace to read. |
 
 > [!WARNING]
 > Failed pushes of the Companion app are read from what it logs at *warning* and above. With its log level set higher (`logger:` in `configuration.yaml`), they stay *sent*.
 
+The Companion app waits 10 seconds for its push server to answer. When the answer comes later, it reports a timeout (it logs it, or raises it when the action or notify entity of one phone was called), although the push server may have passed the push on and the phone shown it. Such a push is *unconfirmed*, not failed:
+
+| Notification | Status |
+|--------------|--------|
+| Its push timed out | *Unconfirmed*, with a note in place of the error. |
+| A group whose members timed out, none failed | *Unconfirmed*, the note at each of those members. |
+| A group with a member that failed | *Partly failed*, or *failed* when every member failed; members that timed out show the note. |
+| One call to several notify entities that raised the timeout | *Failed*: Home Assistant reports one error for all of them, so another of them may have failed for sure. |
+
+An unconfirmed notification fires no `notification_journal_failed` and does not count in *Failed today* or the statistics' *Failed*. A button tapped on it shows that it arrived: its card then says *Answered*.
+
 ## Tags
 
-The Companion app replaces a notification on a phone with a newer one of the same `tag`, and `message: clear_notification` with a `tag` removes it. The journal follows that for notifications to the Companion app that are still *sent*:
+The Companion app replaces a notification on a phone with a newer one of the same `tag`, and `message: clear_notification` with a `tag` removes it. The journal follows that for notifications to the Companion app that are still *sent* or *unconfirmed*:
 
 | On the phones | In the journal |
 |---------------|----------------|
@@ -46,7 +57,7 @@ A click on the tag of a card shows every notification with that tag, so you can 
 
 The rules in detail:
 
-- Only when every phone the earlier notification reached is among those the newer one or the command reaches: a notification to a group stays *sent* when only one member's phone gets the newer one, as it is still shown on the others.
+- Only when every phone the earlier notification reached is among those the newer one or the command reaches: a notification to a group keeps its status when only one member's phone gets the newer one, as it is still shown on the others.
 - A failed, partly failed or answered notification keeps its status; tapping a button removes a notification from the phone anyway.
 - Other notify services keep every notification *sent*, tag or not, and record `clear_notification` as it is; a group counts only its phones with the Companion app.
 - An excluded action or entity changes nothing in the journal, also not with a tag. A notification to a group is recorded without its excluded members, so a newer one with the same tag to the other members marks it *replaced*, although the excluded phone still shows it.

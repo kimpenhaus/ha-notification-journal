@@ -36,7 +36,7 @@ def event_data(hass: HomeAssistant, record: NotificationRecord) -> dict[str, Any
         "status": record.status.value,
         "tag": tag_of(record.data),
         "error": record.error,
-        "failed_calls": [{"channel": call.channel, "error": call.error} for call in record.inner_calls if call.error],
+        "failed_calls": [{"channel": call.channel, "error": call.error} for call in record.inner_calls if call.failed],
     }
 
 

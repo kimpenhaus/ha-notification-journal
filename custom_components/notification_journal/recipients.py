@@ -11,7 +11,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 
-from .models import Recipient, RecipientKind
+from .models import Recipient, RecipientKind, timed_out
 
 NOTIFY_DOMAIN = "notify"
 NOTIFY_SERVICES_KEY = "notify_services"
@@ -119,6 +119,18 @@ def _companion_targets(hass: HomeAssistant) -> Iterable[tuple[str, str]]:
 def companion_channels(hass: HomeAssistant) -> frozenset[str]:
     """Return the legacy notify actions of the Companion app with their domain, such as notify.mobile_app_phone."""
     return frozenset(f"{NOTIFY_DOMAIN}.{target}" for target, _ in _companion_targets(hass))
+
+
+def push_unconfirmed(hass: HomeAssistant, channels: list[str], error: str) -> bool:
+    """Whether a call that raised an error went to one phone with the Companion app, through its legacy notify action
+    or its notify entity, and the error is the app's timeout waiting for its push server."""
+    if not timed_out(error) or len(channels) != 1:
+        return False
+    [channel] = channels
+    if channel in companion_channels(hass):
+        return True
+    entry = er.async_get(hass).async_get(channel)
+    return entry is not None and entry.platform == MOBILE_APP_DOMAIN
 
 
 def mobile_app_entry(hass: HomeAssistant, service: str) -> ConfigEntry | None:
