@@ -21,8 +21,8 @@
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/hero-nordic-dark.png">
-    <img src="docs/screenshots/hero-nordic-light.png" alt="Notification Journal on a computer and a phone" width="720">
+    <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/hero-default-light.png">
+    <img src="docs/screenshots/hero-default-dark.png" alt="Notification Journal on a computer and a phone" width="720">
   </picture>
 </p>
 
@@ -32,20 +32,20 @@ Home Assistant forgets a notification the moment it is sent. Notification Journa
 
 <table>
   <tr>
-    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/timeline-nordic-dark.png"><img src="docs/screenshots/timeline-nordic-light.png" alt="The timeline with notifications, pictures and answers" width="400"></picture></td>
+    <td width="50%"><picture><source media="(prefers-color-scheme: light)" srcset="docs/screenshots/timeline-default-light.png"><img src="docs/screenshots/timeline-default-dark.png" alt="The timeline with notifications, pictures and answers" width="400"></picture></td>
     <td width="50%"><h3>See everything your home sends</h3>Notify actions and the Companion app, Home Assistant's notifications under the bell, spoken announcements and Telegram, without changing a single automation and starting with what the recorder still holds. In a timeline or by automation, with pictures and videos, whom each one reached and the automation or script that sent it.<br><br><a href="https://github.com/kimpenhaus/ha-notification-journal/blob/main/docs/how-it-records.md">How it records →</a></td>
   </tr>
   <tr>
     <td width="50%"><h3>Know what happened next</h3>Which button was tapped and by whom, what failed and why, and which notification replaced another by its tag.<br><br><a href="https://github.com/kimpenhaus/ha-notification-journal/blob/main/docs/using-the-panel.md#what-a-card-shows">What a card shows →</a></td>
-    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/failed-nordic-dark.png"><img src="docs/screenshots/failed-nordic-light.png" alt="A notification that failed for one member of a group" width="400"></picture></td>
+    <td width="50%"><picture><source media="(prefers-color-scheme: light)" srcset="docs/screenshots/failed-default-light.png"><img src="docs/screenshots/failed-default-dark.png" alt="A notification that failed for one member of a group" width="400"></picture></td>
   </tr>
   <tr>
-    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/send-nordic-dark.png"><img src="docs/screenshots/send-nordic-light.png" alt="Sending a notification again to a phone and a speaker" width="400"></picture></td>
+    <td width="50%"><picture><source media="(prefers-color-scheme: light)" srcset="docs/screenshots/send-default-light.png"><img src="docs/screenshots/send-default-dark.png" alt="Sending a notification again to a phone and a speaker" width="400"></picture></td>
     <td width="50%"><h3>Act on it</h3>Send a notification again to the same recipients, or to others: a phone, a speaker or a voice satellite. Search, filter, archive and export.<br><br><a href="https://github.com/kimpenhaus/ha-notification-journal/blob/main/docs/sending-again.md">Sending again →</a></td>
   </tr>
   <tr>
     <td width="50%"><h3>See the patterns</h3>Who notifies how much and when, by day, week, month or year, compared with the period before.<br><br><a href="https://github.com/kimpenhaus/ha-notification-journal/blob/main/docs/statistics.md">Statistics →</a></td>
-    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/statistics-nordic-dark.png"><img src="docs/screenshots/statistics-nordic-light.png" alt="Statistics by origin, weekday and hour" width="400"></picture></td>
+    <td width="50%"><picture><source media="(prefers-color-scheme: light)" srcset="docs/screenshots/statistics-default-light.png"><img src="docs/screenshots/statistics-default-dark.png" alt="Statistics by origin, weekday and hour" width="400"></picture></td>
   </tr>
   <tr>
     <td width="50%"><h3>Use it in automations</h3>Events for every notification recorded or failed, a query action and sensors.<br><br><a href="https://github.com/kimpenhaus/ha-notification-journal/blob/main/docs/automations.md">Automations →</a></td>

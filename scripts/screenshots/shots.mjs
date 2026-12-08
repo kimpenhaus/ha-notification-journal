@@ -79,15 +79,16 @@ export const shots = {
  * scale (1.25 by default, sharp enough for a retina display).
  */
 export const pictures = [
-  { name: "hero-nordic", layout: "hero", a: "timeline", b: "mobile" },
+  { name: "hero-default", layout: "hero", a: "timeline", b: "mobile" },
   ...["timeline", "automations", "failed", "unconfirmed", "send", "send-menu", "send-confirm", "menu", "select", "statistics"].map(
     (view) => ({
-      name: `${view}-nordic`,
+      name: `${view}-default`,
       layout: "window",
       a: view,
     }),
   ),
-  // GitHub shows the social preview at 1280 × 640 and takes it only by hand, under Settings → General; rendered at
+  // GitHub shows the social preview at 1280 × 640, in one variant for every colour scheme, and takes it only by
+  // hand, under Settings → General; dark, as every picture where the reader's scheme cannot choose; rendered at
   // twice that size, as the hero is scaled down to well under half in it and would blur.
-  { name: "social-preview-nordic", layout: "social", a: "timeline", b: "mobile", themes: ["light"], scale: 2 },
+  { name: "social-preview-default", layout: "social", a: "timeline", b: "mobile", themes: ["dark"], scale: 2 },
 ];

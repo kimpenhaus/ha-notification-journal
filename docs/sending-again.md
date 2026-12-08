@@ -16,8 +16,8 @@ Administrators send a notification again from its card with one button. Each sen
 The menu ▾ of *Send again*:
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="screenshots/send-menu-nordic-dark.png">
-  <img src="screenshots/send-menu-nordic-light.png" alt="The menu of Send again on a card" width="720">
+  <source media="(prefers-color-scheme: light)" srcset="screenshots/send-menu-default-light.png">
+  <img src="screenshots/send-menu-default-dark.png" alt="The menu of Send again on a card" width="720">
 </picture>
 
 ## Send again
@@ -26,8 +26,8 @@ The menu ▾ of *Send again*:
 2. Choose *Send* in the question the card asks: *Send it again to the same recipients?*, for a failed notification *Send it again to what failed?*, and for an unconfirmed one *It may have arrived already. Send it again anyway?*.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="screenshots/send-confirm-nordic-dark.png">
-  <img src="screenshots/send-confirm-nordic-light.png" alt="The question in the card before a notification is sent again" width="720">
+  <source media="(prefers-color-scheme: light)" srcset="screenshots/send-confirm-default-light.png">
+  <img src="screenshots/send-confirm-default-dark.png" alt="The question in the card before a notification is sent again" width="720">
 </picture>
 
 It calls the same action with the same text and data, buttons and tag included:
@@ -46,8 +46,8 @@ The new notification is recorded as one sent by hand that says it was sent again
 The status filter on *Failed*: a group notification that reached one phone and not the other, with the error at the member that failed and the red *Send again*.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="screenshots/failed-nordic-dark.png">
-  <img src="screenshots/failed-nordic-light.png" alt="A partly failed notification" width="720">
+  <source media="(prefers-color-scheme: light)" srcset="screenshots/failed-default-light.png">
+  <img src="screenshots/failed-default-dark.png" alt="A partly failed notification" width="720">
 </picture>
 
 ## Send to others
@@ -60,8 +60,8 @@ The status filter on *Failed*: a group notification that reached one phone and n
 Sending a notification again to a phone and a kitchen speaker, with what each recipient receives:
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="screenshots/send-nordic-dark.png">
-  <img src="screenshots/send-nordic-light.png" alt="Send to dialog" width="720">
+  <source media="(prefers-color-scheme: light)" srcset="screenshots/send-default-light.png">
+  <img src="screenshots/send-default-dark.png" alt="Send to dialog" width="720">
 </picture>
 
 | Recipient | Receives |

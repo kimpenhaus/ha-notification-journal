@@ -33,8 +33,8 @@ The panel starts with what the recorder still holds from before the setup and re
 On a computer and on a phone:
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="screenshots/hero-nordic-dark.png">
-  <img src="screenshots/hero-nordic-light.png" alt="Notification Journal on a computer and a phone" width="720">
+  <source media="(prefers-color-scheme: light)" srcset="screenshots/hero-default-light.png">
+  <img src="screenshots/hero-default-dark.png" alt="Notification Journal on a computer and a phone" width="720">
 </picture>
 
 ## Who sees what

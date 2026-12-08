@@ -18,8 +18,8 @@ The chart button in the panel's toolbar opens the statistics: who notifies how m
 A bar or an origin opens its notifications. A week, with the bar of one day pointed at:
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="screenshots/statistics-nordic-dark.png">
-  <img src="screenshots/statistics-nordic-light.png" alt="Statistics" width="720">
+  <source media="(prefers-color-scheme: light)" srcset="screenshots/statistics-default-light.png">
+  <img src="screenshots/statistics-default-dark.png" alt="Statistics" width="720">
 </picture>
 
 > [!NOTE]
