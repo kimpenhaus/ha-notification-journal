@@ -9,8 +9,8 @@ from homeassistant.auth.models import User
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
-from pytest_homeassistant_custom_component.common import MockConfigEntry
-from pytest_homeassistant_custom_component.typing import WebSocketGenerator
+from pytest_homeassistant.common import MockConfigEntry
+from pytest_homeassistant.typing import WebSocketGenerator
 
 from custom_components.notification_journal import RuntimeData
 from custom_components.notification_journal.const import CONF_NON_ADMIN_VISIBILITY, DEFAULT_OPTIONS, DOMAIN

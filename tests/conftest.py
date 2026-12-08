@@ -6,14 +6,13 @@ import pytest
 from homeassistant.core import HomeAssistant
 
 
-@pytest.fixture(autouse=True)
-def auto_enable_custom_integrations(enable_custom_integrations):
-    """Load the integration from custom_components in every test."""
-    return
+@pytest.fixture
+def hass_config_dir(hass_tmp_config_dir: str) -> str:
+    """Keep the configuration and database of every test in its own directory."""
+    return hass_tmp_config_dir
 
 
-@pytest.fixture(autouse=True)
-def config_dir(hass: HomeAssistant, tmp_path: Path) -> Path:
-    """Keep the database of every test in its own directory."""
-    hass.config.config_dir = str(tmp_path)
-    return tmp_path
+@pytest.fixture
+def config_dir(hass: HomeAssistant) -> Path:
+    """The configuration directory of the test."""
+    return Path(hass.config.config_dir)
