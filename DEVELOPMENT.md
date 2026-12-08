@@ -1,6 +1,6 @@
 # Development
 
-How Notification Journal is built, tested and deployed. For what it does and how to use it, see the [user docs](README.md); how to write them and render their screenshots is the skill `user-docs` in `.claude/skills/`.
+How Notification Journal is built, tested and deployed. For what it does and how to use it, see the [user docs](docs/README.md); how to write them and render their screenshots is the skill `user-docs` in `.claude/skills/`.
 
 ## Commands
 
@@ -26,7 +26,7 @@ Each source listens to Home Assistant's `call_service` event and reads the calls
 
 The origin is the automation or script whose run made the call (`origin.py`), the user comes from the call's context. Home Assistant keeps the running trace in a context variable, but since 2026.7 an event fired while another one is being dispatched reaches its listeners only afterwards, in the asyncio context of whoever fired the outer one, as for an automation started by a state change that calls an action before it waits for anything. So the run is found by the call's context among the runs Home Assistant keeps (`hass.data` of `trace`), and the variable counts only when its run has that context. A script shares the context of the automation that called it; when such an automation calls a script and then an action that ends without waiting, the script is taken. These are internals of the trace integration; `tests/test_trace_internals.py` checks what `_run` reads, so an update of the tested Home Assistant that changes them fails there. Without a run or a user, the listeners usually run inside the call, so `homeassistant.helpers.frame.get_integration_frame()` finds the integration that made it on the call stack: a custom integration becomes the origin with its name from the manifest, a built-in one counts as Home Assistant itself; this integration and `persistent_notification` are skipped, as they only pass the notification on. The view by origin groups integrations by their domain. Each notification keeps the name its origin had when it was sent; the WebSocket commands show the current one instead (`OriginNames`): the automation's or script's state or registry entry, the loaded integration, else the stored name. Each origin is looked up once per request, in memory, however many notifications it sent. Recipients of the bell and of announcements count for every user (`EVERYONE` in `notification_users`); Telegram chats belong to no user, so only administrators see them.
 
-What the journal records for each kind of call (groups, `notify.notify`, excluded actions, failures, tags) is laid down case by case in [Recording cases](recording-cases.md), which a test checks.
+What the journal records for each kind of notify call is fixed by the rules and examples of [Notify calls](docs/how-it-records.md#notify-calls), with its [Failures](docs/how-it-records.md#failures) and [Tags](docs/how-it-records.md#tags). `tests/test_recording_cases.py` runs every example against a made-up home; an example the code does not meet yet is an expected failure, its case naming the decision to fix it (`deviation`).
 
 ### Import from the recorder
 

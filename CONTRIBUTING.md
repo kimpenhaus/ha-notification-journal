@@ -28,7 +28,7 @@ Translations of languages on Crowdin are not taken as pull requests: the next up
 3. The description becomes the commit body, where release-please reads `BREAKING CHANGE:` (or `BREAKING-CHANGE:`) and
    `Release-As:` anywhere, even mid-sentence: write them only when they are meant.
 4. Keep changes focused – one topic per pull request.
-5. Work through the checklist of the pull request template; the commands are in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md#commands).
+5. Work through the checklist of the pull request template; the commands are in [DEVELOPMENT.md](DEVELOPMENT.md#commands).
 
 ## Releases
 

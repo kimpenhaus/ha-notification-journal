@@ -1,6 +1,6 @@
 ---
 name: user-docs
-description: Write and update Notification Journal's user documentation (README.md and docs/*.md other than DEVELOPMENT.md and recording-cases.md) and render its screenshots. Use for every change users can see or use (panel, options, statuses, events, query, sensors, limits, texts), before a pull request is pushed, and for the documentation check before a release.
+description: Write and update Notification Journal's user documentation (README.md and docs/*.md) and render its screenshots. Use for every change users can see or use (panel, options, statuses, events, query, sensors, limits, texts), before a pull request is pushed, and for the documentation check before a release.
 ---
 
 # User docs
@@ -11,7 +11,7 @@ Notification Journal is a custom **integration** for Home Assistant, installed f
 
 People who run Home Assistant at home and installed the integration, or consider it. They know Home Assistant: automations, scripts, actions, notify, the Companion app, the sidebar, *Settings*. They are no developers of this project.
 
-- Explain what they see and do, never how the code does it; internals go to `docs/DEVELOPMENT.md`.
+- Explain what they see and do, never how the code does it; internals go to `DEVELOPMENT.md`.
 - Use Home Assistant's own words: *action* (not service), *integration*, *Companion app*, *notify group*, *trace*, *recorder*, *the bell* for persistent notifications. Link Home Assistant's docs (`https://www.home-assistant.io/…`) instead of explaining its concepts.
 - Write paths as Home Assistant shows them, in italics with arrows: *Settings → Devices & services → Notification Journal → Configure*. Offer a My Home Assistant badge where one exists (`https://my.home-assistant.io/redirect/…`).
 - YAML examples use Home Assistant's current syntax (`triggers:`, `actions:`, `action:`), are complete enough to paste, and use made-up names.
@@ -31,11 +31,10 @@ People who run Home Assistant at home and installed the integration, or consider
 | `docs/sending-again.md` | *Send again*, *Send to …* and what each target receives. |
 | `docs/statistics.md` | The statistics view. |
 | `docs/automations.md` | Events, the query action, the sensors, with examples. |
-| `docs/how-it-records.md` | Reference: sources, import, failures, tags, what it does not record. Edge cases live here. |
+| `docs/how-it-records.md` | Reference: sources, the rules every notify call is recorded by with their examples, import, failures, tags, what it cannot know and what it does not record. Edge cases live here. The rules and examples are the fixed target behaviour that `tests/test_recording_cases.py` runs: they change only for a reason the maintainer decided (`AGENTS.md`). |
 | `docs/privacy.md` | Who sees what, what is stored, how long. |
 | `docs/troubleshooting.md` | Questions users ask, each answered in short with a link to the page that explains it. |
-| `docs/DEVELOPMENT.md` | For developers, not part of this skill except where it describes the screenshots. |
-| `docs/recording-cases.md` | For developers: what each kind of notify call records, checked by `tests/test_recording_cases.py`; not part of this skill. |
+| `DEVELOPMENT.md` | For developers, not part of this skill except where it describes the screenshots. |
 
 A new feature gets a mention in its group of the README's features and its explanation on the page it belongs to; keep each group to two or three sentences, and regroup rather than add a seventh; a new page is added to `docs/README.md` and the README's *Documentation*. A rule users trip over gets a question in `troubleshooting.md`.
 
@@ -75,7 +74,7 @@ Readers scan for the one thing they look for; a page in `docs/` is built so they
 
 ## Screenshots
 
-The screenshots in `docs/screenshots/` are rendered from made-up data with a mock Home Assistant in headless Chromium; `docs/DEVELOPMENT.md` describes the pipeline. Never take them from a real installation.
+The screenshots in `docs/screenshots/` are rendered from made-up data with a mock Home Assistant in headless Chromium; `DEVELOPMENT.md` describes the pipeline. Never take them from a real installation.
 
 | File | Role |
 |------|------|

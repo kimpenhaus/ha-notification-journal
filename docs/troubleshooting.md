@@ -26,7 +26,11 @@ The Companion app's push server answered later than the 10 seconds the Companion
 
 ## An action failed, but the card shows no error
 
-An action called from the developer tools that raises leaves no trace to read, so the journal cannot see its error. Inside an automation or script, the error comes from the trace; see [Failures](how-it-records.md#failures).
+An action called from the developer tools, a dashboard or the REST API that raises gives its error only back to whoever called it and leaves no trace to read, so the journal cannot see it. Inside an automation or script, the error comes from the trace; see [Failures](how-it-records.md#failures).
+
+## The notification is gone from the phone, but the card still says *Sent*
+
+The phone removes a notification by itself, after its `timeout`, when it is tapped, snoozed or swiped away, without telling Home Assistant, so the journal keeps its status. Only a newer notification with the same tag or `clear_notification` changes it; see [What it cannot know](how-it-records.md#what-it-cannot-know).
 
 ## A notification is still *Sent* although a newer one replaced it on the phone
 
