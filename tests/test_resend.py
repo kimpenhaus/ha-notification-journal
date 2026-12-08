@@ -1,6 +1,7 @@
 """Tests of sending a notification again from the panel."""
 
 import logging
+from types import SimpleNamespace
 
 from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.exceptions import HomeAssistantError
@@ -159,14 +160,33 @@ async def test_a_send_again_that_times_out_leaves_its_notification_unconfirmed(
     hass: HomeAssistant, hass_ws_client: WebSocketGenerator
 ) -> None:
     _phone(hass, "flaky", LOGGED, HomeAssistantError("Timeout sending notification to flaky"))
+    hass.data.setdefault("notify_services", {}).setdefault("mobile_app", []).append(
+        SimpleNamespace(registered_targets={"flaky": "webhook-flaky"})
+    )
     runtime = await _setup(hass)
     await hass.services.async_call("notify", "flaky", {"message": "Door open"}, blocking=True)
     [failed] = await _records(hass, runtime)
 
-    await _resend(await hass_ws_client(hass), failed.id)
+    result = await _resend(await hass_ws_client(hass), failed.id)
     _, again = await _records(hass, runtime)
 
+    assert result["success"], result
     assert (again.status, again.unconfirmed) == (Status.UNCONFIRMED, True)
+
+
+async def test_a_send_again_that_times_out_elsewhere_fails_its_notification(
+    hass: HomeAssistant, hass_ws_client: WebSocketGenerator
+) -> None:
+    _phone(hass, "bridge", LOGGED, HomeAssistantError("Timeout sending notification to bridge"))
+    runtime = await _setup(hass)
+    await hass.services.async_call("notify", "bridge", {"message": "Door open"}, blocking=True)
+    [failed] = await _records(hass, runtime)
+
+    result = await _resend(await hass_ws_client(hass), failed.id)
+    _, again = await _records(hass, runtime)
+
+    assert not result["success"]
+    assert (again.status, again.unconfirmed) == (Status.FAILED, False)
 
 
 async def test_a_sent_notification_is_sent_again_as_it_was(

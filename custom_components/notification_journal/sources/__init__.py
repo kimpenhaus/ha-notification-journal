@@ -26,7 +26,7 @@ class Resend:
     """A notification sent again in a call's context, and the record that call made."""
 
     record_id: str
-    sent: str | None = None
+    sent: NotificationRecord | None = None
 
 
 _resends: dict[str, Resend] = {}
@@ -87,5 +87,5 @@ def new_record(
         **fields,
     )
     if (again := _resends.get(event.context.id)) is not None:
-        record.resent_from, again.sent = again.record_id, record.id
+        record.resent_from, again.sent = again.record_id, record
     return record

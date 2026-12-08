@@ -1,10 +1,12 @@
 """Mark a notification failed when the action that sent it raised an error inside an automation or script.
 
-Home Assistant keeps the error of each step in the trace of the run; every notification sent by an automation or
-script carries the key and run of that trace. The journal takes note of the run when a source records the
-notification, before the action runs, and reads the trace whenever the automation or script writes its state, at the
-start and end of each run. Each failed step is used once; a run is forgotten once its trace reads stopped, which Home
-Assistant marks a moment after the last state was written, so at a later check, or after a day.
+Home Assistant keeps the error of each step in the trace of the run; every notification sent by an automation or script
+carries the key and run of that trace. The journal takes note of the run when a source records the notification, before
+the action runs, and reads the trace whenever the automation or script writes its state, at the start and end of each
+run. The Companion app's timeout waiting for its push server, raised by a call to one phone, leaves the notification
+unconfirmed instead, as the push may have arrived. Each failed step is used once; a run is forgotten once its trace
+reads stopped, which Home Assistant marks a moment after the last state was written, so at a later check, or after a
+day.
 """
 
 from __future__ import annotations
@@ -19,8 +21,8 @@ from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
 from homeassistant.helpers.event import async_track_state_change_event, async_track_time_interval
 from homeassistant.util import dt as dt_util
 
-from .models import NotificationRecord, timed_out
-from .recipients import NOTIFY_DOMAIN, SEND_MESSAGE
+from .models import NotificationRecord
+from .recipients import NOTIFY_DOMAIN, SEND_MESSAGE, push_unconfirmed
 from .sources import ATTR_MESSAGE
 from .sources.telegram import TELEGRAM_DOMAIN, TEXT_FIELDS
 from .store import NotificationStore
@@ -106,7 +108,8 @@ class RunWatcher:
             if (record := _sent_by(waiting.records, step["result"]["params"])) is not None:
                 waiting.records.remove(record)
                 error = step["error"]
-                self._store.mark_failed(record.id, None, error, unconfirmed=timed_out(error))
+                unconfirmed = push_unconfirmed(self._hass, record.channels, error)
+                self._store.mark_failed(record.id, None, error, unconfirmed=unconfirmed)
         if trace is None or trace.get("state") == "stopped":
             self._drop(entity_id, run)
 

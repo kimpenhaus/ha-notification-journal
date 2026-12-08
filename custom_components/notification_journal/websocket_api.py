@@ -21,9 +21,9 @@ from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.util import dt as dt_util
 
 from .const import CONF_NON_ADMIN_VISIBILITY, DEFAULT_OPTIONS, DOMAIN, SIGNAL_CHANGED, Visibility
-from .models import CHANNEL_SEPARATOR, NotificationRecord, RecipientKind, Status, timed_out
+from .models import CHANNEL_SEPARATOR, NotificationRecord, RecipientKind, Status
 from .origin import OriginNames, origin_key
-from .recipients import NOTIFY_DOMAIN, SEND_MESSAGE, member_defaults
+from .recipients import NOTIFY_DOMAIN, SEND_MESSAGE, member_defaults, push_unconfirmed
 from .send import TARGET, SendCall, calls, targets, titled
 from .sources import sending_again
 from .sources.notify import is_command
@@ -381,7 +381,8 @@ async def _send_each(
     sends: list[SendCall],
 ) -> list[str | None]:
     """Make the calls at once, each in its own context, recorded as sending the notification again; return the error of
-    each call or None. A call that raises fails the notification it made."""
+    each call or None. A call that raises fails the notification it made; one whose push went unconfirmed leaves it
+    unconfirmed and reports no error."""
 
     async def send(call: SendCall) -> str | None:
         context = new_context()
@@ -390,9 +391,11 @@ async def _send_each(
                 await hass.services.async_call(call.domain, call.service, call.data, blocking=True, context=context)
             except Exception as err:  # every target on its own, whatever its integration raises
                 error = str(err) or type(err).__name__
-                if sent.sent is not None:
-                    store.mark_failed(sent.sent, None, error, unconfirmed=timed_out(error))
-                return error
+                if sent.sent is None:
+                    return error
+                unconfirmed = push_unconfirmed(hass, sent.sent.channels, error)
+                store.mark_failed(sent.sent.id, None, error, unconfirmed=unconfirmed)
+                return None if unconfirmed else error
         return None
 
     return list(await asyncio.gather(*(send(call) for call in sends)))

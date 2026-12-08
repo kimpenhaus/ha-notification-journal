@@ -41,7 +41,7 @@ It calls the same action with the same text and data, buttons and tag included:
 | A notify entity removed since | Nothing: it is left out. |
 | A command to the Companion app (`clear_notification`, `request_location_update` and the like) | The command again only when it failed, not when it went unconfirmed. |
 
-The new notification is recorded as one sent by hand that says it was sent again from an earlier one; when the action fails again, that one is marked failed.
+The new notification is recorded as one sent by hand that says it was sent again from an earlier one; when the action fails again, that one is marked failed, or *unconfirmed* when the push server did not confirm it in time.
 
 The status filter on *Failed*: a group notification that reached one phone and not the other, with the error at the member that failed and the red *Send again*.
 

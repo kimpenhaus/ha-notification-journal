@@ -1,8 +1,11 @@
 """Tests of failing a notification whose action raised inside an automation or script."""
 
+from types import SimpleNamespace
+
 import pytest
 from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
@@ -42,17 +45,17 @@ def _notify(service: str, message: str, **step) -> dict:
     return {"action": f"notify.{service}", "data": {"message": message}, **step}
 
 
+async def _run(hass: HomeAssistant, *actions: dict) -> None:
+    """Set up an automation with these actions and trigger it."""
+    automation = {"id": "door", "alias": "Door", "triggers": {"trigger": "event", "event_type": "go"}}
+    assert await async_setup_component(hass, "automation", {"automation": [{**automation, "actions": list(actions)}]})
+    hass.bus.async_fire("go")
+
+
 async def test_a_raising_step_of_an_automation_fails_its_notification(hass: HomeAssistant, phones: None) -> None:
     runtime = await _setup(hass)
-    automation = {
-        "id": "door",
-        "alias": "Door",
-        "triggers": {"trigger": "event", "event_type": "go"},
-        "actions": [_notify("phone", "Sent"), _notify("broken", "Lost")],
-    }
-    assert await async_setup_component(hass, "automation", {"automation": [automation]})
 
-    hass.bus.async_fire("go")
+    await _run(hass, _notify("phone", "Sent"), _notify("broken", "Lost"))
     records = await _records(hass, runtime)
 
     assert (records["Lost"].status, records["Lost"].error) == (Status.FAILED, "Chat not found")
@@ -95,21 +98,71 @@ async def test_only_the_notification_with_the_failed_text_fails(hass: HomeAssist
     assert (records["First"].status, records["Second"].status) == (Status.SENT, Status.FAILED)
 
 
-async def test_a_raised_push_timeout_leaves_its_notification_unconfirmed(hass: HomeAssistant) -> None:
+TIMEOUT = "Timeout sending notification to Anna's phone"
+
+
+def _timing_out(hass: HomeAssistant, service: str) -> None:
+    """A notify action that raises the Companion app's push timeout."""
+
     async def slow(call: ServiceCall) -> None:
-        raise HomeAssistantError("Timeout sending notification to Anna's phone")
+        raise HomeAssistantError(TIMEOUT)
 
-    hass.services.async_register("notify", "slow", slow)
+    hass.services.async_register("notify", service, slow)
+
+
+def _companion_entities(hass: HomeAssistant, *entities: str) -> None:
+    """notify.anna, the notify entity of a phone with the Companion app, and other notify entities, all of whose
+    send_message calls raise the push timeout."""
+    _timing_out(hass, "send_message")
+    er.async_get(hass).async_get_or_create("notify", "mobile_app", "phone-anna", suggested_object_id="anna")
+    for entity in ("notify.anna", *entities):
+        hass.states.async_set(entity, "unknown")
+
+
+def _send_message(message: str, *entities: str) -> dict:
+    return {"action": "notify.send_message", "target": {"entity_id": list(entities)}, "data": {"message": message}}
+
+
+async def test_a_raised_push_timeout_leaves_its_notification_unconfirmed(hass: HomeAssistant) -> None:
+    _timing_out(hass, "mobile_app_anna")
+    hass.data.setdefault("notify_services", {}).setdefault("mobile_app", []).append(
+        SimpleNamespace(registered_targets={"mobile_app_anna": "webhook-anna"})
+    )
     runtime = await _setup(hass)
-    automation = {
-        "id": "door",
-        "alias": "Door",
-        "triggers": {"trigger": "event", "event_type": "go"},
-        "actions": [_notify("slow", "Late")],
-    }
-    assert await async_setup_component(hass, "automation", {"automation": [automation]})
 
-    hass.bus.async_fire("go")
+    await _run(hass, _notify("mobile_app_anna", "Late"))
     records = await _records(hass, runtime)
 
     assert (records["Late"].status, records["Late"].unconfirmed) == (Status.UNCONFIRMED, True)
+
+
+async def test_a_push_timeout_raised_by_a_companion_notify_entity_leaves_its_notification_unconfirmed(
+    hass: HomeAssistant,
+) -> None:
+    _companion_entities(hass)
+    runtime = await _setup(hass)
+
+    await _run(hass, _send_message("Late", "notify.anna"))
+    records = await _records(hass, runtime)
+
+    assert (records["Late"].status, records["Late"].unconfirmed) == (Status.UNCONFIRMED, True)
+
+
+async def test_a_push_timeout_raised_for_several_targets_fails_its_notification(hass: HomeAssistant) -> None:
+    _companion_entities(hass, "notify.kitchen_display")
+    runtime = await _setup(hass)
+
+    await _run(hass, _send_message("Late", "notify.anna", "notify.kitchen_display"))
+    records = await _records(hass, runtime)
+
+    assert (records["Late"].status, records["Late"].unconfirmed) == (Status.FAILED, False)
+
+
+async def test_a_timeout_raised_by_another_integration_fails_its_notification(hass: HomeAssistant) -> None:
+    _timing_out(hass, "slow")
+    runtime = await _setup(hass)
+
+    await _run(hass, _notify("slow", "Late"))
+    records = await _records(hass, runtime)
+
+    assert (records["Late"].status, records["Late"].error) == (Status.FAILED, TIMEOUT)
