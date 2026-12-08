@@ -30,7 +30,7 @@
               "record_persistent_notifications": "The bell in the sidebar, with when and by whom they were dismissed. Like in Home Assistant, every user sees them.",
               "record_speech": "tts.speak on media players and assist_satellite.announce on voice satellites, with text. Every user sees them.",
               "record_telegram": "Messages, captioned photos, videos and files, and polls sent with the Telegram bot's own actions. Only administrators see them.",
-              "excluded_channels": "Channels whose notifications are not recorded, from any source: a notify action or entity, a media player or a voice satellite."
+              "excluded_channels": "Channels left out of the journal, from any source: a notify action or entity, a media player or a voice satellite. A notification to them and to others is recorded for the others."
             }
           },
           "retention": {

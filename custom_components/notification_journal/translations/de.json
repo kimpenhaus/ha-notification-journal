@@ -30,7 +30,7 @@
               "record_persistent_notifications": "Die Glocke in der Seitenleiste, mit Zeitpunkt und Urheber des Verwerfens. Wie in Home Assistant sieht sie jeder Benutzer.",
               "record_speech": "tts.speak auf Mediaplayern und assist_satellite.announce auf Sprachsatelliten, mit Text. Jeder Benutzer sieht sie.",
               "record_telegram": "Nachrichten, beschriftete Fotos, Videos und Dateien sowie Umfragen über die Aktionen des Telegram-Bots. Nur Administratoren sehen sie.",
-              "excluded_channels": "Kanäle, deren Nachrichten nicht aufgezeichnet werden, aus jeder Quelle: notify-Aktion oder -Entität, Mediaplayer oder Sprachsatellit."
+              "excluded_channels": "Kanäle, die das Journal auslässt, aus jeder Quelle: notify-Aktion oder -Entität, Mediaplayer oder Sprachsatellit. Eine Nachricht an sie und an andere wird für die anderen aufgezeichnet."
             }
           },
           "retention": {

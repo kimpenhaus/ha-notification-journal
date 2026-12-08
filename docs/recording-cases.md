@@ -1,6 +1,6 @@
 # Recording cases
 
-What the journal records for each kind of notify call. `tests/test_recording_cases.py` runs every row of the tables below and fails when the journal records something else, when a row has no case there or a case no row. A change to how calls are recorded changes the rows it affects in the same pull request, so a rule cannot change unnoticed for one kind of call while it stays for another.
+What the journal records for each kind of notify call. `tests/test_recording_cases.py` runs every row of the tables below and fails when the journal records something else, when a row has no case there or a case no row. The tables are the agreed behaviour: a row changes only for a reason the maintainer decided, in the same pull request as the code and named in its description, so a rule cannot change unnoticed or for one kind of call while it stays for another.
 
 ## The setup
 
@@ -32,13 +32,18 @@ Each row gives the records the call leaves, oldest first and separated by a slas
 
 | Case | Call, and what is excluded | Records | Status | Channel | group | Member calls | Recipients |
 |------|----------------------------|---------|--------|---------|-------|--------------|------------|
-| X1 | `notify.family`, Ben's phone excluded | 1 | sent | notify.family | notify.family | notify.mobile_app_anna | person.anna, person.ben |
-| X2 | `notify.family`, both phones excluded | 1 | sent | notify.family | notify.family | – | person.anna, person.ben |
+| X1 | `notify.family`, Ben's phone excluded | 1 | sent | notify.family | notify.family | notify.mobile_app_anna | person.anna |
+| X2 | `notify.family`, both phones excluded | 0 | – | – | – | – | – |
 | X3 | `notify.family`, the group excluded | 0 | – | – | – | – | – |
 | X4 | `notify.notify`, Ben's phone excluded | 1 | sent | notify.notify | notify.notify | notify.mobile_app_anna | person.anna |
 | X5 | `notify.notify`, both phones excluded | 0 | – | – | – | – | – |
-| X6 | `notify.send_message` to `notify.displays`, `notify.hall_display` excluded | 1 | sent | notify.displays | notify.displays | – | notify.hall_display, notify.kitchen_display |
-| X7 | `notify.send_message` to `notify.kitchen_display` and `notify.tv`, `notify.tv` excluded | 0 | – | – | – | – | – |
+| X6 | `notify.send_message` to `notify.displays`, `notify.hall_display` excluded | 1 | sent | notify.displays | notify.displays | notify.kitchen_display | notify.kitchen_display |
+| X7 | `notify.send_message` to `notify.kitchen_display` and `notify.tv`, `notify.tv` excluded | 1 | sent | notify.kitchen_display, notify.tv | – | – | notify.kitchen_display |
+| X8 | `notify.house`, the inner group `notify.kids` excluded | 1 | sent | notify.house | notify.house | notify.family, notify.mobile_app_anna, notify.mobile_app_ben | person.anna, person.ben |
+| X9 | `notify.house`, Ben's phone excluded, so `notify.kids` reaches no one recorded | 1 | sent | notify.house | notify.house | notify.family, notify.mobile_app_anna | person.anna |
+| X10 | `notify.notify`, `notify.notify` excluded | 0 | – | – | – | – | – |
+| X11 | `notify.send_message` to `notify.displays`, both displays excluded | 0 | – | – | – | – | – |
+| X12 | `notify.send_message` to `notify.displays` and `notify.tv`, `notify.hall_display` excluded | 1 | sent | notify.displays, notify.tv | – | – | notify.kitchen_display, notify.tv |
 
 ## Failures
 
