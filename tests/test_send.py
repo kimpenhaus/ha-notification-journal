@@ -1,5 +1,6 @@
 """Tests of sending any notification again to targets an administrator picks."""
 
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from homeassistant.core import HomeAssistant, ServiceCall
@@ -355,3 +356,21 @@ async def test_a_command_to_the_companion_app_is_not_sent_again(
 
     assert result["error"]["code"] == "not_supported"
     assert display == []
+
+
+async def test_the_companion_apps_own_action_keeps_the_data_and_its_target(
+    hass: HomeAssistant, hass_ws_client: WebSocketGenerator
+) -> None:
+    hass.data.setdefault("notify_services", {}).setdefault("mobile_app", []).append(
+        SimpleNamespace(registered_targets={"mobile_app_anna": "webhook-anna"}, _service_name="notify")
+    )
+    received = _service(hass, "notify", "notify")
+    runtime = await _setup(hass)
+    data = {"message": "Door open", "target": ["webhook-anna"], "data": {"tag": "door"}}
+    await hass.services.async_call("notify", "notify", data, blocking=True)
+    [original] = await _records(hass, runtime)
+
+    result = await _send(await hass_ws_client(hass), original.id, {"kind": "notify_action", "service": "notify"})
+
+    assert result["success"], result
+    assert received[1] == data

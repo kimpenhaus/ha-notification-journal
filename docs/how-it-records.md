@@ -6,7 +6,7 @@ Notification Journal records what your home sends as it goes out, without changi
 
 | Source | What it records |
 |--------|-----------------|
-| **Notify actions** | The Companion app, notify groups, notify entities and every other notify integration; what the Companion app speaks on Android (`message: TTS`) with the spoken text. |
+| **Notify actions** | The Companion app, notify groups, notify entities and every other notify integration; what the Companion app speaks on Android (`message: TTS`) with the spoken text. The Companion app's `notify.notify`, called directly, counts as a group of every phone it reaches, or of those its `target` names, so each phone has its own error, tag and recipients; as a member of a notify group it stays one member. |
 | **The bell** | Home Assistant's own notifications under the bell in the sidebar (discovered devices, failed logins, `persistent_notification.create`), including when and by whom they were dismissed. |
 | **Spoken announcements** | Announcements with text: `tts.speak` on media players and `assist_satellite.announce` on voice satellites. |
 | **Telegram** | Messages, captioned photos, videos and files, and polls sent with the Telegram bot's own actions, named after the chats. |

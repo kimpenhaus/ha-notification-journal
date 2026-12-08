@@ -287,3 +287,29 @@ async def test_a_replaced_group_with_an_unconfirmed_member_goes_again_to_all(
 
     assert result["success"], result
     assert (len(anna), len(ben)) == (2, 2)
+
+
+async def test_a_partly_failed_notify_notify_is_sent_again_only_to_the_failed_phone(
+    hass: HomeAssistant, hass_ws_client: WebSocketGenerator
+) -> None:
+    targets = {"mobile_app_anna": "webhook-anna", "mobile_app_ben": "webhook-ben"}
+    for target, webhook in targets.items():
+        MockConfigEntry(domain="mobile_app", title=target, data={"webhook_id": webhook}).add_to_hass(hass)
+    hass.data.setdefault("notify_services", {}).setdefault("mobile_app", []).append(
+        SimpleNamespace(registered_targets=targets, _service_name="notify")
+    )
+    hass.services.async_register(
+        "notify",
+        "notify",
+        lambda call: logging.getLogger(MOBILE_APP_LOGGER).error("Error sending notification to mobile_app_ben"),
+    )
+    anna, ben = _phone(hass, "mobile_app_anna"), _phone(hass, "mobile_app_ben")
+    runtime = await _setup(hass)
+    await hass.services.async_call("notify", "notify", {"message": "Door open"}, blocking=True)
+    [partial] = await _records(hass, runtime)
+
+    result = await _resend(await hass_ws_client(hass), partial.id)
+
+    assert result["success"], result
+    assert partial.status == Status.PARTIAL
+    assert (len(anna), len(ben)) == (0, 1)

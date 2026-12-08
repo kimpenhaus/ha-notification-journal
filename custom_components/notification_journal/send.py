@@ -16,7 +16,14 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import entity_registry as er
 
 from .models import CHANNEL_SEPARATOR, NotificationRecord
-from .recipients import NOTIFY_DOMAIN, SEND_MESSAGE, companion_channels, mobile_app_entry, phone_name
+from .recipients import (
+    NOTIFY_DOMAIN,
+    SEND_MESSAGE,
+    companion_broadcast,
+    companion_channels,
+    mobile_app_entry,
+    phone_name,
+)
 from .sources import ATTR_MESSAGE, ATTR_TITLE
 from .sources.speech import ATTR_MEDIA_PLAYERS, MEDIA_PLAYER_DOMAIN, SATELLITE_DOMAIN, TTS_DOMAIN
 
@@ -115,7 +122,8 @@ def titled(record: NotificationRecord, message: str) -> dict[str, Any]:
 
 def calls(hass: HomeAssistant, record: NotificationRecord, chosen: list[dict[str, Any]]) -> list[SendCall]:
     """The calls that send a notification to each chosen target: text only, except a Companion app action for a
-    notification that went through the Companion app, which keeps its data (image, buttons, tag)."""
+    notification that went through the Companion app, which keeps its data (image, buttons, tag; for the app's own
+    action, usually notify, also the phones its target names)."""
     companion = companion_channels(hass)
     with_data = same_medium(hass, record)
     text = record.spoken_text or record.message
@@ -128,7 +136,7 @@ def calls(hass: HomeAssistant, record: NotificationRecord, chosen: list[dict[str
             )
         elif kind == NOTIFY_ACTION:
             service = target["service"]
-            if with_data and f"{NOTIFY_DOMAIN}.{service}" in companion:
+            if with_data and (f"{NOTIFY_DOMAIN}.{service}" in companion or companion_broadcast(hass, service, {})):
                 data = {**titled(record, record.message), **deepcopy(record.data or {})}
                 found.append(SendCall(NOTIFY_DOMAIN, service, data))
             else:

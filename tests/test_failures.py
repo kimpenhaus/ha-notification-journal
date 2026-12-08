@@ -2,6 +2,7 @@
 
 import logging
 from contextvars import Context
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from homeassistant.core import HomeAssistant, ServiceCall
@@ -202,3 +203,52 @@ async def test_a_group_with_a_failed_and_a_timed_out_member_failed_in_part(hass:
     assert [event.data["failed_calls"] for event in events] == [
         [{"channel": "notify.phone_ben", "error": "Error sending notification to phone_ben"}]
     ]
+
+
+def _broadcast(hass: HomeAssistant, *titles: str, error: str) -> None:
+    """notify.notify of the Companion app, sending to a phone of each title and logging the error."""
+    targets = {f"mobile_app_{index}": f"webhook-{index}" for index in range(len(titles))}
+    for webhook, title in zip(targets.values(), titles, strict=True):
+        MockConfigEntry(domain="mobile_app", title=title, data={"webhook_id": webhook}).add_to_hass(hass)
+    hass.data.setdefault("notify_services", {}).setdefault("mobile_app", []).append(
+        SimpleNamespace(registered_targets=targets, _service_name="notify")
+    )
+    _phone(hass, "notify", error)
+
+
+async def test_a_failed_phone_of_notify_notify_fails_it_in_part(hass: HomeAssistant) -> None:
+    _broadcast(hass, "Anna's phone", "Ben's phone", error=FAILED.format("Ben's phone"))
+    runtime = await _setup(hass)
+
+    record = await _send(hass, runtime, "notify")
+
+    assert record.status == Status.PARTIAL
+    assert [(c.channel, c.error) for c in record.inner_calls] == [
+        ("notify.mobile_app_0", None),
+        ("notify.mobile_app_1", "Error sending notification to Ben's phone"),
+    ]
+
+
+async def test_an_error_naming_another_phone_goes_to_that_phones_call(hass: HomeAssistant) -> None:
+    _broadcast(hass, "Anna's phone", "Ben's phone", "Carl's phone", error=FAILED.format("Carl's phone"))
+    hass.services.async_register("notify", "mobile_app_2", lambda call: None)
+    runtime = await _setup(hass)
+
+    await hass.services.async_call("notify", "mobile_app_2", {"message": "Earlier"}, blocking=True)
+    data = {"message": "Dinner", "target": ["webhook-0", "webhook-1"]}
+    await hass.services.async_call("notify", "notify", data, blocking=True)
+    await hass.async_block_till_done()
+    await runtime.store.async_flush()
+    records = {r.message: r for r in (await runtime.store.async_query(Query())).records}
+
+    assert (records["Dinner"].status, records["Earlier"].status) == (Status.SENT, Status.FAILED)
+
+
+async def test_an_error_naming_phones_of_the_same_name_marks_none_of_them(hass: HomeAssistant) -> None:
+    _broadcast(hass, "iPhone", "iPhone", error=FAILED.format("iPhone"))
+    runtime = await _setup(hass)
+
+    record = await _send(hass, runtime, "notify")
+
+    assert record.status == Status.SENT
+    assert [c.error for c in record.inner_calls] == [None, None]

@@ -646,3 +646,93 @@ async def test_text_that_only_starts_like_a_command_is_recorded(hass: HomeAssist
     await _command(hass, "phone_ben", "kiosk_mode was turned off")
 
     assert (await _only(runtime)).message == "kiosk_mode was turned off"
+
+
+@pytest.fixture
+async def broadcast(hass: HomeAssistant) -> dict[str, str]:
+    """notify.notify, the Companion app's own action, reaches Anna's and Ben's phones; returns their user ids."""
+    users = {}
+    targets = {}
+    for name in ("Anna", "Ben"):
+        user = await hass.auth.async_create_user(name)
+        slug = name.lower()
+        hass.states.async_set(f"person.{slug}", "home", {"user_id": user.id, "friendly_name": name})
+        MockConfigEntry(
+            domain="mobile_app", title=f"{name}'s phone", data={"webhook_id": f"webhook-{slug}", "user_id": user.id}
+        ).add_to_hass(hass)
+        targets[f"mobile_app_{slug}"] = f"webhook-{slug}"
+        users[slug] = user.id
+    hass.data.setdefault("notify_services", {}).setdefault("mobile_app", []).append(
+        SimpleNamespace(registered_targets=targets, _service_name="notify")
+    )
+    for service in ("notify", *targets):
+        hass.services.async_register("notify", service, lambda call: None)
+    return users
+
+
+async def test_notify_notify_reaches_every_phone_of_the_companion_app(
+    hass: HomeAssistant, broadcast: dict[str, str]
+) -> None:
+    runtime = await _setup(hass)
+
+    await _send(hass, "notify", "Dinner")
+    [record] = await _records(runtime)
+    hers = (await runtime.store.async_query(Query(user_id=broadcast["anna"]))).records
+
+    assert record.group == "notify.notify"
+    assert [r.id for r in record.recipients] == ["person.anna", "person.ben"]
+    assert [(c.channel, [r.id for r in c.recipients]) for c in record.inner_calls] == [
+        ("notify.mobile_app_anna", ["person.anna"]),
+        ("notify.mobile_app_ben", ["person.ben"]),
+    ]
+    assert [r.id for r in hers] == [record.id]
+
+
+async def test_notify_notify_with_a_target_reaches_only_that_phone(
+    hass: HomeAssistant, broadcast: dict[str, str]
+) -> None:
+    runtime = await _setup(hass)
+
+    data = {"message": "Dinner", "target": ["webhook-ben"]}
+    await hass.services.async_call("notify", "notify", data, blocking=True)
+    [record] = await _records(runtime)
+
+    assert [c.channel for c in record.inner_calls] == ["notify.mobile_app_ben"]
+    assert [r.id for r in record.recipients] == ["person.ben"]
+
+
+async def test_notify_notify_replaces_and_withdraws_by_tag_on_every_phone(
+    hass: HomeAssistant, broadcast: dict[str, str]
+) -> None:
+    runtime = await _setup(hass)
+
+    await _send(hass, "mobile_app_anna", "Door open")
+    await _send(hass, "notify", "Door open")
+    await _send(hass, "notify", "Door closed")
+    await _command(hass, "notify", "clear_notification", tag="garage")
+
+    assert await _statuses(runtime) == [
+        ("Door open", Status.REPLACED),
+        ("Door open", Status.REPLACED),
+        ("Door closed", Status.WITHDRAWN),
+    ]
+
+
+async def test_notify_notify_leaves_out_an_excluded_phone(hass: HomeAssistant, broadcast: dict[str, str]) -> None:
+    runtime = await _setup(hass, **{CONF_EXCLUDED_CHANNELS: ["notify.mobile_app_ben"]})
+
+    await _send(hass, "notify", "Dinner")
+    [record] = await _records(runtime)
+
+    assert [c.channel for c in record.inner_calls] == ["notify.mobile_app_anna"]
+    assert [r.id for r in record.recipients] == ["person.anna"]
+
+
+async def test_notify_notify_to_excluded_phones_only_is_not_recorded(
+    hass: HomeAssistant, broadcast: dict[str, str]
+) -> None:
+    runtime = await _setup(hass, **{CONF_EXCLUDED_CHANNELS: ["notify.mobile_app_anna", "notify.mobile_app_ben"]})
+
+    await _send(hass, "notify", "Dinner")
+
+    assert await _records(runtime) == []
