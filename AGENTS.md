@@ -3,7 +3,7 @@
 ## Scope
 
 - Home Assistant custom integration `notification_journal` in `custom_components/notification_journal/`, tests in `tests/` (`pytest-homeassistant-custom-component`), and the sidebar panel in `frontend/` (TypeScript, Lit, esbuild), built into `custom_components/notification_journal/frontend/panel.js` (not committed).
-- How it works, the database, the API and the release process: `docs/DEVELOPMENT.md`.
+- How it works, the database, the API and the release process: `docs/DEVELOPMENT.md`; what is recorded for each kind of notify call: `docs/recording-cases.md`.
 - User docs: `README.md` and the pages in `docs/` (index `docs/README.md`); how to write them and render their screenshots: the skill `user-docs` (`.claude/skills/user-docs/SKILL.md`).
 - Database schema: `SCHEMA` in `store.py` is the current state for a new database; a change raises `SCHEMA_VERSION` and adds a step to `MIGRATIONS` (from the previous version), with a test in `tests/test_migrations.py`.
 - `strings.json` is the source of the integration's texts; `translations/en.json` is a copy of it and `translations/de.json` has the same keys; other languages come from Crowdin (`crowdin.yml`, workflow `crowdin`, *CI and releases* in `docs/DEVELOPMENT.md`) and may leave keys out, and Home Assistant shows those in English. Its `config.step.user.title` is also the panel's name in the sidebar. `tests/test_translations.py` checks the keys and placeholders of both the integration's and the panel's translations.
@@ -24,9 +24,10 @@
 
 - Code, comments, documentation, issues and commits in English; every user-facing text through translations with `en` and `de`.
 - Built for any Home Assistant installation: no names, entity IDs or addresses of a particular home in code, defaults or tests; test data and screenshots (`scripts/screenshots/`) are made up.
-- `README.md` and the pages in `docs/` are the user docs, laid out and written as the skill `user-docs` says (the README's section *How this project was made* is wanted by the maintainer and stays); how it is built, tested and released goes into `docs/DEVELOPMENT.md`.
+- `README.md` and the pages in `docs/` other than `DEVELOPMENT.md` and `recording-cases.md` are the user docs, laid out and written as the skill `user-docs` says (the README's section *How this project was made* is wanted by the maintainer and stays); how it is built, tested and released goes into `docs/DEVELOPMENT.md`.
 - Log at `warning` and above for what a user has to act on; routine operation logs at `debug`.
 - Only add a comment when the reader cannot derive it from the code.
+- A change to what a notify call records (records, status, group, member calls, recipients; groups, `notify.notify`, excluded actions, failures, tags) changes the rows of `docs/recording-cases.md` it affects, and adds a row for a kind of call it has none for; `tests/test_recording_cases.py` runs every row. A row that changes for one kind of call is compared with the rows of the other kinds before the change is made.
 - Tests that check what the store reports (events, sensors, panel updates) call `hass.async_block_till_done(wait_background_tasks=True)` after `store.async_flush()`: the reports and, on the first setup of a test, the import from the recorder are background tasks of the entry; a test that then reads the store flushes again.
 - The panel uses the theme's CSS variables and the `hass` object only: no colour, font or shadow of its own and no fallback for a variable Home Assistant always sets (only the optional `--ha-card-*` ones get one, as in `ha-card`); the card surface and the controls the views share live in `frontend/src/styles.ts`, no internal `ha-*` components of the Home Assistant frontend apart from `ha-icon` with a fallback; its texts live in `frontend/src/translations/<language>.json` (`en` the source, `de` complete, others may leave keys out and show those in English), which the build gathers on its own.
 
