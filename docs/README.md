@@ -31,6 +31,6 @@ Notification Journal is a Home Assistant integration from the Marketplace. It ke
 
 ## About these pages
 
-The screenshots show made-up data in the [Nordic theme](https://github.com/coltondick/nordic-theme-main) (`nordic-blue`), light or dark as GitHub shows this page; the panel follows whichever theme you use.
+The screenshots show made-up data in Home Assistant's default theme, light or dark as GitHub shows this page; the panel follows whichever theme you use.
 
 How the integration is built, tested and released is in [DEVELOPMENT.md](DEVELOPMENT.md).

@@ -79,7 +79,7 @@ The screenshots in `docs/screenshots/` are rendered from made-up data with a moc
 | File | Role |
 |------|------|
 | `scripts/screenshots/readme-data.js` | The made-up household (Alex and Sam): records, targets, statistics. Extend it for a new feature; keep it believable and free of real data. |
-| `scripts/screenshots/readme.html` | Mock `hass` with the Nordic theme's variables, light and dark; answers the panel's websocket calls from the data. |
+| `scripts/screenshots/readme.html` | Mock `hass` with the variables of Home Assistant's default theme, light and dark; answers the panel's websocket calls from the data. |
 | `scripts/screenshots/shots.mjs` | The list: `shots`, each the panel in one state (viewport, the clicks that bring it there in `actions`, extra `query` for `readme.html`, where it ends in `bottom`), and `pictures`, each a layout of `frame.html` with one or two shots, named `<name>-<theme>.png` in `docs/screenshots/`. |
 | `scripts/screenshots/render.mjs` | Renders the pictures from the list, both themes, quantised to a palette. Its clock is fixed to Saturday, 21 November 2026, 16:40 UTC. |
 | `scripts/screenshots/frame.html` | The layouts `window`, `hero` (computer and phone) and `social` (1280 × 640, rendered at twice that size so it stays sharp). |
@@ -87,20 +87,20 @@ The screenshots in `docs/screenshots/` are rendered from made-up data with a moc
 To add or change one:
 
 1. Add the data it needs to `readme-data.js`.
-2. Add or change the shot and its picture in `shots.mjs`; the picture is named `<view>-nordic`. A new look gets a new name, because browsers keep showing a cached picture under an old one.
+2. Add or change the shot and its picture in `shots.mjs`; the picture is named `<view>-default`. A new look gets a new name, because browsers keep showing a cached picture under an old one.
 3. Build the panel and render, Docker needed: `cd frontend && npm ci && npm run build && cd .. && scripts/screenshots/render.sh <name>…`. A name selects the pictures and shots it starts, and every picture built from a selected shot is rendered with it (`render.sh timeline` → the timeline, the hero and the social preview); without names it renders all. It fails on any console error of the panel.
 4. Look at every picture that changed, light and dark (open the PNG), as a reader would: the state is the one the text describes, nothing is cut in half, no real data. Keep the files small: `frame()` quantises them; compare sizes with `git diff --stat`. Rendering again gives slightly different bytes for the same picture: commit only the pictures whose content changed, and `git restore` the others.
 5. Show it on its page in both variants:
 
    ```html
    <picture>
-     <source media="(prefers-color-scheme: dark)" srcset="screenshots/<view>-nordic-dark.png">
-     <img src="screenshots/<view>-nordic-light.png" alt="<what it shows>" width="720">
+     <source media="(prefers-color-scheme: light)" srcset="screenshots/<view>-default-light.png">
+     <img src="screenshots/<view>-default-dark.png" alt="<what it shows>" width="720">
    </picture>
    ```
 
    with a sentence above it saying what to look at. In the README the path starts with `docs/screenshots/`; in its feature table the picture stands alone in its cell with `width="400"`.
-6. A changed `social-preview-nordic-light.png` is uploaded by hand under *Settings → General → Social preview* on GitHub; say so in the pull request.
+6. A changed `social-preview-default-dark.png` is uploaded by hand under *Settings → General → Social preview* on GitHub; say so in the pull request.
 
 Render again for every change users can see: the panel's look, a new control, a renamed text in English.
 

@@ -14,8 +14,8 @@ The chart button opens the [statistics](statistics.md). The menu ⋮ holds the r
 | *Help* | Opens these pages. |
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="screenshots/menu-nordic-dark.png">
-  <img src="screenshots/menu-nordic-light.png" alt="The menu of the toolbar" width="720">
+  <source media="(prefers-color-scheme: light)" srcset="screenshots/menu-default-light.png">
+  <img src="screenshots/menu-default-dark.png" alt="The menu of the toolbar" width="720">
 </picture>
 
 ## Timeline and automations
@@ -32,15 +32,15 @@ Both sort *Newest first* or oldest first, and every day and group can be folded.
 The timeline: a notification shows its picture, the buttons and who tapped them, and whom a group reached. Below it, what a phone spoke aloud, and a notification withdrawn from the phones by its tag.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="screenshots/timeline-nordic-dark.png">
-  <img src="screenshots/timeline-nordic-light.png" alt="Timeline" width="720">
+  <source media="(prefers-color-scheme: light)" srcset="screenshots/timeline-default-light.png">
+  <img src="screenshots/timeline-default-dark.png" alt="Timeline" width="720">
 </picture>
 
 Grouped by automation, folded or open:
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="screenshots/automations-nordic-dark.png">
-  <img src="screenshots/automations-nordic-light.png" alt="Grouped by automation" width="720">
+  <source media="(prefers-color-scheme: light)" srcset="screenshots/automations-default-light.png">
+  <img src="screenshots/automations-default-dark.png" alt="Grouped by automation" width="720">
 </picture>
 
 ## What a card shows
@@ -81,8 +81,8 @@ A card shows its status beside the time; one that was simply sent shows none.
 An unconfirmed notification, with the note in place of the error:
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="screenshots/unconfirmed-nordic-dark.png">
-  <img src="screenshots/unconfirmed-nordic-light.png" alt="An unconfirmed notification with its note" width="720">
+  <source media="(prefers-color-scheme: light)" srcset="screenshots/unconfirmed-default-light.png">
+  <img src="screenshots/unconfirmed-default-dark.png" alt="An unconfirmed notification with its note" width="720">
 </picture>
 
 ## Search and filters
@@ -111,8 +111,8 @@ The tab *Archive* shows them again, where *Select* and *Restore …* bring them 
 Two notifications selected to archive:
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="screenshots/select-nordic-dark.png">
-  <img src="screenshots/select-nordic-light.png" alt="Two notifications selected to archive" width="720">
+  <source media="(prefers-color-scheme: light)" srcset="screenshots/select-default-light.png">
+  <img src="screenshots/select-default-dark.png" alt="Two notifications selected to archive" width="720">
 </picture>
 
 ## Export
