@@ -188,7 +188,8 @@ class RecipientResolver:
         return unique_recipients(found)
 
     def _service(self, service: str, seen: set[str], people: dict[str, Recipient]) -> list[Recipient]:
-        if service in seen or f"{NOTIFY_DOMAIN}.{service}" in self._excluded:
+        channel = f"{NOTIFY_DOMAIN}.{service}"
+        if service in seen or channel in self._excluded:
             return []
         seen.add(service)
         if (members := legacy_group_members(self._hass, service)) is not None:
@@ -197,7 +198,7 @@ class RecipientResolver:
         if entry and entry.data.get(ATTR_USER_ID) in people:
             return [people[entry.data[ATTR_USER_ID]]]
         name = (entry.data.get(ATTR_DEVICE_NAME) if entry else None) or service
-        return [Recipient(kind=RecipientKind.CHANNEL, id=f"{NOTIFY_DOMAIN}.{service}", name=name.strip())]
+        return [Recipient(kind=RecipientKind.CHANNEL, id=channel, name=name.strip())]
 
     def _entity(self, entity_id: str, seen: set[str], people: dict[str, Recipient]) -> list[Recipient]:
         if entity_id in seen or entity_id in self._excluded:

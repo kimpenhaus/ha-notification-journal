@@ -85,7 +85,8 @@ class _GroupReach(NamedTuple):
     calls: Counter[str]
     """How often the groups call each channel, once for every way they reach it."""
     recorded: Counter[str]
-    """How many of those ways pass no excluded action or entity, the groups' own included."""
+    """How many of those ways pass no excluded action or entity, the groups' own included, and lead on to one that is
+    not excluded."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -170,20 +171,18 @@ class NotifySource:
                 _track(parent.record_id, channels, event)
             return
 
-        reached = set(channels)
         # The Companion app's own action sends to its phones itself, without calls of their own to attach.
+        targets = companion_broadcast(self._hass, service, data)
+        phone_channels = [f"{NOTIFY_DOMAIN}.{target}" for target in targets or ()]
         phone_calls = None
-        if (targets := companion_broadcast(self._hass, service, data)) is not None:
+        if targets is not None:
             phone_calls = [
-                self._member_call(event, target, f"{NOTIFY_DOMAIN}.{target}")
-                for target in targets
-                if self._excluded.isdisjoint((*channels, f"{NOTIFY_DOMAIN}.{target}"))
+                self._member_call(event, target, channel)
+                for target, channel in zip(targets, phone_channels, strict=True)
+                if channel not in self._excluded and self._excluded.isdisjoint(channels)
             ]
-            reached.update(f"{NOTIFY_DOMAIN}.{target}" for target in targets)
         phones = None if phone_calls is None else [call.channel for call in phone_calls]
         group_calls = None if phones is not None else self._group_calls(service, channels)
-        if group_calls is not None:
-            reached.update(group_calls.calls)
         one_group = group_calls is not None and (service != SEND_MESSAGE or len(channels) == 1)
         members = phones if phones is not None else list(group_calls.calls) if one_group else None
         if phone_calls is None:
@@ -192,7 +191,8 @@ class NotifySource:
             recipients = unique_recipients(r for call in phone_calls for r in call.recipients)
             inner_calls = phone_calls
         # An excluded action or entity drops out of the recipients; only a call it leaves none is not recorded.
-        excluded = not recipients and not self._excluded.isdisjoint(reached)
+        all_reached = (*channels, *phone_channels, *(group_calls.calls if group_calls is not None else ()))
+        excluded = not recipients and not self._excluded.isdisjoint(all_reached)
         command = message in COMMANDS or PREFIXED_COMMAND.fullmatch(message) is not None
         tag = None if excluded or command or message == SPOKEN_MESSAGE else tag_of(data)
         companion = companion_channels(self._hass) if tag is not None or command else frozenset()
@@ -302,14 +302,19 @@ class NotifySource:
             return None
         reach = _GroupReach(Counter(), Counter())
 
-        def walk(group: str, path: frozenset[str], recorded: bool) -> None:
-            for member in lookup(self._hass, group) or []:
+        def walk(group: str, path: frozenset[str], recorded: bool) -> bool:
+            """Count the calls below a channel; whether a recorded way leads from it to a channel that is no group."""
+            if (members := lookup(self._hass, group)) is None:
+                return recorded
+            reaches = False
+            for member in members:
                 if member not in path:
                     channel = f"{prefix}{member}"
                     reach.calls[channel] += 1
-                    if member_recorded := recorded and channel not in self._excluded:
+                    if walk(member, path | {member}, recorded and channel not in self._excluded):
                         reach.recorded[channel] += 1
-                    walk(member, path | {member}, member_recorded)
+                        reaches = True
+            return reaches
 
         for group in groups:
             walk(group, frozenset({group}), f"{prefix}{group}" not in self._excluded)
