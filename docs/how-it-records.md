@@ -33,7 +33,7 @@ A notification whose sending failed is marked *failed* with Home Assistant's err
 > [!WARNING]
 > Failed pushes of the Companion app are read from what it logs at *warning* and above. With its log level set higher (`logger:` in `configuration.yaml`), they stay *sent*.
 
-The Companion app waits 10 seconds for its push server to answer. When the answer comes later, it logs a timeout, although the push server may have passed the push on and the phone shown it. Such a push is *unconfirmed*, not failed:
+The Companion app waits 10 seconds for its push server to answer. When the answer comes later, it reports a timeout (logged, or raised by its notify entity), although the push server may have passed the push on and the phone shown it. Such a push is *unconfirmed*, not failed:
 
 | Notification | Status |
 |--------------|--------|

@@ -155,6 +155,20 @@ async def test_a_send_again_that_raises_fails_its_notification(
     assert (again.status, again.error, again.resent_from) == (Status.FAILED, "Push server unreachable", failed.id)
 
 
+async def test_a_send_again_that_times_out_leaves_its_notification_unconfirmed(
+    hass: HomeAssistant, hass_ws_client: WebSocketGenerator
+) -> None:
+    _phone(hass, "flaky", LOGGED, HomeAssistantError("Timeout sending notification to flaky"))
+    runtime = await _setup(hass)
+    await hass.services.async_call("notify", "flaky", {"message": "Door open"}, blocking=True)
+    [failed] = await _records(hass, runtime)
+
+    await _resend(await hass_ws_client(hass), failed.id)
+    _, again = await _records(hass, runtime)
+
+    assert (again.status, again.unconfirmed) == (Status.UNCONFIRMED, True)
+
+
 async def test_a_sent_notification_is_sent_again_as_it_was(
     hass: HomeAssistant, hass_ws_client: WebSocketGenerator
 ) -> None:

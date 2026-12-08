@@ -93,3 +93,23 @@ async def test_only_the_notification_with_the_failed_text_fails(hass: HomeAssist
     records = await _records(hass, runtime)
 
     assert (records["First"].status, records["Second"].status) == (Status.SENT, Status.FAILED)
+
+
+async def test_a_raised_push_timeout_leaves_its_notification_unconfirmed(hass: HomeAssistant) -> None:
+    async def slow(call: ServiceCall) -> None:
+        raise HomeAssistantError("Timeout sending notification to Anna's phone")
+
+    hass.services.async_register("notify", "slow", slow)
+    runtime = await _setup(hass)
+    automation = {
+        "id": "door",
+        "alias": "Door",
+        "triggers": {"trigger": "event", "event_type": "go"},
+        "actions": [_notify("slow", "Late")],
+    }
+    assert await async_setup_component(hass, "automation", {"automation": [automation]})
+
+    hass.bus.async_fire("go")
+    records = await _records(hass, runtime)
+
+    assert (records["Late"].status, records["Late"].unconfirmed) == (Status.UNCONFIRMED, True)

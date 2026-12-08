@@ -21,7 +21,7 @@ from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.util import dt as dt_util
 
 from .const import CONF_NON_ADMIN_VISIBILITY, DEFAULT_OPTIONS, DOMAIN, SIGNAL_CHANGED, Visibility
-from .models import CHANNEL_SEPARATOR, NotificationRecord, RecipientKind, Status
+from .models import CHANNEL_SEPARATOR, NotificationRecord, RecipientKind, Status, timed_out
 from .origin import OriginNames, origin_key
 from .recipients import NOTIFY_DOMAIN, SEND_MESSAGE, member_defaults
 from .send import TARGET, SendCall, calls, targets, titled
@@ -391,7 +391,7 @@ async def _send_each(
             except Exception as err:  # every target on its own, whatever its integration raises
                 error = str(err) or type(err).__name__
                 if sent.sent is not None:
-                    store.mark_failed(sent.sent, None, error)
+                    store.mark_failed(sent.sent, None, error, unconfirmed=timed_out(error))
                 return error
         return None
 

@@ -19,7 +19,7 @@ from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
 from homeassistant.helpers.event import async_track_state_change_event, async_track_time_interval
 from homeassistant.util import dt as dt_util
 
-from .models import NotificationRecord
+from .models import NotificationRecord, timed_out
 from .recipients import NOTIFY_DOMAIN, SEND_MESSAGE
 from .sources import ATTR_MESSAGE
 from .sources.telegram import TELEGRAM_DOMAIN, TEXT_FIELDS
@@ -105,7 +105,8 @@ class RunWatcher:
             waiting.seen.add(key)
             if (record := _sent_by(waiting.records, step["result"]["params"])) is not None:
                 waiting.records.remove(record)
-                self._store.mark_failed(record.id, None, step["error"])
+                error = step["error"]
+                self._store.mark_failed(record.id, None, error, unconfirmed=timed_out(error))
         if trace is None or trace.get("state") == "stopped":
             self._drop(entity_id, run)
 
