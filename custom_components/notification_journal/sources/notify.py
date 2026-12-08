@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from collections import deque
+from collections.abc import Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any
@@ -31,6 +32,7 @@ from ..recipients import (
     companion_channels,
     entity_group_members,
     legacy_group_members,
+    unique_recipients,
 )
 from ..store import NotificationStore, TagClose
 from . import ATTR_MESSAGE, ATTR_TITLE, TARGET_KEYS, Listener, as_list, is_resend, new_record
@@ -151,17 +153,20 @@ class NotifySource:
         if (parent := self._parent(event, channels, message)) is not None:
             if parent.record_id is not None and not excluded:
                 for channel in channels:
-                    call = Call(
-                        channel=channel,
-                        recipients=self._recipients(service, [channel]),
-                        context_id=event.context.id,
-                        group=self._is_group(service, channel),
-                    )
-                    self._store.add_inner_call(parent.record_id, call)
+                    self._store.add_inner_call(parent.record_id, self._member_call(event, service, channel))
                 _track(parent.record_id, channels, event)
             return
 
-        phones = None if service == SEND_MESSAGE else companion_broadcast(self._hass, service, data)
+        # The Companion app's own action sends to its phones itself, without calls of their own to attach.
+        phone_calls = None
+        if (targets := companion_broadcast(self._hass, service, data)) is not None:
+            phone_calls = [
+                self._member_call(event, target, f"{NOTIFY_DOMAIN}.{target}")
+                for target in targets
+                if f"{NOTIFY_DOMAIN}.{target}" not in self._excluded
+            ]
+            excluded = excluded or not phone_calls
+        phones = None if phone_calls is None else [call.channel for call in phone_calls]
         members = phones if phones is not None else self._group_members(service, channels)
         command = message in COMMANDS or PREFIXED_COMMAND.fullmatch(message) is not None
         tag = None if excluded or command or message == SPOKEN_MESSAGE else tag_of(data)
@@ -171,13 +176,13 @@ class NotifySource:
         silent = (withdraw or command) and bool(reached) and companion.issuperset(self._ends(members, channels))
         record = None
         if not excluded and not silent:
-            record = self._record(event, service, data, channels, group=channels[0] if members is not None else None)
-            if phones is not None:
-                record.recipients = self._resolver.for_services(self._services(phones))
-                record.inner_calls = [
-                    Call(channel=phone, recipients=self._resolver.for_service(service), context_id=event.context.id)
-                    for phone, service in zip(phones, self._services(phones), strict=True)
-                ]
+            if phone_calls is None:
+                recipients, inner_calls = self._recipients(service, channels), []
+            else:
+                recipients = unique_recipients(r for call in phone_calls for r in call.recipients)
+                inner_calls = phone_calls
+            group = channels[0] if members is not None else None
+            record = self._record(event, data, channels, recipients, group=group, inner_calls=inner_calls)
         if tag is not None and reached:
             self._store.close_tagged(
                 TagClose(
@@ -192,7 +197,7 @@ class NotifySource:
             )
         if record is not None:
             self._store.add(record)
-            _track(record.id, channels, event, phones)
+            _track(record.id, channels, event, phones or ())
         if members is not None and phones is None:
             self._groups.append(
                 _GroupCall(
@@ -222,14 +227,19 @@ class NotifySource:
         )
         return explicit + indirect
 
-    @staticmethod
-    def _services(channels: list[str]) -> list[str]:
-        return [channel.removeprefix(f"{NOTIFY_DOMAIN}.") for channel in channels]
+    def _member_call(self, event: Event, service: str, channel: str) -> Call:
+        """A call to a member of a group, made by the group or, for the Companion app's own action, in its stead."""
+        return Call(
+            channel=channel,
+            recipients=self._recipients(service, [channel]),
+            context_id=event.context.id,
+            group=self._is_group(service, channel),
+        )
 
     def _record(
-        self, event: Event, service: str, data: dict[str, Any], channels: list[str], *, group: str | None
+        self, event: Event, data: dict[str, Any], channels: list[str], recipients: list[Recipient], **fields: Any
     ) -> NotificationRecord:
-        recipients = self._recipients(service, channels)
+        """The record of a call; `fields` are its group and the calls to its members made in its stead."""
         extra = {key: value for key, value in data.items() if key not in (ATTR_MESSAGE, ATTR_TITLE, *TARGET_KEYS)}
         return new_record(
             self._hass,
@@ -240,7 +250,7 @@ class NotifySource:
             message=str(data.get(ATTR_MESSAGE, "")),
             data=extra,
             recipients=recipients,
-            group=group,
+            **fields,
         )
 
     def _recipients(self, service: str, channels: list[str]) -> list[Recipient]:
@@ -297,13 +307,13 @@ class NotifySource:
         )
 
 
-def _track(record_id: str, channels: list[str], event: Event, phones: list[str] | None = None) -> None:
+def _track(record_id: str, channels: list[str], event: Event, phones: Sequence[str] = ()) -> None:
     """Leave the call for what its action logs; a call of the Companion app's own notify action as one call to each
     phone it reaches, for what is logged where `current_call` is not set."""
     if len(channels) != 1:
         return
     sent = event.time_fired_timestamp
-    current_call.set(SentCall(record_id, channels[0], sent, tuple(phones or ())))
+    current_call.set(SentCall(record_id, channels[0], sent, tuple(phones)))
     recent_calls.extend(SentCall(record_id, channel, sent) for channel in phones or channels)
 
 

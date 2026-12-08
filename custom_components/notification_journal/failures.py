@@ -35,35 +35,37 @@ class _FailureLog(logging.Handler):
         message = record.getMessage()
         call = current_call.get()
         if call is not None and call.phones:
-            phone = _named_phone(self._hass, call.phones, message)
-            self._store.mark_failed(call.record_id, phone, message, unconfirmed=timed_out(message))
-            return
+            named = _named_phones(self._hass, call.phones, message)
+            if len(named) == 1:
+                self._store.mark_failed(call.record_id, named[0], message, unconfirmed=timed_out(message))
+            if named:
+                return  # Several phones of the same name: which one failed is unknown.
+            call = None
         if call is None or not _names_target(self._hass, call.channel, message):
             call = _latest_call_to(self._hass, message, record.created)
         if call is not None:
             self._store.mark_failed(call.record_id, call.channel, message, unconfirmed=timed_out(message))
 
 
+def _title(hass: HomeAssistant, channel: str) -> str | None:
+    """The name of the Companion app's device a legacy notify action sends to, as its errors name it."""
+    entry = mobile_app_entry(hass, channel.removeprefix(f"{NOTIFY_DOMAIN}."))
+    return entry.title if entry is not None else None
+
+
 def _latest_call_to(hass: HomeAssistant, message: str, logged: float) -> SentCall | None:
     """Return the latest call to the Companion app's device a message names, made at most a push's time before."""
     for call in reversed(recent_calls):
-        if not 0 <= logged - call.time < PUSH_WINDOW:
-            continue
-        entry = mobile_app_entry(hass, call.channel.removeprefix(f"{NOTIFY_DOMAIN}."))
-        if entry is not None and entry.title in message:
+        if 0 <= logged - call.time < PUSH_WINDOW and (title := _title(hass, call.channel)) and title in message:
             return call
     return None
 
 
-def _named_phone(hass: HomeAssistant, phones: tuple[str, ...], message: str) -> str | None:
-    """Return the phone whose device a message names, the longest name if several fit, else None."""
-    named = [
-        (len(entry.title), phone)
-        for phone in phones
-        if (entry := mobile_app_entry(hass, phone.removeprefix(f"{NOTIFY_DOMAIN}."))) is not None
-        and entry.title in message
-    ]
-    return max(named)[1] if named else None
+def _named_phones(hass: HomeAssistant, phones: tuple[str, ...], message: str) -> list[str]:
+    """Return the phones whose device a message names by the longest name that fits; several when they share it."""
+    titles = {phone: title for phone in phones if (title := _title(hass, phone)) and title in message}
+    longest = max(map(len, titles.values()), default=0)
+    return [phone for phone, title in titles.items() if len(title) == longest]
 
 
 def _names_target(hass: HomeAssistant, channel: str, message: str) -> bool:
@@ -72,10 +74,10 @@ def _names_target(hass: HomeAssistant, channel: str, message: str) -> bool:
     The Companion app names the device in its error; a push it falls back to later, outside of its own call, could
     otherwise be attributed to the call whose context it runs in.
     """
-    entry = mobile_app_entry(hass, channel.removeprefix(f"{NOTIFY_DOMAIN}."))
+    title = _title(hass, channel)
     return (
-        entry is None
-        or entry.title in message
+        title is None
+        or title in message
         or not any(other.title in message for other in hass.config_entries.async_entries(MOBILE_APP_DOMAIN))
     )
 

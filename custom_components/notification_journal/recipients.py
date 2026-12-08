@@ -12,6 +12,7 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 
 from .models import Recipient, RecipientKind, timed_out
+from .sources import as_list
 
 NOTIFY_DOMAIN = "notify"
 NOTIFY_SERVICES_KEY = "notify_services"
@@ -118,19 +119,15 @@ def _companion_targets(hass: HomeAssistant) -> Iterable[tuple[str, str]]:
 
 
 def companion_broadcast(hass: HomeAssistant, service: str, data: dict[str, Any]) -> list[str] | None:
-    """Return the legacy actions of the phones that the Companion app's own notify action, usually notify.notify,
-    sends a call to: every phone, or those whose webhooks its target names. None for any other action."""
-    for platform, notify_service in _legacy_services(hass):
-        if platform != MOBILE_APP_DOMAIN or getattr(notify_service, "_service_name", None) != service:
+    """Return the legacy actions of the phones, such as mobile_app_phone, that the Companion app's own notify action,
+    usually notify, sends a call to: every phone, or those whose webhooks its target names. None for any other
+    action."""
+    for notify_service in hass.data.get(NOTIFY_SERVICES_KEY, {}).get(MOBILE_APP_DOMAIN, ()):
+        if getattr(notify_service, "_service_name", None) != service:
             continue
-        wanted = data.get(ATTR_TARGET)
-        wanted = [wanted] if isinstance(wanted, str) else wanted
-        phones = [
-            f"{NOTIFY_DOMAIN}.{target}"
-            for target, webhook in getattr(notify_service, "registered_targets", {}).items()
-            if not wanted or webhook in wanted
-        ]
-        return phones or None
+        wanted = as_list(data.get(ATTR_TARGET))
+        targets = getattr(notify_service, "registered_targets", {})
+        return [target for target, webhook in targets.items() if not wanted or webhook in wanted] or None
     return None
 
 
@@ -179,12 +176,7 @@ class RecipientResolver:
 
     def for_service(self, service: str) -> list[Recipient]:
         """Resolve a legacy notify action such as notify.mobile_app_phone, groups included."""
-        return self.for_services([service])
-
-    def for_services(self, services: Iterable[str]) -> list[Recipient]:
-        """Resolve legacy notify actions, groups included."""
-        people = _people(self._hass)
-        return self._dedupe([r for service in services for r in self._service(service, set(), people)])
+        return unique_recipients(self._service(service, set(), _people(self._hass)))
 
     def for_entities(self, entity_ids: Iterable[str]) -> list[Recipient]:
         """Resolve notify entities, groups included."""
@@ -192,7 +184,7 @@ class RecipientResolver:
         found: list[Recipient] = []
         for entity_id in entity_ids:
             found.extend(self._entity(entity_id, set(), people))
-        return self._dedupe(found)
+        return unique_recipients(found)
 
     def _service(self, service: str, seen: set[str], people: dict[str, Recipient]) -> list[Recipient]:
         if service in seen:
@@ -220,9 +212,10 @@ class RecipientResolver:
                 return [people[user_id]]
         return [entity_recipient(self._hass, entity_id, RecipientKind.ENTITY)]
 
-    @staticmethod
-    def _dedupe(recipients: list[Recipient]) -> list[Recipient]:
-        unique: dict[tuple[RecipientKind, str], Recipient] = {}
-        for recipient in recipients:
-            unique.setdefault((recipient.kind, recipient.id), recipient)
-        return list(unique.values())
+
+def unique_recipients(recipients: Iterable[Recipient]) -> list[Recipient]:
+    """Return recipients without repeats, in their order."""
+    unique: dict[tuple[RecipientKind, str], Recipient] = {}
+    for recipient in recipients:
+        unique.setdefault((recipient.kind, recipient.id), recipient)
+    return list(unique.values())

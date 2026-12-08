@@ -716,3 +716,23 @@ async def test_notify_notify_replaces_and_withdraws_by_tag_on_every_phone(
         ("Door open", Status.REPLACED),
         ("Door closed", Status.WITHDRAWN),
     ]
+
+
+async def test_notify_notify_leaves_out_an_excluded_phone(hass: HomeAssistant, broadcast: dict[str, str]) -> None:
+    runtime = await _setup(hass, **{CONF_EXCLUDED_CHANNELS: ["notify.mobile_app_ben"]})
+
+    await _send(hass, "notify", "Dinner")
+    [record] = await _records(runtime)
+
+    assert [c.channel for c in record.inner_calls] == ["notify.mobile_app_anna"]
+    assert [r.id for r in record.recipients] == ["person.anna"]
+
+
+async def test_notify_notify_to_excluded_phones_only_is_not_recorded(
+    hass: HomeAssistant, broadcast: dict[str, str]
+) -> None:
+    runtime = await _setup(hass, **{CONF_EXCLUDED_CHANNELS: ["notify.mobile_app_anna", "notify.mobile_app_ben"]})
+
+    await _send(hass, "notify", "Dinner")
+
+    assert await _records(runtime) == []
