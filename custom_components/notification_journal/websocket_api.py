@@ -23,7 +23,7 @@ from homeassistant.util import dt as dt_util
 from .const import CONF_NON_ADMIN_VISIBILITY, DEFAULT_OPTIONS, DOMAIN, SIGNAL_CHANGED, Visibility
 from .models import CHANNEL_SEPARATOR, NotificationRecord, RecipientKind, Status
 from .origin import OriginNames, origin_key
-from .recipients import NOTIFY_DOMAIN, SEND_MESSAGE, member_defaults, push_unconfirmed
+from .recipients import NOTIFY_DOMAIN, SEND_MESSAGE, member_defaults, push_unconfirmed, webhook_ids
 from .send import TARGET, SendCall, calls, targets, titled
 from .sources import sending_again
 from .sources.notify import is_command
@@ -115,6 +115,23 @@ def _store_and_scope(
     return entry.runtime_data.store, msg.get("user_id") if user_id is None else user_id
 
 
+def _without(value: Any, hidden: set[str]) -> Any:
+    """The value without the texts in `hidden` at any depth: a value or list item that is one is left out, one in a
+    longer text or a key is replaced by an ellipsis."""
+
+    def kept(item: Any) -> bool:
+        return not (isinstance(item, str) and item.strip() in hidden)
+
+    if isinstance(value, dict):
+        return {_without(key, hidden): _without(item, hidden) for key, item in value.items() if kept(item)}
+    if isinstance(value, list):
+        return [_without(item, hidden) for item in value if kept(item)]
+    if isinstance(value, str):
+        for text in hidden:
+            value = value.replace(text, "…")
+    return value
+
+
 def current_people(hass: HomeAssistant) -> dict[str, State]:
     return {state.entity_id: state for state in hass.states.async_all("person")}
 
@@ -129,12 +146,19 @@ def serialize(
 ) -> dict[str, Any]:
     """Return a record as the panel uses it: people and origins with their current names, and the path to its trace.
 
-    A caller limited to one user sees only that user's answers to the buttons. Pass `people` and `names` when
-    serializing several records, so each person and origin is looked up once.
+    A caller limited to one user sees only that user's answers to the buttons, and no webhook ID of a phone in the
+    data or an error: a call of the Companion app's own action names the phones it sends to by them, its error for a
+    phone it cannot reach too, and a webhook ID lets its holder act as that phone's user. Pass `people` and `names`
+    when serializing several records, so each person and origin is looked up once.
     """
     result = record.as_dict()
     if user_id is not None:
         result["answers"] = [answer for answer in result["answers"] if answer["user_id"] == user_id]
+        if hidden := webhook_ids(hass):
+            result["data"] = _without(result["data"], hidden)
+            result["error"] = _without(result["error"], hidden)
+            for call in result["inner_calls"]:
+                call["error"] = _without(call["error"], hidden)
     if people is None:
         people = current_people(hass)
     for recipient in [*result["recipients"], *(r for call in result["inner_calls"] for r in call["recipients"])]:

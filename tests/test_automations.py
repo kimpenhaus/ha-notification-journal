@@ -169,6 +169,21 @@ async def test_query_returns_what_the_caller_may_see(
     assert [r["id"] for r in (await _query(hass, since=since))["records"]] == ["reader"]
 
 
+async def test_query_shows_a_user_no_webhook_id_of_a_phone(
+    hass: HomeAssistant, hass_admin_user: User, hass_read_only_user: User
+) -> None:
+    runtime = await _setup(hass)
+    MockConfigEntry(domain="mobile_app", data={"webhook_id": "hook-anna", "user_id": hass_admin_user.id}).add_to_hass(
+        hass
+    )
+    data = {"target": ["hook-anna"], "data": {"tag": "door"}}
+    runtime.store.add(_record("door", "Door open", [_person(hass_read_only_user, "Ben")], data=data))
+    await _settle(hass, runtime)
+
+    assert (await _query(hass))["records"][0]["data"] == data
+    assert (await _query(hass, hass_read_only_user))["records"][0]["data"] == {"target": [], "data": {"tag": "door"}}
+
+
 async def test_query_is_refused_when_users_see_nothing(hass: HomeAssistant, hass_read_only_user: User) -> None:
     await _setup(hass, **{CONF_NON_ADMIN_VISIBILITY: "none"})
 

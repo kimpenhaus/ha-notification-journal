@@ -466,3 +466,35 @@ async def test_each_origin_is_looked_up_once_per_request(
     assert len(records) == 20
     assert {r["origin"]["name"] for r in records} == {"Garage gate"}
     assert lookup.call_count == 1
+
+
+async def test_user_sees_no_webhook_id_of_a_phone(
+    hass: HomeAssistant,
+    hass_ws_client: WebSocketGenerator,
+    hass_admin_user: User,
+    hass_read_only_user: User,
+    hass_read_only_access_token: str,
+) -> None:
+    runtime = await _setup(hass)
+    for name, user in (("anna", hass_admin_user), ("ben", hass_read_only_user)):
+        MockConfigEntry(domain="mobile_app", data={"webhook_id": f"hook-{name}", "user_id": user.id}).add_to_hass(hass)
+    both = [_person(hass_admin_user, "Anna"), _person(hass_read_only_user, "Ben")]
+    data = {
+        "target": ["hook-anna", " hook-ben ", "someone@example.com"],
+        "data": {"tag": "door", "group": "hook-anna", "url": "/api/webhook/hook-ben"},
+    }
+    error = "Device(s) with webhook id(s) hook-ben not connected to local push notifications"
+    runtime.store.add(_record("door", "Door open", both, data=data, status=Status.FAILED, error=error))
+    await runtime.store.async_flush()
+
+    async def seen(client) -> tuple[dict, str]:
+        (record,) = (await _call(client, type=f"{DOMAIN}/list"))["result"]["records"]
+        got = (await _call(client, type=f"{DOMAIN}/get", record_id="door"))["result"]
+        assert (got["data"], got["error"]) == (record["data"], record["error"])
+        return record["data"], record["error"]
+
+    assert await seen(await hass_ws_client(hass)) == (data, error)
+    assert await seen(await hass_ws_client(hass, hass_read_only_access_token)) == (
+        {"target": ["someone@example.com"], "data": {"tag": "door", "url": "/api/webhook/…"}},
+        "Device(s) with webhook id(s) … not connected to local push notifications",
+    )
