@@ -13,9 +13,36 @@ SEND_MESSAGE_IN_GROUP = "issue #230, decision 8 (fix): a group member send_messa
 TAG_FROM_GROUP = "issue #230, decision 11 (fix): a tag a group adds for a member counts"
 MEMBER_ERROR = "issue #230, decision 14 (fix): read what a notify group logs for a member that failed"
 CLEAR_IN_MIXED_GROUP = (
-    "issue #230, step 4 (to decide): what clear_notification through a notify group records when the group also"
-    " reaches what is no phone"
+    "issue #230, decision 28 (fix): clear_notification through a notify group is recorded only with what gets it as"
+    " text"
 )
+TAG_PER_PHONE = (
+    "issue #230, decision 29 (fix): a tag replaces and withdraws on each phone, the card keeps its status while one"
+    " still shows it; tests/home.py `ending` then shows a call that was replaced or withdrawn"
+)
+
+# The tag pairs whose first notification went to a group (its calls get marked) and shares a phone with the second
+# call: Alex's phone with either skip, otherwise only Sam's phone, which counts only when nothing is skipped.
+_REACH_ALEX = ["notify.alarm", "notify.everyone", "notify.family", "notify.house", "notify.mobile_app_alex"]
+_REACH_ALEX += ["notify.notify", "notify.staff"]
+_REACH_SAM = ["notify.everyone", "notify.family", "notify.house", "notify.kids", "notify.mobile_app_sam"]
+_REACH_SAM += ["notify.notify", "notify.notify to Sam"]
+_GROUPS = {"notify.alarm", "notify.everyone", "notify.family", "notify.house", "notify.kids", "notify.notify"}
+_GROUPS |= {"notify.notify to Sam", "notify.staff"}
+_TAG_PER_PHONE = [
+    (f"{first}, tag", then)
+    for first in _REACH_ALEX
+    if first in _GROUPS
+    for second in _REACH_ALEX
+    for then in (f"then {second}, tag", f"clear_notification via {second}")
+] + [
+    (f"{first}, tag", then, "nothing skipped")
+    for first in _REACH_SAM
+    if first in _GROUPS
+    for second in _REACH_SAM
+    if not (first in _REACH_ALEX and second in _REACH_ALEX)
+    for then in (f"then {second}, tag", f"clear_notification via {second}")
+]
 
 DEVIATIONS: dict[str, list[tuple[str, ...]]] = {
     EXCLUDE: [
@@ -102,4 +129,5 @@ DEVIATIONS: dict[str, list[tuple[str, ...]]] = {
     CLEAR_IN_MIXED_GROUP: [
         ("clear_notification via notify.staff",),
     ],
+    TAG_PER_PHONE: _TAG_PER_PHONE,
 }
