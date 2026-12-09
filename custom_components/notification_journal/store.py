@@ -57,7 +57,7 @@ from .statistics import (
 
 _LOGGER = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 8
+SCHEMA_VERSION = 9
 VISIBLE_TO_USER = f"rowid IN (SELECT notification FROM notification_users WHERE user_id IN (?, '{EVERYONE}'))"
 BACKUP_PAUSE_LIMIT = 1800
 MIGRATION_COPY_DAYS = 7
@@ -73,6 +73,9 @@ TAG_INDEX = (
     f"CREATE INDEX IF NOT EXISTS notifications_tag ON notifications ({TAG_OF_ROW}) WHERE {TAG_OF_ROW} IS NOT NULL"
 )
 FAILED_ROW = f"status IN ({', '.join(f"'{status}'" for status in FAILED)})"
+FAILED_ROW_ANY_VERSION = f"status IN ({', '.join(f"'{status}'" for status in (*FAILED, 'partial'))})"
+"""What counts as failed under the names of every version: the steps before version 9, which renamed `partial`, also
+run on databases that still have it."""
 
 _batched: ContextVar[bool] = ContextVar("notification_journal_batched", default=False)
 """Read where a change is submitted or reported: a write finishes in the worker thread, whose context never has it."""
@@ -141,7 +144,7 @@ def _fill_counts(db: sqlite3.Connection) -> None:
     """
     rows = db.execute(
         f"""SELECT time, origin_key, json_array_length(data, '$.data.actions') > 0, answers, {USERS_OF_ROW},
-               {FAILED_ROW}
+               {FAILED_ROW_ANY_VERSION}
            FROM notifications n ORDER BY time"""
     )
     totals: defaultdict[tuple[str, int, str], list[int]] = defaultdict(lambda: list(ZERO))
@@ -168,7 +171,7 @@ def _count_failed(db: sqlite3.Connection) -> None:
     db.execute("ALTER TABLE notification_counts ADD COLUMN failed INTEGER NOT NULL DEFAULT 0")
     failed: Counter[tuple[str, int, str]] = Counter()
     for sent, key, users in db.execute(
-        f"SELECT time, origin_key, {USERS_OF_ROW} FROM notifications n WHERE {FAILED_ROW}"
+        f"SELECT time, origin_key, {USERS_OF_ROW} FROM notifications n WHERE {FAILED_ROW_ANY_VERSION}"
     ):
         for view in views_of(_users_of(users)):
             failed[(view, slot_of(sent), key)] += 1
@@ -185,18 +188,18 @@ def _mark_unconfirmed(db: sqlite3.Connection) -> None:
     uncounted = []
     rows = db.execute(
         f"SELECT rowid, time, origin_key, status, error, inner_calls, {USERS_OF_ROW} FROM notifications n "
-        f"WHERE {FAILED_ROW}"
+        f"WHERE {FAILED_ROW_ANY_VERSION}"
     ).fetchall()
     for rowid, sent, key, before, error, inner_calls, users in rows:
         calls = [call_from_dict(c) for c in json.loads(inner_calls)]
         calls = [replace(c, unconfirmed=True) if not c.group and timed_out(c.error) else c for c in calls]
         unconfirmed = timed_out(error)
-        status = _status(error, unconfirmed, calls) or Status(before)
+        status = _status(error, unconfirmed, calls)
         db.execute(
             "UPDATE notifications SET status = ?, unconfirmed = ?, inner_calls = ? WHERE rowid = ?",
-            (status.value, unconfirmed, json.dumps([asdict(c) for c in calls]), rowid),
+            (status.value if status else before, unconfirmed, json.dumps([asdict(c) for c in calls]), rowid),
         )
-        if status not in FAILED:
+        if status is not None and status not in FAILED:
             uncounted.extend((view, slot_of(sent), key) for view in views_of(_users_of(users)))
     db.executemany(
         "UPDATE notification_counts SET failed = failed - 1 "
@@ -234,6 +237,7 @@ MIGRATIONS: dict[int, tuple[Migration, ...]] = {
     6: (_count_failed, "ALTER TABLE notifications ADD COLUMN resent_from TEXT"),
     7: (TAG_INDEX,),
     8: ("ALTER TABLE notifications ADD COLUMN unconfirmed INTEGER NOT NULL DEFAULT 0", _mark_unconfirmed),
+    9: (f"UPDATE notifications SET status = '{Status.MIXED}' WHERE status = 'partial'",),
 }
 """The steps from the previous schema version to each version; a new version adds its step here."""
 
@@ -407,7 +411,7 @@ def _group_status(calls: list[Call]) -> Status | None:
     members = [call for call in calls if not call.group]
     failed = [call.failed for call in members]
     if any(failed):
-        return Status.FAILED if all(failed) else Status.PARTIAL
+        return Status.FAILED if all(failed) else Status.MIXED
     return Status.UNCONFIRMED if any(call.unconfirmed for call in members) else None
 
 

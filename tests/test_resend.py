@@ -88,14 +88,14 @@ async def test_only_the_failed_members_of_a_group_get_it_again(
     await hass.async_block_till_done()
     runtime = await _setup(hass)
     await hass.services.async_call("notify", "family", {"message": "Dinner"}, blocking=True)
-    [partial] = await _records(hass, runtime)
+    [mixed] = await _records(hass, runtime)
 
-    result = await _resend(await hass_ws_client(hass), partial.id)
+    result = await _resend(await hass_ws_client(hass), mixed.id)
     records = await _records(hass, runtime)
 
     assert result["success"], result
-    assert partial.status == Status.PARTIAL
-    assert [(r.channel, r.resent_from) for r in records[1:]] == [("notify.phone_anna", partial.id)]
+    assert mixed.status == Status.MIXED
+    assert [(r.channel, r.resent_from) for r in records[1:]] == [("notify.phone_anna", mixed.id)]
     assert (len(anna), len(ben)) == (2, 1)
     assert anna[1] == {"message": "Dinner", "data": {"push": {"sound": "alarm"}}}
 
@@ -104,7 +104,7 @@ def _family(*members: str) -> dict:
     return {"platform": "group", "name": "family", "services": [{"action": member} for member in members]}
 
 
-async def test_a_partly_failed_group_goes_again_only_to_what_failed_for_sure(
+async def test_a_mixed_group_goes_again_only_to_what_failed_for_sure(
     hass: HomeAssistant, hass_ws_client: WebSocketGenerator
 ) -> None:
     anna = _phone(hass, "phone_anna", TIMED_OUT)
@@ -114,12 +114,12 @@ async def test_a_partly_failed_group_goes_again_only_to_what_failed_for_sure(
     await hass.async_block_till_done()
     runtime = await _setup(hass)
     await hass.services.async_call("notify", "family", {"message": "Dinner"}, blocking=True)
-    [partial] = await _records(hass, runtime)
+    [mixed] = await _records(hass, runtime)
 
-    result = await _resend(await hass_ws_client(hass), partial.id)
+    result = await _resend(await hass_ws_client(hass), mixed.id)
 
     assert result["success"], result
-    assert partial.status == Status.PARTIAL
+    assert mixed.status == Status.MIXED
     assert (len(anna), len(ben), len(carl)) == (1, 2, 1)
 
 
@@ -289,7 +289,7 @@ async def test_a_replaced_group_with_an_unconfirmed_member_goes_again_to_all(
     assert (len(anna), len(ben)) == (2, 2)
 
 
-async def test_a_partly_failed_notify_notify_is_sent_again_only_to_the_failed_phone(
+async def test_a_mixed_notify_notify_is_sent_again_only_to_the_failed_phone(
     hass: HomeAssistant, hass_ws_client: WebSocketGenerator
 ) -> None:
     targets = {"mobile_app_anna": "webhook-anna", "mobile_app_ben": "webhook-ben"}
@@ -306,10 +306,10 @@ async def test_a_partly_failed_notify_notify_is_sent_again_only_to_the_failed_ph
     anna, ben = _phone(hass, "mobile_app_anna"), _phone(hass, "mobile_app_ben")
     runtime = await _setup(hass)
     await hass.services.async_call("notify", "notify", {"message": "Door open"}, blocking=True)
-    [partial] = await _records(hass, runtime)
+    [mixed] = await _records(hass, runtime)
 
-    result = await _resend(await hass_ws_client(hass), partial.id)
+    result = await _resend(await hass_ws_client(hass), mixed.id)
 
     assert result["success"], result
-    assert partial.status == Status.PARTIAL
+    assert mixed.status == Status.MIXED
     assert (len(anna), len(ben)) == (0, 1)

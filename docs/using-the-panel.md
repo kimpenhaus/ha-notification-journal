@@ -74,7 +74,7 @@ A card shows its status beside the time; one that was simply sent shows none.
 | *Replaced* | Home Assistant replaced it under the bell with a newer one of the same ID, or a newer notification with the same tag replaced it on the phones (see [Tags](how-it-records.md#tags)). |
 | *Withdrawn* | `clear_notification` with its tag removed it from the phones (see [Tags](how-it-records.md#tags)). |
 | *Failed* | Sending failed, with Home Assistant's error; see [Failures](how-it-records.md#failures) for where the error comes from. |
-| *Partly failed* | A group whose members failed in part; the error is shown at each failed member. |
+| *Mixed* | Its devices are in different states: a group some of whose members failed. The error is shown at each failed member, and it counts as failed. |
 | *Unconfirmed* | The Companion app's push server did not confirm a push within 10 seconds, for the notification or a member of its group, and nothing else failed. The push may have arrived anyway; see [Failures](how-it-records.md#failures). |
 | *Answered* | Someone tapped one of its buttons in the Companion app. |
 

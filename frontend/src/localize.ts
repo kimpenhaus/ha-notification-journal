@@ -8,12 +8,12 @@ export type Localize = (key: Key, values?: Record<string, string | number>) => s
 
 /**
  * The texts in a language, `de-CH` falling back to `de`; a text missing in it, as in a translation in progress, is
- * shown in English.
+ * shown in English; one the panel does not know, as a status a newer version sends to a panel still open, as its key.
  */
 export function localizer(language: string): Localize {
   const strings: Partial<Record<Key, string>> = languages[language] ?? languages[language.split("-")[0]] ?? en;
   return (key, values) =>
-    (strings[key] || en[key]).replace(/\{(\w+)\}/g, (match, name: string) =>
+    (strings[key] || en[key] || key).replace(/\{(\w+)\}/g, (match, name: string) =>
       values && name in values ? String(values[name]) : match,
     );
 }

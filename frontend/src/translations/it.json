@@ -9,7 +9,6 @@
   "status_sent": "Inviato",
   "status_delivered": "Consegnato",
   "status_failed": "Fallito",
-  "status_partial": "Parzialmente fallito",
   "status_dismissed": "Eliminato",
   "status_replaced": "Sostituito",
   "status_withdrawn": "Ritirato",

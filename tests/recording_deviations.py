@@ -36,7 +36,8 @@ TAG_LAST = (
 
 # The tag pairs whose first notification went to a group (its calls get marked) and shares a phone with the second
 # call: Alex's phone with any skip, otherwise only Sam's phone, which counts when it is not skipped itself and the
-# first notification is recorded with it; and those whose first push to Sam's phone failed, which the second replaces.
+# first notification is recorded with it; and those whose first push to Sam's phone failed and whose second call
+# reaches both phones, so that it replaces the first on Alex's phone only.
 _REACH_ALEX = ["notify.alarm", "notify.everyone", "notify.family", "notify.house", "notify.mobile_app_alex"]
 _REACH_ALEX += ["notify.notify", "notify.staff"]
 _REACH_SAM = ["notify.everyone", "notify.family", "notify.house", "notify.kids", "notify.mobile_app_sam"]
@@ -45,6 +46,12 @@ _GROUPS = {"notify.alarm", "notify.everyone", "notify.family", "notify.house", "
 _GROUPS |= {"notify.notify to Sam", "notify.staff"}
 _GROUPS_TO_BOTH = ["notify.everyone", "notify.family", "notify.notify"]
 """The groups that reach each phone once."""
+_FAILED_FIRST = [
+    (f"{first}, tag", then, "Sam's phone fails first")
+    for first in _GROUPS_TO_BOTH
+    for second in _GROUPS_TO_BOTH
+    for then in (f"then {second}, tag", f"clear_notification via {second}")
+]
 _TAG_PER_PHONE = (
     [
         (f"{first}, tag", then)
@@ -62,7 +69,7 @@ _TAG_PER_PHONE = (
         if not (first in _REACH_ALEX and second in _REACH_ALEX)
         for then in (f"then {second}, tag", f"clear_notification via {second}")
     ]
-    + [(f"{first}, tag", "Sam's phone fails first") for first in _GROUPS_TO_BOTH]
+    + _FAILED_FIRST
 )
 
 DEVIATIONS: dict[str, list[tuple[str, ...]]] = {
@@ -154,24 +161,12 @@ DEVIATIONS: dict[str, list[tuple[str, ...]]] = {
     PER_DEVICE: [
         ("send_message to both phone entities", "Sam's phone entity times out"),
         ("Alex's phone fails", "nothing skipped", "notify.everyone"),
-        ("Alex's phone fails", "nothing skipped", "notify.family"),
-        ("Alex's phone fails", "nothing skipped", "notify.house"),
-        ("Alex's phone fails", "nothing skipped", "notify.notify"),
-        ("Alex's phone fails", "notify.staff"),
         ("Alex's phone fails, Sam's times out", "nothing skipped", "notify.everyone"),
-        ("Alex's phone fails, Sam's times out", "nothing skipped", "notify.family"),
-        ("Alex's phone fails, Sam's times out", "nothing skipped", "notify.house"),
-        ("Alex's phone fails, Sam's times out", "nothing skipped", "notify.notify"),
-        ("Alex's phone fails, Sam's times out", "notify.staff"),
         ("Sam's phone fails", "nothing skipped", "notify.everyone"),
-        ("Sam's phone fails", "nothing skipped", "notify.family"),
-        ("Sam's phone fails", "nothing skipped", "notify.house"),
-        ("Sam's phone fails", "nothing skipped", "notify.notify"),
         ("Sam's phone times out", "nothing skipped", "notify.everyone"),
         ("Sam's phone times out", "nothing skipped", "notify.family"),
         ("Sam's phone times out", "nothing skipped", "notify.house"),
         ("Sam's phone times out", "nothing skipped", "notify.notify"),
-        ("both phones fail", "notify.staff"),
         ("kitchen display fails", "send_message to notify.displays"),
         ("kitchen display fails", "send_message to notify.everywhere"),
         ("notify.lounge", "notify.tv fails"),
@@ -179,7 +174,7 @@ DEVIATIONS: dict[str, list[tuple[str, ...]]] = {
         ("notify.tv fails", "send_message to notify.everywhere"),
     ],
     TAG_LAST: [
-        *[(f"{first}, tag", "Sam's phone fails first") for first in _GROUPS_TO_BOTH],
+        *_FAILED_FIRST,
         ("Sam's phone fails then", "clear_notification via notify.everyone"),
         ("Sam's phone fails then", "clear_notification via notify.family"),
         ("Sam's phone fails then", "clear_notification via notify.kids"),

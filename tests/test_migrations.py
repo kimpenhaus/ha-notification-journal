@@ -324,8 +324,34 @@ async def test_timed_out_pushes_become_unconfirmed_in_the_step_to_version_8(tmp_
         connection.close()
     assert stored == {
         "old": ("unconfirmed", 1, []),
-        "partly": ("partial", 0, [True, False]),
+        "partly": ("mixed", 0, [True, False]),
         "family": ("unconfirmed", 0, [True, False]),
     }
     assert _counts(path) == [("", "unknown", 3, 1)]
+    assert _version(path) == SCHEMA_VERSION
+
+
+async def test_partly_failed_becomes_mixed_in_the_step_to_version_9(tmp_path: Path) -> None:
+    path = tmp_path / "v8.db"
+    await _open_and_close(path)
+    connection = sqlite3.connect(path)
+    with connection:
+        for record_id, status in (("partly", "partial"), ("failed", "failed")):
+            connection.execute(
+                "INSERT INTO notifications (id, time, source, channel, title, message, recipients, origin,"
+                " origin_kind, context_id, status, inner_calls) VALUES (?, ?, 'notify', 'notify.family', 'Old', 'Kept',"
+                " '[]', ?, 'unknown', 'c', ?, '[]')",
+                (record_id, time.time() - 60, ORIGIN, status),
+            )
+        connection.execute("PRAGMA user_version = 8")
+    connection.close()
+
+    await _open_and_close(path)
+
+    connection = sqlite3.connect(path)
+    try:
+        stored = dict(connection.execute("SELECT id, status FROM notifications"))
+    finally:
+        connection.close()
+    assert stored == {"partly": "mixed", "failed": "failed"}
     assert _version(path) == SCHEMA_VERSION

@@ -37,8 +37,6 @@ from .recording_deviations import DEVIATIONS
 
 NOTIFY = "notify.notify"
 SEND_MESSAGE = "notify.send_message"
-MIXED = "mixed"
-"""The status of a notification whose devices are in different states, which Status does not have yet."""
 
 
 @dataclass(frozen=True)
@@ -239,7 +237,7 @@ def _expected(
             c.channel + ("" if (end := ended.get(c.path, Status.SENT)) == Status.SENT else f" ({end})") for c in calls
         )
     )
-    status = shown.pop() if len(shown) == 1 else MIXED
+    status = shown.pop() if len(shown) == 1 else Status.MIXED
     return Expected(", ".join(sorted(reach.channels)), reach.group, marks, tuple(sorted(states)), status)
 
 

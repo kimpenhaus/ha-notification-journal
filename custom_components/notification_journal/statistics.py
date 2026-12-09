@@ -33,7 +33,7 @@ SLOT = 900
 PeriodKind = Literal["day", "week", "month", "year"]
 PERIOD_KINDS: tuple[PeriodKind, ...] = get_args(PeriodKind)
 FIELDS = ("notifications", "with_buttons", "answered", "failed", "bursts", "night", "previous", "previous_failed")
-FAILED = (Status.FAILED, Status.PARTIAL)
+FAILED = (Status.FAILED, Status.MIXED)
 
 COUNTS_SCHEMA = (
     """CREATE TABLE IF NOT EXISTS notification_counts (

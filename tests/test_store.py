@@ -228,13 +228,13 @@ async def test_purge_tells_listeners(store: NotificationStore) -> None:
 
 async def test_status_filters(store: NotificationStore) -> None:
     store.add(_record("failed", "x", [ANNA], status=Status.FAILED, age=timedelta(minutes=3)))
-    store.add(_record("partial", "x", [ANNA, BEN], status=Status.PARTIAL, age=timedelta(minutes=2)))
+    store.add(_record("mixed", "x", [ANNA, BEN], status=Status.MIXED, age=timedelta(minutes=2)))
     answered = [Answer(action="open", time=dt_util.utcnow(), user_id="user-ben")]
     store.add(_record("answered", "x", [ANNA, BEN], answers=answered, age=timedelta(minutes=1)))
     store.add(_record("unconfirmed", "x", [ANNA], status=Status.UNCONFIRMED, age=timedelta(seconds=30)))
     store.add(_record("sent", "x", [ANNA]))
 
-    assert await _ids(store, status=StatusFilter.FAILED) == ["partial", "failed"]
+    assert await _ids(store, status=StatusFilter.FAILED) == ["mixed", "failed"]
     assert await _ids(store, status=StatusFilter.UNCONFIRMED) == ["unconfirmed"]
     assert await _ids(store, status=StatusFilter.ANSWERED) == ["answered"]
     assert await _ids(store, status=StatusFilter.ANSWERED, user_id="user-ben") == ["answered"]
@@ -328,7 +328,7 @@ async def test_a_failure_takes_the_place_of_an_unconfirmed_push(store: Notificat
 
     phone, family = await store.async_get("phone"), await store.async_get("family")
     assert (phone.status, phone.error, phone.unconfirmed) == (Status.FAILED, "Rate limit exceeded", False)
-    assert family.status == Status.PARTIAL
+    assert family.status == Status.MIXED
     assert [(c.error, c.unconfirmed) for c in family.inner_calls] == [(None, False), ("Rate limit exceeded", False)]
 
 

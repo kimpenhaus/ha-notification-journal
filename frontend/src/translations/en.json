@@ -9,7 +9,7 @@
   "status_sent": "Sent",
   "status_delivered": "Delivered",
   "status_failed": "Failed",
-  "status_partial": "Partly failed",
+  "status_mixed": "Mixed",
   "status_unconfirmed": "Unconfirmed",
   "status_dismissed": "Dismissed",
   "status_replaced": "Replaced",

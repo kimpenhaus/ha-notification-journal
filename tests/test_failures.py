@@ -78,7 +78,7 @@ async def test_a_rate_limit_fails_the_notification(hass: HomeAssistant) -> None:
     assert record.status == Status.FAILED
 
 
-async def test_one_failed_member_fails_the_group_in_part(hass: HomeAssistant) -> None:
+async def test_one_failed_member_makes_the_group_mixed(hass: HomeAssistant) -> None:
     _phone(hass, "phone_anna", FAILED)
     _phone(hass, "phone_ben")
     await _family(hass)
@@ -86,7 +86,7 @@ async def test_one_failed_member_fails_the_group_in_part(hass: HomeAssistant) ->
 
     record = await _send(hass, runtime, "family")
 
-    assert (record.status, record.error) == (Status.PARTIAL, None)
+    assert (record.status, record.error) == (Status.MIXED, None)
     errors = {call.channel: call.error for call in record.inner_calls}
     assert errors == {"notify.phone_anna": "Error sending notification to phone_anna", "notify.phone_ben": None}
 
@@ -189,7 +189,7 @@ async def test_a_timed_out_member_leaves_the_group_unconfirmed(hass: HomeAssista
     }
 
 
-async def test_a_group_with_a_failed_and_a_timed_out_member_failed_in_part(hass: HomeAssistant) -> None:
+async def test_a_group_with_a_failed_and_a_timed_out_member_is_mixed(hass: HomeAssistant) -> None:
     _phone(hass, "phone_anna", TIMEOUT)
     _phone(hass, "phone_ben", FAILED)
     await _family(hass)
@@ -199,7 +199,7 @@ async def test_a_group_with_a_failed_and_a_timed_out_member_failed_in_part(hass:
     record = await _send(hass, runtime, "family")
     await hass.async_block_till_done(wait_background_tasks=True)
 
-    assert record.status == Status.PARTIAL
+    assert record.status == Status.MIXED
     assert [event.data["failed_calls"] for event in events] == [
         [{"channel": "notify.phone_ben", "error": "Error sending notification to phone_ben"}]
     ]
@@ -216,13 +216,13 @@ def _broadcast(hass: HomeAssistant, *titles: str, error: str) -> None:
     _phone(hass, "notify", error)
 
 
-async def test_a_failed_phone_of_notify_notify_fails_it_in_part(hass: HomeAssistant) -> None:
+async def test_a_failed_phone_of_notify_notify_makes_it_mixed(hass: HomeAssistant) -> None:
     _broadcast(hass, "Anna's phone", "Ben's phone", error=FAILED.format("Ben's phone"))
     runtime = await _setup(hass)
 
     record = await _send(hass, runtime, "notify")
 
-    assert record.status == Status.PARTIAL
+    assert record.status == Status.MIXED
     assert [(c.channel, c.error) for c in record.inner_calls] == [
         ("notify.mobile_app_0", None),
         ("notify.mobile_app_1", "Error sending notification to Ben's phone"),
