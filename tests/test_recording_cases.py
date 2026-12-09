@@ -29,7 +29,6 @@ from .recording_deviations import (
     CLEAR_IN_MIXED_GROUP,
     EXCLUDE,
     NOTIFY_IN_GROUP,
-    PER_DEVICE,
     TAG_LAST,
     TAG_PER_PHONE,
     UNAVAILABLE,
@@ -203,14 +202,12 @@ CASES = {
     ),
     "`notify.notify` · an error for Sam's phone": Case(_action("notify"), failing={SAMS_PHONE: FAILED}),
     "`notify.everyone` · an error for Sam's phone": Case(
-        _action("everyone"), failing={SAMS_PHONE: FAILED}, deviation=f"{NOTIFY_IN_GROUP}; {PER_DEVICE}"
+        _action("everyone"), failing={SAMS_PHONE: FAILED}, deviation=NOTIFY_IN_GROUP
     ),
     "`notify.house` · an error for Sam's phone through `notify.kids`": Case(
-        _action("house"), failing={SAMS_PHONE: [None, FAILED]}, deviation=PER_DEVICE
+        _action("house"), failing={SAMS_PHONE: [None, FAILED]}
     ),
-    "`notify.family` · a timeout for Sam's phone": Case(
-        _action("family"), failing={SAMS_PHONE: TIMEOUT}, deviation=PER_DEVICE
-    ),
+    "`notify.family` · a timeout for Sam's phone": Case(_action("family"), failing={SAMS_PHONE: TIMEOUT}),
     "`notify.family` · a timeout for both phones": Case(
         _action("family"), failing={ALEXS_PHONE: TIMEOUT, SAMS_PHONE: TIMEOUT}
     ),
@@ -223,7 +220,6 @@ CASES = {
     "`notify.send_message` to `notify.alex_phone` and `notify.sam_phone` · a timeout for Sam's phone": Case(
         _send_message("notify.alex_phone", "notify.sam_phone", automation=True),
         failing={"notify.sam_phone": TIMEOUT},
-        deviation=PER_DEVICE,
     ),
     "`notify.send_message` to `notify.kitchen_display` and `notify.tv` · an error for the TV": Case(
         _send_message("notify.kitchen_display", "notify.tv", automation=True), failing={"notify.tv": FAILED}
@@ -231,7 +227,6 @@ CASES = {
     "`notify.send_message` to `notify.displays` · an error for the kitchen display": Case(
         _send_message("notify.displays", automation=True),
         failing={"notify.kitchen_display": FAILED},
-        deviation=PER_DEVICE,
     ),
     "`notify.send_message` to `notify.displays` · the kitchen display unavailable": Case(
         _send_message("notify.displays"), unavailable=["notify.kitchen_display"], deviation=UNAVAILABLE
@@ -268,7 +263,7 @@ CASES = {
         _action("family", **OPEN),
         _action("mobile_app_sam", **CLOSED),
         failing={SAMS_PHONE: [TIMEOUT]},
-        deviation=f"{PER_DEVICE}; {TAG_PER_PHONE}",
+        deviation=TAG_PER_PHONE,
     ),
     "`notify.staff` with *Door open* / then `notify.mobile_app_alex` with *Door closed*": Case(
         _action("staff", **OPEN), _action("mobile_app_alex", **CLOSED), deviation=TAG_PER_PHONE

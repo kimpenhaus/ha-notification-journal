@@ -9,7 +9,7 @@ from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, Supp
 from homeassistant.exceptions import ServiceValidationError, Unauthorized
 
 from .const import DOMAIN, SERVICE_QUERY
-from .models import NotificationRecord, RecipientKind, tag_of
+from .models import NotificationRecord, RecipientKind, Status, device_states, members, tag_of
 from .origin import OriginNames, origin_key
 from .store import Query
 from .websocket_api import FILTERS, current_people, filters, loaded_entry, scope_of, serialize
@@ -19,6 +19,7 @@ def event_data(hass: HomeAssistant, record: NotificationRecord) -> dict[str, Any
     """Return a notification as the events carry it: what it said, to whom, from where, and what failed; people and
     origins with their current names, as the panel shows them."""
     key = origin_key(record.origin)
+    states = device_states(record.inner_calls)
     recipients = []
     for recipient in record.recipients:
         state = hass.states.get(recipient.id) if recipient.kind is RecipientKind.PERSON else None
@@ -36,7 +37,11 @@ def event_data(hass: HomeAssistant, record: NotificationRecord) -> dict[str, Any
         "status": record.status.value,
         "tag": tag_of(record.data),
         "error": record.error,
-        "failed_calls": [{"channel": call.channel, "error": call.error} for call in record.inner_calls if call.failed],
+        "failed_calls": [
+            {"channel": call.channel, "error": call.error}
+            for call in members(record.inner_calls)
+            if call.failed and states[call.channel] is Status.FAILED
+        ],
     }
 
 

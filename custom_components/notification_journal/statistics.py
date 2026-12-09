@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, tzinfo
 from typing import Any, Literal, get_args
 
-from .models import EVERYONE, Answer, NotificationRecord, Status, app_data
+from .models import EVERYONE, Answer, NotificationRecord, app_data
 
 ALL = ""
 """The user id of the rows that count every notification once, for administrators."""
@@ -33,7 +33,6 @@ SLOT = 900
 PeriodKind = Literal["day", "week", "month", "year"]
 PERIOD_KINDS: tuple[PeriodKind, ...] = get_args(PeriodKind)
 FIELDS = ("notifications", "with_buttons", "answered", "failed", "bursts", "night", "previous", "previous_failed")
-FAILED = (Status.FAILED, Status.MIXED)
 
 COUNTS_SCHEMA = (
     """CREATE TABLE IF NOT EXISTS notification_counts (
@@ -96,7 +95,7 @@ def counts_of(record: NotificationRecord | None) -> dict[str, Counts]:
     """Return what a stored notification adds to the rows of each view; nothing for none."""
     if record is None:
         return {}
-    return contributions(record.user_ids, has_buttons(record.data), record.answers, record.status in FAILED)
+    return contributions(record.user_ids, has_buttons(record.data), record.answers, record.failed)
 
 
 def difference(before: dict[str, Counts], after: dict[str, Counts]) -> dict[str, Counts]:

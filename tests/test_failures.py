@@ -13,6 +13,7 @@ from custom_components.notification_journal import RuntimeData, failures
 from custom_components.notification_journal.const import DEFAULT_OPTIONS, DOMAIN, EVENT_FAILED
 from custom_components.notification_journal.failures import MOBILE_APP_LOGGER
 from custom_components.notification_journal.models import NotificationRecord, Status
+from custom_components.notification_journal.sources.notify import SentCall
 from custom_components.notification_journal.store import Query
 
 FAILED = "Error sending notification to {}"
@@ -174,7 +175,7 @@ async def test_a_timeout_leaves_the_notification_unconfirmed_without_a_failed_ev
     assert events == []
 
 
-async def test_a_timed_out_member_leaves_the_group_unconfirmed(hass: HomeAssistant) -> None:
+async def test_a_timed_out_member_beside_a_sent_one_makes_the_group_mixed(hass: HomeAssistant) -> None:
     _phone(hass, "phone_anna", TIMEOUT)
     _phone(hass, "phone_ben")
     await _family(hass)
@@ -182,7 +183,7 @@ async def test_a_timed_out_member_leaves_the_group_unconfirmed(hass: HomeAssista
 
     record = await _send(hass, runtime, "family")
 
-    assert (record.status, record.error) == (Status.UNCONFIRMED, None)
+    assert (record.status, record.counts_as, record.error) == (Status.MIXED, Status.UNCONFIRMED, None)
     assert {call.channel: call.unconfirmed for call in record.inner_calls} == {
         "notify.phone_anna": True,
         "notify.phone_ben": False,
@@ -252,3 +253,26 @@ async def test_an_error_naming_phones_of_the_same_name_marks_none_of_them(hass: 
 
     assert record.status == Status.SENT
     assert [c.error for c in record.inner_calls] == [None, None]
+
+
+async def test_a_late_error_goes_to_the_device_its_message_ends_with(hass: HomeAssistant) -> None:
+    targets = {"mobile_app_iphone": "hook-a", "mobile_app_iphone_15": "hook-b", "mobile_app_my_iphone_15": "hook-c"}
+    for webhook, title in zip(targets.values(), ("iPhone", "iPhone 15", "My iPhone 15"), strict=True):
+        MockConfigEntry(domain="mobile_app", title=title, data={"webhook_id": webhook}).add_to_hass(hass)
+    hass.data.setdefault("notify_services", {}).setdefault("mobile_app", []).append(
+        SimpleNamespace(registered_targets=targets)
+    )
+    # The shorter names were called last, so the latest call to a name that is part of another's comes first.
+    calls = [SentCall(f"record-{target}", f"notify.{target}", 100.0 - i) for i, target in enumerate(targets)][::-1]
+
+    with patch.object(failures, "recent_calls", calls):
+        found = {
+            title: failures._latest_call_to(hass, FAILED.format(title), 102.0)
+            for title in ("iPhone", "iPhone 15", "My iPhone 15")
+        }
+
+    assert {title: call.record_id if call else None for title, call in found.items()} == {
+        "iPhone": "record-mobile_app_iphone",
+        "iPhone 15": "record-mobile_app_iphone_15",
+        "My iPhone 15": "record-mobile_app_my_iphone_15",
+    }

@@ -23,11 +23,6 @@ TAG_PER_PHONE = (
     "issue #230, decision 29 (fix): a tag replaces and withdraws on each phone, the card is Mixed while another"
     " device still shows it; tests/home.py `ending` then shows a call that was replaced or withdrawn"
 )
-PER_DEVICE = (
-    "issue #230, decision 30 (fix): each device has its own state and the card the state they share, Mixed when"
-    " they differ; one error of a call to several notify entities fails each, or leaves each unconfirmed when it is a"
-    " timeout; a device reached twice has the best state of its calls"
-)
 TAG_LAST = (
     "issue #230, decision 31 (fix): each phone shows what happened last: a tag replaces or withdraws every earlier"
     " notification the phone still shows, not one whose push failed there, not where the newer call failed, also"
@@ -158,21 +153,6 @@ DEVIATIONS: dict[str, list[tuple[str, ...]]] = {
         ("clear_notification via notify.staff",),
     ],
     TAG_PER_PHONE: _TAG_PER_PHONE,
-    PER_DEVICE: [
-        ("send_message to both phone entities", "Sam's phone entity times out"),
-        ("Alex's phone fails", "nothing skipped", "notify.everyone"),
-        ("Alex's phone fails, Sam's times out", "nothing skipped", "notify.everyone"),
-        ("Sam's phone fails", "nothing skipped", "notify.everyone"),
-        ("Sam's phone times out", "nothing skipped", "notify.everyone"),
-        ("Sam's phone times out", "nothing skipped", "notify.family"),
-        ("Sam's phone times out", "nothing skipped", "notify.house"),
-        ("Sam's phone times out", "nothing skipped", "notify.notify"),
-        ("kitchen display fails", "send_message to notify.displays"),
-        ("kitchen display fails", "send_message to notify.everywhere"),
-        ("notify.lounge", "notify.tv fails"),
-        ("notify.staff", "the pager fails"),
-        ("notify.tv fails", "send_message to notify.everywhere"),
-    ],
     TAG_LAST: [
         *_FAILED_FIRST,
         ("Sam's phone fails then", "clear_notification via notify.everyone"),

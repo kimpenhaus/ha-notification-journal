@@ -57,6 +57,8 @@ export interface NotificationRecord {
   error: string | null;
   /** The error is a push the push server did not confirm in time, which may have arrived. */
   unconfirmed?: boolean;
+  /** What it counts as in the filters and counts: failed, or unconfirmed where nothing failed. */
+  counts_as?: "failed" | "unconfirmed" | null;
   group: string | null;
   inner_calls: Call[];
   trace_path: string | null;

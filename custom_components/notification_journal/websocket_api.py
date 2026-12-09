@@ -21,13 +21,13 @@ from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.util import dt as dt_util
 
 from .const import CONF_NON_ADMIN_VISIBILITY, DEFAULT_OPTIONS, DOMAIN, SIGNAL_CHANGED, Visibility
-from .models import CHANNEL_SEPARATOR, NotificationRecord, RecipientKind, Status
+from .models import CHANNEL_SEPARATOR, NotificationRecord, RecipientKind, Status, device_states
 from .origin import OriginNames, origin_key
 from .recipients import NOTIFY_DOMAIN, SEND_MESSAGE, member_defaults, push_unconfirmed, webhook_ids
 from .send import TARGET, SendCall, calls, targets, titled
 from .sources import sending_again
 from .sources.notify import is_command
-from .statistics import FAILED, PERIOD_KINDS, period, summarize
+from .statistics import PERIOD_KINDS, period, summarize
 from .store import NotificationStore, Query, StatusFilter
 
 MAX_LIMIT = 200
@@ -383,7 +383,7 @@ async def ws_resend(hass: HomeAssistant, connection: websocket_api.ActiveConnect
     if record.source != NOTIFY_DOMAIN:
         connection.send_error(msg["id"], websocket_api.ERR_NOT_SUPPORTED, "Only a notify notification")
         return
-    if is_command(record.message) and record.status not in FAILED:
+    if is_command(record.message) and not record.failed:
         connection.send_error(msg["id"], websocket_api.ERR_NOT_SUPPORTED, "A command to the Companion app is sent once")
         return
     sends = _calls_again(hass, record)
@@ -417,8 +417,9 @@ async def _send_each(
                 error = str(err) or type(err).__name__
                 if sent.sent is None:
                     return error
-                unconfirmed = push_unconfirmed(hass, sent.sent.channels, error)
-                store.mark_failed(sent.sent.id, None, error, unconfirmed=unconfirmed)
+                unconfirmed = push_unconfirmed(hass, sent.sent.devices, error)
+                each = (call.domain, call.service) == (NOTIFY_DOMAIN, SEND_MESSAGE)
+                store.mark_failed(sent.sent.id, None, error, unconfirmed=unconfirmed, each=each)
                 return None if unconfirmed else error
         return None
 
@@ -426,13 +427,13 @@ async def _send_each(
 
 
 def _calls_again(hass: HomeAssistant, record: NotificationRecord) -> list[SendCall]:
-    """The notify calls that send a notification again: to each failed member of a group once, else for an unconfirmed
-    notification to each unconfirmed one, else as it was;
+    """The notify calls that send a notification again: to each failed device of a group once, else for one that counts
+    as unconfirmed to each unconfirmed device, else as it was;
     notify entities through send_message, which takes text only, without those removed since. A channel that is gone
     gives no call."""
-    members = [call for call in record.inner_calls if call.error and not call.group]
-    chosen = [call for call in members if call.failed] or (members if record.status is Status.UNCONFIRMED else [])
-    failed = list(dict.fromkeys(call.channel for call in chosen))
+    states = device_states(record.inner_calls)
+    again = Status.FAILED if Status.FAILED in states.values() else record.counts_as
+    failed = [channel for channel, state in states.items() if state is again]
     found = []
     for channel in failed or [record.channel]:
         entities = channel.split(CHANNEL_SEPARATOR)

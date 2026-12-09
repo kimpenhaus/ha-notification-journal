@@ -136,16 +136,21 @@ def companion_channels(hass: HomeAssistant) -> frozenset[str]:
     return frozenset(f"{NOTIFY_DOMAIN}.{target}" for target, _ in _companion_targets(hass))
 
 
-def push_unconfirmed(hass: HomeAssistant, channels: list[str], error: str) -> bool:
-    """Whether a call that raised an error went to one phone with the Companion app, through its legacy notify action
-    or its notify entity, and the error is the app's timeout waiting for its push server."""
-    if not timed_out(error) or len(channels) != 1:
+def push_unconfirmed(hass: HomeAssistant, devices: set[str], error: str) -> bool:
+    """Whether an error a call raised is the Companion app's timeout waiting for its push server, for a call that
+    reached one of its phones, through its legacy notify action or its notify entity, among any other devices, also
+    through a notify group entity."""
+    if not timed_out(error):
         return False
-    [channel] = channels
-    if channel in companion_channels(hass):
-        return True
-    entry = er.async_get(hass).async_get(channel)
-    return entry is not None and entry.platform == MOBILE_APP_DOMAIN
+    reached, pending = set(), list(devices)
+    while pending:
+        if (device := pending.pop()) not in reached:
+            reached.add(device)
+            pending.extend(entity_group_members(hass, device) or [])
+    registry = er.async_get(hass)
+    return bool(reached & companion_channels(hass)) or any(
+        (entry := registry.async_get(device)) is not None and entry.platform == MOBILE_APP_DOMAIN for device in reached
+    )
 
 
 def mobile_app_entry(hass: HomeAssistant, service: str) -> ConfigEntry | None:
