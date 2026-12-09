@@ -2,15 +2,10 @@
 examples of tests/test_recording_cases.py name it, and the combinations of tests/test_recording_combinations.py are
 listed under it by the building blocks they contain (the parts of their name). The fix removes it."""
 
-EXCLUDE = "issue #230, decision 1 (fix): leave out what an exclude block excludes"
-ALL = "issue #230, decision 2 (fix): entity_id all is every available notify entity"
-NONE = "issue #230, decision 3 (fix): entity_id none is not recorded"
 UNAVAILABLE = (
     "issue #230, decision 4 (fix): a notify entity the call names that is unavailable or does not exist is a failed"
     " device; one its area, floor, label, device or all would include is left out"
 )
-OLD_GROUP = "issue #230, decision 5 (fix): an old-style group is the notify entities among its members"
-TEXT_TARGET = "issue #230, decision 6 (fix): read entity_id as Home Assistant does: a text with commas, any case"
 NOTIFY_IN_GROUP = "issue #230, decision 7 (fix): notify.notify in a group is nested under it, with its phones"
 SEND_MESSAGE_IN_GROUP = "issue #230, decision 8 (fix): a group member send_message is a call of the group"
 TAG_FROM_GROUP = "issue #230, decision 11 (fix): a tag a group adds for a member counts"
@@ -68,22 +63,10 @@ _TAG_PER_PHONE = (
 )
 
 DEVIATIONS: dict[str, list[tuple[str, ...]]] = {
-    EXCLUDE: [
-        ("send_message to the area Downstairs, exclude notify.tv",),
-    ],
-    ALL: [
-        ("send_message to all",),
-        ("send_message to all, exclude the label Screens",),
-    ],
-    NONE: [
-        ("send_message to none",),
-    ],
     UNAVAILABLE: [
         ("notify.tv unavailable", "send_message to 'notify.kitchen_display, NOTIFY.TV'"),
         ("notify.tv unavailable", "send_message to all"),
         ("notify.tv unavailable", "send_message to all, exclude the label Screens"),
-        ("notify.tv unavailable", "send_message to group.screens"),
-        ("notify.tv unavailable", "send_message to none"),
         ("notify.tv unavailable", "send_message to notify.displays and notify.tv"),
         ("notify.tv unavailable", "send_message to notify.everywhere"),
         ("notify.tv unavailable", "send_message to notify.kitchen_display and notify.missing"),
@@ -91,17 +74,10 @@ DEVIATIONS: dict[str, list[tuple[str, ...]]] = {
         ("notify.tv unavailable", "send_message to notify.tv"),
         ("notify.tv unavailable", "send_message to the area Downstairs"),
         ("notify.tv unavailable", "send_message to the area Downstairs and notify.displays"),
-        ("notify.tv unavailable", "send_message to the area Downstairs, exclude notify.tv"),
         ("notify.tv unavailable", "send_message to the device TV set"),
         ("notify.tv unavailable", "send_message to the floor Ground floor"),
         ("notify.tv unavailable", "send_message to the label Screens"),
         ("send_message to notify.kitchen_display and notify.missing", "no error"),
-    ],
-    OLD_GROUP: [
-        ("send_message to group.screens",),
-    ],
-    TEXT_TARGET: [
-        ("send_message to 'notify.kitchen_display, NOTIFY.TV'",),
     ],
     NOTIFY_IN_GROUP: [
         ("clear_notification via notify.everyone",),

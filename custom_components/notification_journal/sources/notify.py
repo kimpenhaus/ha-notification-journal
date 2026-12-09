@@ -9,9 +9,19 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any, NamedTuple
 
-from homeassistant.const import ATTR_ENTITY_ID, EVENT_CALL_SERVICE
+import voluptuous as vol
+from homeassistant.const import (
+    ATTR_ENTITY_ID,
+    CONF_EXCLUDE,
+    ENTITY_MATCH_ALL,
+    ENTITY_MATCH_NONE,
+    EVENT_CALL_SERVICE,
+    STATE_UNAVAILABLE,
+)
 from homeassistant.core import Event, HomeAssistant, callback
+from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import target
+from homeassistant.helpers.group import expand_entity_ids
 
 from ..models import (
     CHANNEL_SEPARATOR,
@@ -35,8 +45,9 @@ from ..recipients import (
     unique_recipients,
 )
 from ..store import NotificationStore, TagClose
-from . import ATTR_MESSAGE, ATTR_TITLE, TARGET_KEYS, Listener, as_list, is_resend, new_record
+from . import ATTR_MESSAGE, ATTR_TITLE, TARGET_KEYS, Listener, is_resend, new_record
 
+NOTIFY_PREFIX = f"{NOTIFY_DOMAIN}."
 GROUP_CALL_WINDOW = 5.0
 EVENT_NOTIFICATION_ACTION = "mobile_app_notification_action"
 """Fired by the Companion app when someone taps a button of a notification; its context carries their user."""
@@ -232,19 +243,40 @@ class NotifySource:
             )
 
     def _channels(self, service: str, data: dict[str, Any]) -> list[str]:
-        """Return the legacy action, or the notify entities a send_message call targets, areas and labels resolved."""
+        """Return the legacy action, or the notify entities a send_message call targets as Home Assistant reads them:
+        `entity_id` as a list or a text with commas in any case, `all` as every available notify entity, `none` as
+        none, an old-style group as its notify entities, areas and labels resolved, without what `exclude` excludes."""
         if service != SEND_MESSAGE:
             return [f"{NOTIFY_DOMAIN}.{service}"]
-        explicit = [str(entity_id) for entity_id in as_list(data.get(ATTR_ENTITY_ID))]
+        try:
+            named = cv.comp_entity_ids(data[ATTR_ENTITY_ID]) if data.get(ATTR_ENTITY_ID) is not None else []
+        except vol.Invalid:  # only in a replayed or hand-made event: a live call fires its event once validated
+            named = []
+        if named == ENTITY_MATCH_NONE:
+            named = []
+        exclude = {CONF_EXCLUDE: data[CONF_EXCLUDE]} if CONF_EXCLUDE in data else {}
+        if named == ENTITY_MATCH_ALL:
+            excluded = target.async_extract_excluded_entity_ids(
+                self._hass, target.TargetSelection({ATTR_ENTITY_ID: ENTITY_MATCH_ALL, **exclude}), expand_group=True
+            )
+            return sorted(
+                state.entity_id
+                for state in self._hass.states.async_all(NOTIFY_DOMAIN)
+                if state.state != STATE_UNAVAILABLE and state.entity_id not in excluded
+            )
+        selection = {key: data[key] for key in TARGET_KEYS if key in data and key != ATTR_ENTITY_ID}
         selected = target.async_extract_referenced_entity_ids(
-            self._hass,
-            target.TargetSelection({key: data[key] for key in TARGET_KEYS if key in data}),
-            expand_group=False,
+            self._hass, target.TargetSelection({**selection, ATTR_ENTITY_ID: named, **exclude}), expand_group=True
         )
+        explicit = [
+            entity_id
+            for entity_id in expand_entity_ids(self._hass, named)
+            if entity_id.startswith(NOTIFY_PREFIX) and entity_id in selected.referenced
+        ]
         indirect = sorted(
             entity_id
-            for entity_id in selected.indirectly_referenced
-            if entity_id.startswith(f"{NOTIFY_DOMAIN}.") and entity_id not in explicit
+            for entity_id in selected.indirectly_referenced - set(explicit)
+            if entity_id.startswith(NOTIFY_PREFIX)
         )
         return explicit + indirect
 
@@ -261,7 +293,11 @@ class NotifySource:
         self, event: Event, data: dict[str, Any], channels: list[str], recipients: list[Recipient], **fields: Any
     ) -> NotificationRecord:
         """The record of a call; `fields` are its group and the calls to its members made in its stead."""
-        extra = {key: value for key, value in data.items() if key not in (ATTR_MESSAGE, ATTR_TITLE, *TARGET_KEYS)}
+        extra = {
+            key: value
+            for key, value in data.items()
+            if key not in (ATTR_MESSAGE, ATTR_TITLE, CONF_EXCLUDE, *TARGET_KEYS)
+        }
         return new_record(
             self._hass,
             event,

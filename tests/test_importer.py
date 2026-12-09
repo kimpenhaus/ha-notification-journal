@@ -5,8 +5,8 @@ from pathlib import Path
 from uuid import uuid4
 
 import pytest
-from homeassistant.const import EVENT_CALL_SERVICE
-from homeassistant.core import Context, HomeAssistant
+from homeassistant.const import EVENT_CALL_SERVICE, EVENT_HOMEASSISTANT_STARTED
+from homeassistant.core import Context, CoreState, HomeAssistant
 from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant.common import MockConfigEntry
@@ -188,3 +188,24 @@ async def test_removing_the_integration_removes_its_journal(
     assert not database.exists()
     assert not copy.exists()
     assert other.exists()
+
+
+async def test_an_import_left_at_a_restart_waits_until_home_assistant_has_started(
+    recorder_mock, hass: HomeAssistant
+) -> None:
+    _notify(hass, "mobile_app_phone", "First", Context())
+    await async_wait_recording_done(hass)
+    entry = await _setup(hass)
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    hass.config_entries.async_update_entry(entry, data={IMPORT_BEFORE: dt_util.utcnow().timestamp()})
+    hass.set_state(CoreState.starting)
+
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert IMPORT_BEFORE in entry.data
+
+    hass.set_state(CoreState.running)
+    hass.bus.async_fire(EVENT_HOMEASSISTANT_STARTED)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert IMPORT_BEFORE not in entry.data
+    assert [r.message for r in await _records(entry)] == ["First"]

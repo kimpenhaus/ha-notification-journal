@@ -27,7 +27,6 @@ from .home import (
 )
 from .recording_deviations import (
     CLEAR_IN_MIXED_GROUP,
-    EXCLUDE,
     NOTIFY_IN_GROUP,
     TAG_LAST,
     TAG_PER_PHONE,
@@ -157,7 +156,7 @@ CASES = {
         _send_message("notify.alex_phone", "notify.sam_phone")
     ),
     "`notify.send_message` to the area *Downstairs*, `exclude` `notify.tv`": Case(
-        _send_message(area="Downstairs", exclude=["notify.tv"]), deviation=EXCLUDE
+        _send_message(area="Downstairs", exclude=["notify.tv"])
     ),
     "`notify.send_message` to `notify.kitchen_display` and `notify.tv`, the TV unavailable": Case(
         _send_message("notify.kitchen_display", "notify.tv"), unavailable=["notify.tv"], deviation=UNAVAILABLE
