@@ -64,19 +64,19 @@ In detail:
 
 ## Status
 
-A card shows its status beside the time; one that was simply sent shows none.
+A card shows its status as an icon beside the time; pointing at it shows the status in words. The colour says how sure it is: grey for the usual case, orange when it is unsure, red when something failed, green when someone answered it, blue while it is open under the bell. The lines of the card say it in words too, as on a phone, where there is nothing to point at: the error, the note on an unconfirmed push, when and by what it was replaced, withdrawn or dismissed, and the answer.
 
-| Status | Meaning |
-|--------|---------|
-| *Sent* | Home Assistant sent the notification. The Companion app does not report delivery, so *sent* is as far as Home Assistant knows. |
-| *Open* | A notification under the bell that is still there. |
-| *Dismissed* | Removed from the bell, with the time and who did it. |
-| *Replaced* | Home Assistant replaced it under the bell with a newer one of the same ID, or a newer notification with the same tag replaced it on the phones (see [Tags](how-it-records.md#tags)). |
-| *Withdrawn* | `clear_notification` with its tag removed it from the phones (see [Tags](how-it-records.md#tags)). |
-| *Failed* | Sending failed, with Home Assistant's error; see [Failures](how-it-records.md#failures) for where the error comes from. |
-| *Mixed* | Its devices are in different states: a group some of whose members failed. The error is shown at each failed member, and it counts as failed. |
-| *Unconfirmed* | The Companion app's push server did not confirm a push within 10 seconds, for the notification or a member of its group, and nothing else failed. The push may have arrived anyway; see [Failures](how-it-records.md#failures). |
-| *Answered* | Someone tapped one of its buttons in the Companion app. |
+| Icon | Status | Meaning |
+|------|--------|---------|
+| grey check mark | *Sent* | Home Assistant sent the notification. The Companion app does not report delivery, so *sent* is as far as Home Assistant knows. |
+| bell, blue | *Open* | A notification under the bell that is still there. |
+| bell with a check mark, grey | *Dismissed* | Removed from the bell, with the time and who did it. |
+| two arrows, grey | *Replaced* | Home Assistant replaced it under the bell with a newer one of the same ID, or a newer notification with the same tag replaced it on the phones (see [Tags](how-it-records.md#tags)). |
+| cross in a circle, grey | *Withdrawn* | `clear_notification` with its tag removed it from the phones (see [Tags](how-it-records.md#tags)). |
+| exclamation mark in a circle, red | *Failed* | Sending failed, with Home Assistant's error; see [Failures](how-it-records.md#failures) for where the error comes from. |
+| question mark in a circle, orange | *Unconfirmed* | The Companion app's push server did not confirm a push within 10 seconds, for the notification or a member of its group, and nothing else failed. The push may have arrived anyway; see [Failures](how-it-records.md#failures). |
+| the icons of its members' states, each with a count, on a red background | *Mixed* | Its devices are in different states: a group some of whose members failed, for example ✓ 1 and the red exclamation mark 1. The error is shown at each failed member, and it counts as failed. |
+| speech bubble, green | *Answered* | Someone tapped one of its buttons in the Companion app. |
 
 An unconfirmed notification, with the note in place of the error:
 

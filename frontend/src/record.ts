@@ -8,19 +8,22 @@ import {
   mdiAccountMultipleOutline,
   mdiAccountOutline,
   mdiAlertCircleOutline,
-  mdiAlertOutline,
+  mdiBellCheckOutline,
   mdiBellOutline,
   mdiBullhornOutline,
   mdiCellphone,
   mdiChatOutline,
   mdiCheck,
+  mdiCheckAll,
   mdiCheckboxBlankCircleOutline,
   mdiCheckCircle,
   mdiChevronDown,
   mdiClose,
+  mdiCloseCircleOutline,
   mdiHelpCircleOutline,
   mdiHomeAssistant,
   mdiImageOffOutline,
+  mdiMessageReplyTextOutline,
   mdiOpenInNew,
   mdiPlay,
   mdiPuzzleOutline,
@@ -29,6 +32,7 @@ import {
   mdiScriptTextOutline,
   mdiSendOutline,
   mdiSpeaker,
+  mdiSwapHorizontal,
   mdiTagOutline,
   mdiVideoOutline,
   mdiVolumeHigh,
@@ -48,7 +52,7 @@ import {
 import { focusMenu, menu } from "./menu";
 import { controlStyles, menuStyles, surface } from "./styles";
 import { errorMessage, showWhenReady } from "./util";
-import type { Answer, Call, NotificationRecord, Origin, OriginKind, Recipient } from "./types";
+import type { Answer, Call, NotificationRecord, Origin, OriginKind, Recipient, Status } from "./types";
 
 const BELL = "persistent_notification";
 const SPEECH = "speech";
@@ -141,17 +145,64 @@ function statusNote(text: string): TemplateResult {
   return html`<p class="status-note">${text}</p>`;
 }
 
+/** What a card shows as its status: the stored one, the bell's open notification, or an answer. */
+type Shown = Status | "open" | "answered";
+/** A status shown by one icon: every one but mixed, which shows those of its members' states. */
+type State = Exclude<Shown, "mixed">;
+
+const STATUS_ICONS: Record<State, string> = {
+  sent: mdiCheck,
+  delivered: mdiCheckAll,
+  unconfirmed: mdiHelpCircleOutline,
+  failed: mdiAlertCircleOutline,
+  replaced: mdiSwapHorizontal,
+  withdrawn: mdiCloseCircleOutline,
+  dismissed: mdiBellCheckOutline,
+  open: mdiBellOutline,
+  answered: mdiMessageReplyTextOutline,
+};
+
+/** The calls of a group to its members that are no groups themselves. */
+function members(record: NotificationRecord): Call[] {
+  return record.inner_calls.filter((call) => !call.group);
+}
+
+/** How a call ended: failed for sure, unconfirmed, or sent. */
+function callState(call: Call): "sent" | "unconfirmed" | "failed" {
+  return call.unconfirmed ? "unconfirmed" : callFailed(call) ? "failed" : "sent";
+}
+
+/** The states the members of a mixed group are in, each with how many members are in it. */
+function memberStates(record: NotificationRecord): [State, number][] {
+  const states = members(record).map(callState);
+  return (["sent", "unconfirmed", "failed"] as const)
+    .map((state): [State, number] => [state, states.filter((other) => other === state).length])
+    .filter(([, count]) => count);
+}
+
+/** A status as icons, with its words for the tooltip and screen readers. */
+function statusPill(label: string, icons: TemplateResult | TemplateResult[]): TemplateResult {
+  return html`<span class="status" role="img" aria-label=${label} title=${label}>${icons}</span>`;
+}
+
+function stateIcon(state: State, count?: number): TemplateResult {
+  // A status that a newer version sends to a panel still open has no icon here.
+  return html`<span class="state ${state}"
+    >${icon(STATUS_ICONS[state] ?? mdiHelpCircleOutline)}${count ?? nothing}</span
+  >`;
+}
+
 function failed(record: NotificationRecord): boolean {
   return record.status === "failed" || record.status === "mixed";
 }
 
 function errorLine(text: string, extra = ""): TemplateResult {
-  return html`<p class="error ${extra}">${icon(mdiAlertCircleOutline)}${text}</p>`;
+  return html`<p class="error ${extra}">${icon(STATUS_ICONS.failed)}${text}</p>`;
 }
 
 /** In place of the error of a push the push server did not confirm in time; the error itself shows on hover. */
 function unconfirmedLine(text: string, error: string, extra = ""): TemplateResult {
-  return html`<p class="error unconfirmed ${extra}" title=${error}>${icon(mdiAlertOutline)}${text}</p>`;
+  return html`<p class="error unconfirmed ${extra}" title=${error}>${icon(STATUS_ICONS.unconfirmed)}${text}</p>`;
 }
 
 /** The line for an error: the error itself, or the note for a push the push server did not confirm in time. */
@@ -268,12 +319,11 @@ export class NotificationJournalRecord extends LitElement {
     const statusText = open ? localize("status_open") : localize(`status_${record.status}`);
     const title = record.title || localize(spoken ? "untitled_speech" : "untitled");
     const answered = (record.status === "sent" || record.status === "unconfirmed") && record.answers.length > 0;
-    const plain = record.status === "sent" && !open && !answered;
-    const tone = open ? "bell-open" : answered ? "answered" : record.status;
+    const shown: Shown = open ? "open" : answered ? "answered" : record.status;
     // An answer shows it arrived, so the notes that it may not have are left out.
     return html`
       <article
-        class="card ${tone} ${this.selectable ? "selectable" : ""} ${this.selected ? "selected" : ""}"
+        class="card ${shown} ${this.selectable ? "selectable" : ""} ${this.selected ? "selected" : ""}"
         @click=${this._clicked}
       >
         ${
@@ -301,7 +351,7 @@ export class NotificationJournalRecord extends LitElement {
               }
             </span>
             <span class="stamp">
-              ${plain ? nothing : html`<span class="badge">${answered ? localize("status_answered") : statusText}</span>`}
+              ${this._status(shown)}
               <time datetime=${record.time} title=${dateTimeText(this.clock, record.time)}
                 >${this.showDate ? shortDateTimeText(this.clock, record.time) : timeText(this.clock, record.time)}</time
               >
@@ -556,6 +606,21 @@ export class NotificationJournalRecord extends LitElement {
     if (interactive) return;
     this.dispatchEvent(
       new CustomEvent("notification-select", { detail: { id: this.record.id }, bubbles: true, composed: true }),
+    );
+  }
+
+  /** The status as icons: one, or for a mixed group one for each state its members are in, with how many are. */
+  private _status(shown: Shown): TemplateResult {
+    const localize = this.localize;
+    if (shown !== "mixed") return statusPill(localize(`status_${shown}`), stateIcon(shown));
+    const states = memberStates(this.record);
+    if (!states.length) return statusPill(localize("status_mixed"), stateIcon("failed"));
+    const counts = states.map(([state, count]) =>
+      localize("status_count", { status: localize(`status_${state}`), count }),
+    );
+    return statusPill(
+      `${localize("status_mixed")} (${counts.join(", ")})`,
+      states.map(([state, count]) => stateIcon(state, count)),
     );
   }
 
@@ -824,10 +889,10 @@ export class NotificationJournalRecord extends LitElement {
   private _failedCalls(answered: boolean): TemplateResult | typeof nothing {
     const record = this.record;
     if (!failed(record) && record.status !== "unconfirmed") return nothing;
-    const members = record.inner_calls.filter((call) => !call.group);
-    const total = members.length;
-    const count = members.filter(callFailed).length;
-    const unsure = answered ? [] : members.filter((call) => call.unconfirmed);
+    const calls = members(record);
+    const total = calls.length;
+    const count = calls.filter(callFailed).length;
+    const unsure = answered ? [] : calls.filter((call) => call.unconfirmed);
     return html`${count ? errorLine(this.localize("failed_calls", { count, total })) : nothing}
     ${
       unsure.length
@@ -903,18 +968,23 @@ export class NotificationJournalRecord extends LitElement {
         padding: 12px 20px 8px;
         ${surface}
       }
-      .card.bell-open {
+      .card.open,
+      .state.open {
         --status-color: var(--info-color);
       }
       .card.delivered,
-      .card.answered {
+      .card.answered,
+      .state.delivered,
+      .state.answered {
         --status-color: var(--success-color);
       }
       .card.failed,
-      .card.mixed {
+      .card.mixed,
+      .state.failed {
         --status-color: var(--error-color);
       }
-      .card.unconfirmed {
+      .card.unconfirmed,
+      .state.unconfirmed {
         --status-color: var(--warning-color);
       }
       .message a {
@@ -1038,16 +1108,28 @@ export class NotificationJournalRecord extends LitElement {
         color: var(--secondary-text-color);
         font-variant-numeric: tabular-nums;
       }
-      .badge {
+      .status {
         flex: none;
-        font-size: 0.72rem;
-        font-weight: 500;
-        text-transform: uppercase;
-        letter-spacing: 0.04em;
-        padding: 2px 8px;
-        border-radius: 10px;
-        color: var(--status-color);
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        height: 22px;
+        padding: 0 8px;
+        border-radius: 11px;
         background: color-mix(in srgb, var(--status-color) 14%, transparent);
+      }
+      .state {
+        --status-color: var(--secondary-text-color);
+        display: inline-flex;
+        align-items: center;
+        gap: 2px;
+        font-size: 0.75rem;
+        font-weight: 500;
+        color: var(--status-color);
+      }
+      .state .icon {
+        width: 16px;
+        height: 16px;
       }
       .message {
         margin: 10px 0 0;
