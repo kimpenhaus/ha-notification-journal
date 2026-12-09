@@ -30,7 +30,6 @@ from .recording_deviations import (
     NOTIFY_IN_GROUP,
     TAG_LAST,
     TAG_PER_PHONE,
-    UNAVAILABLE,
 )
 
 ROOT = Path(__file__).parent.parent
@@ -159,13 +158,13 @@ CASES = {
         _send_message(area="Downstairs", exclude=["notify.tv"])
     ),
     "`notify.send_message` to `notify.kitchen_display` and `notify.tv`, the TV unavailable": Case(
-        _send_message("notify.kitchen_display", "notify.tv"), unavailable=["notify.tv"], deviation=UNAVAILABLE
+        _send_message("notify.kitchen_display", "notify.tv"), unavailable=["notify.tv"]
     ),
     "`notify.send_message` to `notify.tv`, the TV unavailable": Case(
-        _send_message("notify.tv"), unavailable=["notify.tv"], deviation=UNAVAILABLE
+        _send_message("notify.tv"), unavailable=["notify.tv"]
     ),
     "`notify.send_message` to the area *Downstairs*, the TV unavailable": Case(
-        _send_message(area="Downstairs"), unavailable=["notify.tv"], deviation=UNAVAILABLE
+        _send_message(area="Downstairs"), unavailable=["notify.tv"]
     ),
     # Groups
     "`notify.family`": Case(_action("family")),
@@ -191,7 +190,6 @@ CASES = {
         _send_message("notify.kitchen_display", "notify.tv"),
         skipped=["notify.kitchen_display"],
         unavailable=["notify.tv"],
-        deviation=UNAVAILABLE,
     ),
     # Failures
     "`notify.mobile_app_sam` · an error": Case(_action("mobile_app_sam"), failing={SAMS_PHONE: FAILED}),
@@ -228,7 +226,7 @@ CASES = {
         failing={"notify.kitchen_display": FAILED},
     ),
     "`notify.send_message` to `notify.displays` · the kitchen display unavailable": Case(
-        _send_message("notify.displays"), unavailable=["notify.kitchen_display"], deviation=UNAVAILABLE
+        _send_message("notify.displays"), unavailable=["notify.kitchen_display"]
     ),
     # Tags
     "`notify.family` with *Door open* / then `notify.mobile_app_alex` with *Door closed*": Case(
@@ -293,10 +291,11 @@ def _code(text: str) -> str:
 
 
 def _under_group(record: NotificationRecord) -> str:
-    """The calls under the record's group; a record without a group has none, and a group is its channel. A record
-    that breaks this shows its group and calls, which no table writes, so that the example fails."""
+    """The calls under the record's group; a record without a group has none (a call to several notify entities keeps
+    a call to each device, which marks its recipient instead), and a group is its channel. A record that breaks this
+    shows its group and calls, which no table writes, so that the example fails."""
 
-    if record.group is None and not record.inner_calls:
+    if record.group is None and (not record.inner_calls or "," in record.channel):
         return NONE
     calls = ", ".join(sorted(_code(c.channel) + ending(c) for c in record.inner_calls))
     if record.group != record.channel or not calls:

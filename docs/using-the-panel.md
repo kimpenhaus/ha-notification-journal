@@ -60,7 +60,7 @@ In detail:
 | **The answers** | The buttons of an actionable notification in the Companion app, which one was tapped, by whom and when, and the text typed into a reply button. Everyone sees their own answers; administrators see all. |
 | **The media** | An image as a preview that opens in an overlay; a video with its image or first frame as a preview that plays in the card; audio as a link. Images that are gone fall back to a link. |
 | **The tag** | The Companion app's tag as a chip; a click shows all notifications with that tag, so you can follow what replaced what. A newer notification with the same tag marks the one it replaced on the phone, `clear_notification` the one it withdrew; see [Tags](how-it-records.md#tags). |
-| **What failed** | Home Assistant's error for a notification whose sending failed, and for a group that failed in part the error at each member that failed. A push the push server did not confirm in time shows a note in place of the error. Administrators send it again; see [Sending again](sending-again.md). |
+| **What failed** | Home Assistant's error for a notification whose sending failed, and for a group, or a call to several notify entities, that failed in part how many of its devices failed, with the error at each member of a group. A push the push server did not confirm in time shows a note in place of the error. Administrators send it again; see [Sending again](sending-again.md). |
 
 ## Status
 
@@ -75,7 +75,7 @@ A card shows its status as an icon beside the time; pointing at it shows the sta
 | cross in a circle, grey | *Withdrawn* | `clear_notification` with its tag removed it from the phones (see [Tags](how-it-records.md#tags)). |
 | exclamation mark in a circle, red | *Failed* | Sending failed, with Home Assistant's error; see [Failures](how-it-records.md#failures) for where the error comes from. |
 | question mark in a circle, orange | *Unconfirmed* | The Companion app's push server did not confirm a push within 10 seconds, for the notification or every device of its group. The push may have arrived anyway; see [Failures](how-it-records.md#failures). |
-| the icons of its devices' states, each with a count: red with a failed device, else orange | *Mixed* | The devices of its group are in different states: sent, unconfirmed or failed, for example ✓ 1 and the red exclamation mark 1. A device the group reached twice counts once, with the best of its calls. The error is shown at each failed member; with a failed device it counts as failed. |
+| the icons of its devices' states, each with a count: red with a failed device, else orange | *Mixed* | Its devices are in different states, sent, unconfirmed or failed: those of its group, or the notify entities a call to several reached, one of them unavailable for example; for example ✓ 1 and the red exclamation mark 1. A device the group reached twice counts once, with the best of its calls. The error is shown at each failed member; with a failed device it counts as failed. |
 | speech bubble, green | *Answered* | Someone tapped one of its buttons in the Companion app. |
 
 The filter on *Unconfirmed*: a group whose push to one phone went unconfirmed, *Mixed* in orange, and a notification with the note in place of the error:

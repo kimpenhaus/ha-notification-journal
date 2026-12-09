@@ -24,6 +24,7 @@ from homeassistant.helpers import target
 from homeassistant.helpers.group import expand_entity_ids
 
 from ..models import (
+    ABSENT,
     CHANNEL_SEPARATOR,
     SPOKEN_MESSAGE,
     Answer,
@@ -33,13 +34,14 @@ from ..models import (
     Status,
     tag_of,
 )
-from ..origin import resolve_origin
+from ..origin import replayed_origins, resolve_origin
 from ..recipients import (
     NOTIFY_DOMAIN,
     SEND_MESSAGE,
     RecipientResolver,
     companion_broadcast,
     companion_channels,
+    entity_group_leaves,
     entity_group_members,
     legacy_group_members,
     unique_recipients,
@@ -173,13 +175,7 @@ class NotifySource:
         message = str(data.get(ATTR_MESSAGE, ""))
 
         if (parent := self._parent(event, channels, message)) is not None:
-            parent.members.subtract(channels)
-            attached = [channel for channel in channels if parent.attached[channel] > 0]
-            if parent.record_id is not None and attached:
-                parent.attached.subtract(attached)
-                for channel in attached:
-                    self._store.add_inner_call(parent.record_id, self._member_call(event, service, channel))
-                _track(parent.record_id, channels, event)
+            self._attach(parent, event, service, channels)
             return
 
         # The Companion app's own action sends to its phones itself, without calls of their own to attach.
@@ -196,7 +192,19 @@ class NotifySource:
         group_calls = None if phones is not None else self._group_calls(service, channels)
         one_group = group_calls is not None and (service != SEND_MESSAGE or len(channels) == 1)
         members = phones if phones is not None else list(group_calls.calls) if one_group else None
-        if phone_calls is None:
+        devices = (
+            entity_group_leaves(self._hass, channels, self._excluded)
+            if service == SEND_MESSAGE and members is None
+            else []
+        )
+        if len(devices) > 1:
+            # A call without a group to several devices keeps the state of each as a call of its own.
+            inner_calls = [
+                Call(channel=device, recipients=self._recipients(service, [device]), context_id=event.context.id)
+                for device in devices
+            ]
+            recipients = unique_recipients(r for call in inner_calls for r in call.recipients)
+        elif phone_calls is None:
             recipients, inner_calls = self._recipients(service, channels), []
         else:
             recipients = unique_recipients(r for call in phone_calls for r in call.recipients)
@@ -229,6 +237,7 @@ class NotifySource:
         if record is not None:
             self._store.add(record)
             _track(record.id, channels, event, phones or ())
+            self._fail_absent(record.id, devices)
         if group_calls is not None:
             self._groups.append(
                 _GroupCall(
@@ -262,7 +271,7 @@ class NotifySource:
             return sorted(
                 state.entity_id
                 for state in self._hass.states.async_all(NOTIFY_DOMAIN)
-                if state.state != STATE_UNAVAILABLE and state.entity_id not in excluded
+                if _present(self._hass, state.entity_id) and state.entity_id not in excluded
             )
         selection = {key: data[key] for key in TARGET_KEYS if key in data and key != ATTR_ENTITY_ID}
         selected = target.async_extract_referenced_entity_ids(
@@ -273,12 +282,35 @@ class NotifySource:
             for entity_id in expand_entity_ids(self._hass, named)
             if entity_id.startswith(NOTIFY_PREFIX) and entity_id in selected.referenced
         ]
+        # What an area, floor, label or device selects reaches only the entities that are available, as in Home
+        # Assistant; one the call names counts all the same, as a device that failed (`_fail_absent`).
         indirect = sorted(
             entity_id
             for entity_id in selected.indirectly_referenced - set(explicit)
-            if entity_id.startswith(NOTIFY_PREFIX)
+            if entity_id.startswith(NOTIFY_PREFIX) and _present(self._hass, entity_id)
         )
         return explicit + indirect
+
+    def _attach(self, parent: _GroupCall, event: Event, service: str, channels: list[str]) -> None:
+        """Attach a group's calls to its members to the group's record."""
+        parent.members.subtract(channels)
+        attached = [channel for channel in channels if parent.attached[channel] > 0]
+        if parent.record_id is None or not attached:
+            return
+        parent.attached.subtract(attached)
+        for channel in attached:
+            self._store.add_inner_call(parent.record_id, self._member_call(event, service, channel))
+        if service == SEND_MESSAGE:
+            self._fail_absent(parent.record_id, attached)
+        _track(parent.record_id, channels, event)
+
+    def _fail_absent(self, record_id: str, devices: list[str]) -> None:
+        """Mark the notify entities among the devices that are unavailable or do not exist failed, with Home Assistant's
+        warning for them: each at its call of the record, or the record when it has none."""
+        for device in devices:
+            if not _present(self._hass, device):
+                error = f"{ABSENT}{device} are missing or not currently available"
+                self._store.mark_failed(record_id, device, error)
 
     def _member_call(self, event: Event, service: str, channel: str) -> Call:
         """A call to a member of a group, made by the group or, for the Companion app's own action, in its stead."""
@@ -373,6 +405,14 @@ class NotifySource:
             ),
             None,
         )
+
+
+def _present(hass: HomeAssistant, entity_id: str) -> bool:
+    """Whether an entity exists and is available, which Home Assistant needs to send to it; always while the import
+    replays past calls, as their entities' state at the time is not known."""
+    if replayed_origins.get() is not None:
+        return True
+    return (state := hass.states.get(entity_id)) is not None and state.state != STATE_UNAVAILABLE
 
 
 def _track(record_id: str, channels: list[str], event: Event, phones: Sequence[str] = ()) -> None:

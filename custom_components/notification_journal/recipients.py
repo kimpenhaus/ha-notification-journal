@@ -6,7 +6,7 @@ from collections.abc import Iterable
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import ATTR_ENTITY_ID
+from homeassistant.const import ATTR_ENTITY_ID, STATE_UNAVAILABLE
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
@@ -99,10 +99,27 @@ def member_defaults(
 def entity_group_members(hass: HomeAssistant, entity_id: str) -> list[str] | None:
     """Return the members of a notify group entity, or None if the entity is no group."""
     state = hass.states.get(entity_id)
-    if state is None:
+    if state is None or state.state == STATE_UNAVAILABLE:
+        # Home Assistant does not send to an unavailable group entity, whatever members its restored state names.
         return None
     members = state.attributes.get(ATTR_ENTITY_ID)
     return list(members) if isinstance(members, list | tuple) else None
+
+
+def entity_group_leaves(hass: HomeAssistant, entity_ids: Iterable[str], excluded: Iterable[str] = ()) -> list[str]:
+    """The entities, each notify group entity replaced by its members, nested ones too, each once and in order; those
+    in `excluded` left out with what they reach."""
+    found: list[str] = []
+    pending, seen = list(reversed(list(entity_ids))), set(excluded)
+    while pending:
+        if (entity_id := pending.pop()) in seen:
+            continue
+        seen.add(entity_id)
+        if (members := entity_group_members(hass, entity_id)) is not None:
+            pending.extend(reversed(members))
+        else:
+            found.append(entity_id)
+    return found
 
 
 def entity_recipient(hass: HomeAssistant, entity_id: str, kind: RecipientKind) -> Recipient:
@@ -142,11 +159,7 @@ def push_unconfirmed(hass: HomeAssistant, devices: set[str], error: str) -> bool
     through a notify group entity."""
     if not timed_out(error):
         return False
-    reached, pending = set(), list(devices)
-    while pending:
-        if (device := pending.pop()) not in reached:
-            reached.add(device)
-            pending.extend(entity_group_members(hass, device) or [])
+    reached = set(entity_group_leaves(hass, devices))
     registry = er.async_get(hass)
     return bool(reached & companion_channels(hass)) or any(
         (entry := registry.async_get(device)) is not None and entry.platform == MOBILE_APP_DOMAIN for device in reached

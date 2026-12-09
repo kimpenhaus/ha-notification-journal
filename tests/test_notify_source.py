@@ -10,7 +10,7 @@ from homeassistant.core import Context, HomeAssistant, ServiceCall
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
-from pytest_homeassistant.common import MockConfigEntry, MockModule, mock_integration
+from pytest_homeassistant.common import MockConfigEntry, MockModule, async_capture_events, mock_integration
 
 from custom_components.notification_journal import RuntimeData
 from custom_components.notification_journal.const import (
@@ -18,6 +18,7 @@ from custom_components.notification_journal.const import (
     CONF_RECORD_NOTIFY,
     DEFAULT_OPTIONS,
     DOMAIN,
+    EVENT_FAILED,
 )
 from custom_components.notification_journal.models import (
     NotificationRecord,
@@ -26,6 +27,7 @@ from custom_components.notification_journal.models import (
     RecipientKind,
     Status,
 )
+from custom_components.notification_journal.origin import replayed_origins
 from custom_components.notification_journal.store import Query
 
 
@@ -795,7 +797,13 @@ async def test_a_group_entity_among_several_targets_adds_no_record_of_its_own(ha
     await hass.async_block_till_done()
 
     record = await _only(runtime)
-    assert (record.channel, record.group, record.inner_calls) == ("notify.displays, notify.tv", None, [])
+    assert (record.channel, record.group) == ("notify.displays, notify.tv", None)
+    # A call without a group keeps a call to each of its devices, the group entity replaced by its members.
+    assert [call.channel for call in record.inner_calls] == [
+        "notify.kitchen_display",
+        "notify.hall_display",
+        "notify.tv",
+    ]
     assert [r.name for r in record.recipients] == ["Kitchen display", "Hall display", "TV"]
 
 
@@ -826,3 +834,68 @@ async def test_a_member_two_groups_reach_is_the_groups_twice(hass: HomeAssistant
         "notify.phone_anna",
         "notify.phone_ben",
     ]
+
+
+async def test_an_unavailable_entity_the_call_names_is_a_failed_device(hass: HomeAssistant) -> None:
+    runtime = await _setup(hass)
+    _displays(hass)
+    hass.states.async_set("notify.tv", "unavailable", {"friendly_name": "TV"})
+    failed = async_capture_events(hass, EVENT_FAILED)
+
+    _send_message(hass, "notify.kitchen_display", "notify.tv")
+    await hass.async_block_till_done()
+    await runtime.store.async_flush()
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+    record = await _only(runtime)
+    assert (record.status, record.counts_as) == (Status.MIXED, Status.FAILED)
+    assert [(call.channel, call.failed) for call in record.inner_calls] == [
+        ("notify.kitchen_display", False),
+        ("notify.tv", True),
+    ]
+    assert [event.data["id"] for event in failed] == [record.id]
+
+
+async def test_a_missing_entity_the_call_names_is_a_failed_device(hass: HomeAssistant) -> None:
+    runtime = await _setup(hass)
+    _displays(hass)
+
+    _send_message(hass, "notify.kitchen_display", "notify.missing")
+    await hass.async_block_till_done()
+
+    record = await _only(runtime)
+    assert [(call.channel, call.failed) for call in record.inner_calls] == [
+        ("notify.kitchen_display", False),
+        ("notify.missing", True),
+    ]
+
+
+async def test_an_area_reaches_only_its_available_notify_entities(hass: HomeAssistant) -> None:
+    runtime = await _setup(hass)
+    kitchen = ar.async_get(hass).async_create("Kitchen")
+    registry = er.async_get(hass)
+    for name, state in (("display", "unknown"), ("speaker", "unavailable")):
+        entry = registry.async_get_or_create("notify", "demo", name, suggested_object_id=f"kitchen_{name}")
+        registry.async_update_entity(entry.entity_id, area_id=kitchen.id)
+        hass.states.async_set(entry.entity_id, state)
+    data = {"area_id": kitchen.id, "message": "Tea"}
+
+    hass.bus.async_fire(EVENT_CALL_SERVICE, {"domain": "notify", "service": "send_message", "service_data": data})
+    await hass.async_block_till_done()
+
+    record = await _only(runtime)
+    assert (record.channel, record.status) == ("notify.kitchen_display", Status.SENT)
+
+
+async def test_a_replayed_call_fails_no_entity_absent_today(hass: HomeAssistant) -> None:
+    runtime = await _setup(hass)
+    _displays(hass)
+    token = replayed_origins.set({})
+    try:
+        _send_message(hass, "notify.kitchen_display", "notify.missing")
+        await hass.async_block_till_done()
+    finally:
+        replayed_origins.reset(token)
+
+    record = await _only(runtime)
+    assert (record.status, [call.failed for call in record.inner_calls]) == (Status.SENT, [False, False])

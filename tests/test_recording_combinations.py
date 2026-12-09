@@ -254,7 +254,10 @@ def _recorded(record: NotificationRecord) -> Expected:
     return Expected(
         record.channel,
         record.group,
-        tuple(sorted(c.channel + ending(c) for c in record.inner_calls)),
+        # A call without a group to several notify entities keeps a call to each device, which marks its recipient.
+        ()
+        if record.group is None and "," in record.channel
+        else tuple(sorted(c.channel + ending(c) for c in record.inner_calls)),
         tuple(sorted(recipient_name(r) for r in record.recipients)),
         record.status,
     )
