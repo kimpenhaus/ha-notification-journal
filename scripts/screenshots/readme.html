@@ -38,10 +38,13 @@
       const params = new URLSearchParams(location.search);
       if (params.get("theme") === "dark") document.body.classList.add("dark");
       const { records, facets, statistics } = window.MOCK;
+      // What each record counts as, which the integration sends with it.
+      for (const r of records)
+        r.counts_as = r.status === "mixed" ? (r.inner_calls.some((c) => c.error && !c.unconfirmed) ? "failed" : "unconfirmed") : ["failed", "unconfirmed"].includes(r.status) ? r.status : null;
       const originKey = (o) => o.entity_id ?? (o.integration ? `integration.${o.integration}` : o.kind);
       const archive = new Set();
       const matches = (r, m) =>
-        (!m.status || (m.status === "failed" ? ["failed", "mixed"].includes(r.status) : m.status === "unconfirmed" ? r.status === "unconfirmed" : r.answers.length > 0)) && (!m.channel || r.channel === m.channel || r.group === m.channel) &&
+        (!m.status || (m.status === "answered" ? r.answers.length > 0 : r.counts_as === m.status)) && (!m.channel || r.channel === m.channel || r.group === m.channel) &&
         (!m.origin || originKey(r.origin) === m.origin) && (!m.tag || r.data?.data?.tag === m.tag) &&
         (!m.since || Date.parse(r.time) >= Date.parse(m.since)) && (!m.until || Date.parse(r.time) < Date.parse(m.until)) &&
         (!m.text || JSON.stringify([r.title, r.message, r.recipients]).toLowerCase().includes(m.text.toLowerCase()));

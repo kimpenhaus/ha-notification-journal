@@ -3,8 +3,9 @@
 Home Assistant keeps the error of each step in the trace of the run; every notification sent by an automation or script
 carries the key and run of that trace. The journal takes note of the run when a source records the notification, before
 the action runs, and reads the trace whenever the automation or script writes its state, at the start and end of each
-run. The Companion app's timeout waiting for its push server, raised by a call to one phone, leaves the notification
-unconfirmed instead, as the push may have arrived. Each failed step is used once; a run is forgotten once its trace
+run. The Companion app's timeout waiting for its push server, raised by a call that reached one of its phones, leaves the
+notification unconfirmed instead, as the push may have arrived; an error notify.send_message raised is each of its
+devices'. Each failed step is used once; a run is forgotten once its trace
 reads stopped, which Home Assistant marks a moment after the last state was written, so at a later check, or after a
 day.
 """
@@ -105,11 +106,14 @@ class RunWatcher:
             if key in waiting.seen:
                 continue
             waiting.seen.add(key)
-            if (record := _sent_by(waiting.records, step["result"]["params"])) is not None:
+            params = step["result"]["params"]
+            if (record := _sent_by(waiting.records, params)) is not None:
                 waiting.records.remove(record)
                 error = step["error"]
-                unconfirmed = push_unconfirmed(self._hass, record.channels, error)
-                self._store.mark_failed(record.id, None, error, unconfirmed=unconfirmed)
+                unconfirmed = push_unconfirmed(self._hass, record.devices, error)
+                # An error notify.send_message raised for its notify entities is each of their devices'.
+                each = (params.get("domain"), params.get("service")) == (NOTIFY_DOMAIN, SEND_MESSAGE)
+                self._store.mark_failed(record.id, None, error, unconfirmed=unconfirmed, each=each)
         if trace is None or trace.get("state") == "stopped":
             self._drop(entity_id, run)
 

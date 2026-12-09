@@ -172,12 +172,25 @@ function callState(call: Call): "sent" | "unconfirmed" | "failed" {
   return call.unconfirmed ? "unconfirmed" : callFailed(call) ? "failed" : "sent";
 }
 
-/** The states the members of a mixed group are in, each with how many members are in it. */
+const DEVICE_RANK = ["sent", "unconfirmed", "failed"] as const;
+
+/** The state of each device a group reached, by channel: one reached by several calls has the best of theirs. */
+function deviceStates(record: NotificationRecord): (typeof DEVICE_RANK)[number][] {
+  const states = new Map<string, (typeof DEVICE_RANK)[number]>();
+  for (const call of members(record)) {
+    const state = callState(call);
+    const best = states.get(call.channel) ?? state;
+    states.set(call.channel, DEVICE_RANK.indexOf(best) < DEVICE_RANK.indexOf(state) ? best : state);
+  }
+  return [...states.values()];
+}
+
+/** The states the devices of a mixed group are in, each with how many devices are in it. */
 function memberStates(record: NotificationRecord): [State, number][] {
-  const states = members(record).map(callState);
-  return (["sent", "unconfirmed", "failed"] as const)
-    .map((state): [State, number] => [state, states.filter((other) => other === state).length])
-    .filter(([, count]) => count);
+  const states = deviceStates(record);
+  return DEVICE_RANK.map((state): [State, number] => [state, states.filter((other) => other === state).length]).filter(
+    ([, count]) => count,
+  );
 }
 
 /** A status as icons, with its words for the tooltip and screen readers. */
@@ -192,8 +205,9 @@ function stateIcon(state: State, count?: number): TemplateResult {
   >`;
 }
 
+/** Whether it counts as failed: it failed, or a device of its mixed group did. */
 function failed(record: NotificationRecord): boolean {
-  return record.status === "failed" || record.status === "mixed";
+  return record.counts_as === "failed";
 }
 
 function errorLine(text: string, extra = ""): TemplateResult {
@@ -318,12 +332,13 @@ export class NotificationJournalRecord extends LitElement {
     const spoken = record.source === SPEECH || spokenText(record) !== undefined;
     const statusText = open ? localize("status_open") : localize(`status_${record.status}`);
     const title = record.title || localize(spoken ? "untitled_speech" : "untitled");
-    const answered = (record.status === "sent" || record.status === "unconfirmed") && record.answers.length > 0;
+    // A button tapped makes it answered, unless it was replaced, withdrawn or dismissed since; a failed device still counts.
+    const answered = ["sent", "unconfirmed", "mixed"].includes(record.status) && record.answers.length > 0;
     const shown: Shown = open ? "open" : answered ? "answered" : record.status;
     // An answer shows it arrived, so the notes that it may not have are left out.
     return html`
       <article
-        class="card ${shown} ${this.selectable ? "selectable" : ""} ${this.selected ? "selected" : ""}"
+        class="card ${shown} ${shown === "mixed" ? (record.counts_as ?? "") : ""} ${this.selectable ? "selectable" : ""} ${this.selected ? "selected" : ""}"
         @click=${this._clicked}
       >
         ${
@@ -811,7 +826,7 @@ export class NotificationJournalRecord extends LitElement {
     if (again) {
       question = localize("confirm_resend");
       hint = localize("only_failed");
-    } else if (record.status === "unconfirmed" && !record.answers.length) {
+    } else if (record.counts_as === "unconfirmed" && !record.answers.length) {
       question = localize("confirm_resend_unconfirmed");
       if (record.inner_calls.some((call) => call.unconfirmed)) hint = localize("only_unconfirmed");
     }
@@ -888,17 +903,18 @@ export class NotificationJournalRecord extends LitElement {
 
   private _failedCalls(answered: boolean): TemplateResult | typeof nothing {
     const record = this.record;
-    if (!failed(record) && record.status !== "unconfirmed") return nothing;
-    const calls = members(record);
-    const total = calls.length;
-    const count = calls.filter(callFailed).length;
-    const unsure = answered ? [] : calls.filter((call) => call.unconfirmed);
+    if (!["failed", "mixed", "unconfirmed"].includes(record.status)) return nothing;
+    const states = deviceStates(record);
+    const total = states.length;
+    const count = states.filter((state) => state === "failed").length;
+    const unsure = answered ? 0 : states.filter((state) => state === "unconfirmed").length;
+    const errors = members(record).filter((call) => call.unconfirmed);
     return html`${count ? errorLine(this.localize("failed_calls", { count, total })) : nothing}
     ${
-      unsure.length
+      unsure
         ? unconfirmedLine(
-            this.localize("unconfirmed_calls", { count: unsure.length, total }),
-            unsure.map((call) => call.error).join("\n"),
+            this.localize("unconfirmed_calls", { count: unsure, total }),
+            errors.map((call) => call.error).join("\n"),
           )
         : nothing
     }`;
@@ -979,7 +995,6 @@ export class NotificationJournalRecord extends LitElement {
         --status-color: var(--success-color);
       }
       .card.failed,
-      .card.mixed,
       .state.failed {
         --status-color: var(--error-color);
       }

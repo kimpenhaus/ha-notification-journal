@@ -240,6 +240,7 @@ async def test_failed_notifications_count_after_the_step_to_version_6(tmp_path: 
         connection.execute("ALTER TABLE notification_counts DROP COLUMN failed")
         connection.execute("ALTER TABLE notifications DROP COLUMN resent_from")
         connection.execute("ALTER TABLE notifications DROP COLUMN unconfirmed")
+        connection.execute("ALTER TABLE notifications DROP COLUMN counts_as")
         connection.execute("PRAGMA user_version = 5")
     connection.close()
 
@@ -277,6 +278,7 @@ async def test_tag_lookup_uses_the_index_after_the_step_to_version_7(tmp_path: P
     with connection:
         connection.execute("DROP INDEX notifications_tag")
         connection.execute("ALTER TABLE notifications DROP COLUMN unconfirmed")
+        connection.execute("ALTER TABLE notifications DROP COLUMN counts_as")
         connection.execute("PRAGMA user_version = 6")
     connection.close()
     assert "notifications_tag" not in _tag_plan(path)
@@ -325,7 +327,7 @@ async def test_timed_out_pushes_become_unconfirmed_in_the_step_to_version_8(tmp_
     assert stored == {
         "old": ("unconfirmed", 1, []),
         "partly": ("mixed", 0, [True, False]),
-        "family": ("unconfirmed", 0, [True, False]),
+        "family": ("mixed", 0, [True, False]),
     }
     assert _counts(path) == [("", "unknown", 3, 1)]
     assert _version(path) == SCHEMA_VERSION
@@ -343,6 +345,7 @@ async def test_partly_failed_becomes_mixed_in_the_step_to_version_9(tmp_path: Pa
                 " '[]', ?, 'unknown', 'c', ?, '[]')",
                 (record_id, time.time() - 60, ORIGIN, status),
             )
+        connection.execute("ALTER TABLE notifications DROP COLUMN counts_as")
         connection.execute("PRAGMA user_version = 8")
     connection.close()
 
@@ -354,4 +357,44 @@ async def test_partly_failed_becomes_mixed_in_the_step_to_version_9(tmp_path: Pa
     finally:
         connection.close()
     assert stored == {"partly": "mixed", "failed": "failed"}
+    assert _version(path) == SCHEMA_VERSION
+
+
+async def test_groups_take_the_status_of_their_devices_in_the_step_to_version_10(tmp_path: Path) -> None:
+    path = tmp_path / "v9.db"
+    _old_database(path, 2, status="mixed")
+    connection = sqlite3.connect(path)
+    with connection:
+        for rowid, record_id, status, anna, ben in (
+            (2, "unsure", "unconfirmed", TIMEOUT, None),
+            (3, "twice", "mixed", "Error sending notification to Anna", None),
+            (4, "partly", "mixed", "Error sending notification to Anna", "Error sending notification to Ben"),
+        ):
+            calls = [_member("notify.phone_anna", anna), _member("notify.phone_ben", ben)]
+            if record_id == "twice":
+                calls.append(_member("notify.phone_anna", None))
+            if anna == TIMEOUT:
+                calls[0]["unconfirmed"] = True
+            connection.execute(
+                "INSERT INTO notifications VALUES (?, ?, ?, 'notify', 'notify.family', 'Old', 'Kept', NULL, '[]', ?,"
+                " 'unknown', NULL, 'c', ?, NULL, 'notify.family', ?)",
+                (rowid, record_id, time.time() - 60, ORIGIN, status, json.dumps(calls)),
+            )
+    connection.close()
+
+    await _open_and_close(path)
+
+    connection = sqlite3.connect(path)
+    try:
+        stored = {
+            record_id: (status, counted)
+            for record_id, status, counted in connection.execute(
+                "SELECT id, status, counts_as FROM notifications WHERE inner_calls != '[]'"
+            )
+        }
+    finally:
+        connection.close()
+    assert stored == {"unsure": ("mixed", "unconfirmed"), "twice": ("sent", None), "partly": ("failed", "failed")}
+    # Counted as failed before: the row of _old_database, "twice" and "partly"; "twice" no longer is.
+    assert _counts(path) == [("", "unknown", 4, 2)]
     assert _version(path) == SCHEMA_VERSION

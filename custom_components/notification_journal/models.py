@@ -49,8 +49,7 @@ class Status(StrEnum):
     """Set by nothing yet: kept for a delivery confirmation from the Companion app."""
     FAILED = "failed"
     MIXED = "mixed"
-    """Its devices are in different states: some of the members of a group failed, the others were sent or went
-    unconfirmed."""
+    """Its devices are in different states: the members of its group were sent, went unconfirmed or failed."""
     UNCONFIRMED = "unconfirmed"
     """The push server did not confirm a push in time, for the notification or a member of its group; none failed."""
     DISMISSED = "dismissed"
@@ -127,6 +126,35 @@ class Call:
         return bool(self.error) and not self.unconfirmed
 
 
+DEVICE_RANK = (Status.SENT, Status.UNCONFIRMED, Status.FAILED)
+"""The states of a device, best first: one reached by several calls has the best of theirs."""
+
+
+def members(calls: list[Call]) -> list[Call]:
+    """The calls of a group to its members that are no groups themselves: one for each device it reached."""
+    return [call for call in calls if not call.group]
+
+
+def device_states(calls: list[Call]) -> dict[str, Status]:
+    """The state of each device a group reached, by channel."""
+    states: dict[str, Status] = {}
+    for call in members(calls):
+        state = Status.FAILED if call.failed else Status.UNCONFIRMED if call.unconfirmed else Status.SENT
+        best = states.get(call.channel, state)
+        states[call.channel] = min(best, state, key=DEVICE_RANK.index)
+    return states
+
+
+def counts_as(status: Status, calls: list[Call]) -> Status | None:
+    """What a notification with this status and these calls counts as in the filters and counts: failed when it failed
+    or a device of its mixed group did, unconfirmed when it or a device of its mixed group went unconfirmed and none
+    failed, else nothing."""
+    if status is Status.MIXED:
+        states = device_states(calls).values()
+        return next((state for state in (Status.FAILED, Status.UNCONFIRMED) if state in states), None)
+    return status if status in (Status.FAILED, Status.UNCONFIRMED) else None
+
+
 @dataclass(slots=True)
 class Answer:
     """A button of an actionable notification that someone chose, with the text they typed if it asked for one."""
@@ -166,6 +194,16 @@ class NotificationRecord:
     resent_from: str | None = None
     unconfirmed: bool = False
     """The error is a push the push server did not confirm in time, which may have arrived."""
+
+    @property
+    def counts_as(self) -> Status | None:
+        """What it counts as in the filters and counts (`counts_as`)."""
+        return counts_as(self.status, self.inner_calls)
+
+    @property
+    def failed(self) -> bool:
+        """Whether it counts as failed: it failed, or a device of its mixed group did."""
+        return self.counts_as is Status.FAILED
 
     @property
     def spoken_text(self) -> str | None:
@@ -208,6 +246,7 @@ class NotificationRecord:
         result["time"] = self.time.isoformat()
         result["status_time"] = self.status_time.isoformat() if self.status_time else None
         result["answers"] = [answer.as_dict() for answer in self.answers]
+        result["counts_as"] = self.counts_as
         return result
 
 

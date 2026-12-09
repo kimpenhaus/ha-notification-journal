@@ -5,6 +5,7 @@ from datetime import timedelta
 from pathlib import Path
 
 import pytest
+from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
 
 from custom_components.notification_journal.models import (
@@ -228,14 +229,20 @@ async def test_purge_tells_listeners(store: NotificationStore) -> None:
 
 async def test_status_filters(store: NotificationStore) -> None:
     store.add(_record("failed", "x", [ANNA], status=Status.FAILED, age=timedelta(minutes=3)))
-    store.add(_record("mixed", "x", [ANNA, BEN], status=Status.MIXED, age=timedelta(minutes=2)))
+    failed = [Call("notify.phone_anna", [ANNA], "c1"), Call("notify.phone_ben", [BEN], "c2", error="Error")]
+    unsure = [Call("notify.phone_anna", [ANNA], "c1"), Call("notify.phone_ben", [BEN], "c2", TIMEOUT, unconfirmed=True)]
+    store.add(_record("mixed", "x", [ANNA, BEN], status=Status.MIXED, inner_calls=failed, age=timedelta(minutes=2)))
+    store.add(_record("unsure", "x", [ANNA, BEN], status=Status.MIXED, inner_calls=unsure, age=timedelta(minutes=2)))
+    # Anna's phone reached twice, once with an error: it has the best state of its calls, so nothing failed.
+    twice = [*unsure, Call("notify.phone_anna", [ANNA], "c3", error="Error")]
+    store.add(_record("twice", "x", [ANNA, BEN], status=Status.MIXED, inner_calls=twice, age=timedelta(minutes=2)))
     answered = [Answer(action="open", time=dt_util.utcnow(), user_id="user-ben")]
     store.add(_record("answered", "x", [ANNA, BEN], answers=answered, age=timedelta(minutes=1)))
     store.add(_record("unconfirmed", "x", [ANNA], status=Status.UNCONFIRMED, age=timedelta(seconds=30)))
     store.add(_record("sent", "x", [ANNA]))
 
     assert await _ids(store, status=StatusFilter.FAILED) == ["mixed", "failed"]
-    assert await _ids(store, status=StatusFilter.UNCONFIRMED) == ["unconfirmed"]
+    assert await _ids(store, status=StatusFilter.UNCONFIRMED) == ["unconfirmed", "twice", "unsure"]
     assert await _ids(store, status=StatusFilter.ANSWERED) == ["answered"]
     assert await _ids(store, status=StatusFilter.ANSWERED, user_id="user-ben") == ["answered"]
     assert await _ids(store, status=StatusFilter.ANSWERED, user_id="user-anna") == []
@@ -349,3 +356,38 @@ async def test_a_late_member_call_keeps_a_failure_of_the_notification(store: Not
     await store.async_flush()
 
     assert (await store.async_get("family")).status == Status.FAILED
+
+
+async def test_a_failure_is_reported_only_when_a_device_newly_failed(
+    hass: HomeAssistant, store: NotificationStore
+) -> None:
+    changes: list[tuple[str, str]] = []
+    store.async_add_listener(lambda change, record_id: changes.append((change, record_id)))
+    # Ben's phone reached twice: one call failing leaves it sent, the second failing fails it.
+    calls = [*_family("x").inner_calls, Call("notify.phone_ben", [BEN], "c3")]
+    store.add(_record("twice", "x", [], channel="notify.house", group="notify.house", inner_calls=calls))
+    await store.async_flush()
+    await hass.async_block_till_done()
+    changes.clear()
+
+    store.mark_failed("twice", "notify.phone_ben", "Error")
+    await store.async_flush()
+    await hass.async_block_till_done()
+    first = (await store.async_get("twice")).status
+    store.mark_failed("twice", "notify.phone_ben", "Error")
+    await store.async_flush()
+    await hass.async_block_till_done()
+
+    assert first == Status.SENT
+    assert changes == [("updated", "twice"), ("failed", "twice")]
+    assert (await store.async_get("twice")).counts_as == Status.FAILED
+
+
+async def test_a_device_reached_again_and_sent_is_sent(store: NotificationStore) -> None:
+    store.add(_family("family"))
+    store.mark_failed("family", "notify.phone_ben", "Error")
+    store.add_inner_call("family", Call("notify.phone_ben", [BEN], "c3"))
+    await store.async_flush()
+
+    record = await store.async_get("family")
+    assert (record.status, record.counts_as) == (Status.SENT, None)

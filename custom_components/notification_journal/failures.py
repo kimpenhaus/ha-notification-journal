@@ -56,14 +56,20 @@ def _title(hass: HomeAssistant, channel: str) -> str | None:
 def _latest_call_to(hass: HomeAssistant, message: str, logged: float) -> SentCall | None:
     """Return the latest call to the Companion app's device a message names, made at most a push's time before."""
     for call in reversed(recent_calls):
-        if 0 <= logged - call.time < PUSH_WINDOW and (title := _title(hass, call.channel)) and title in message:
+        if 0 <= logged - call.time < PUSH_WINDOW and _names(message, _title(hass, call.channel)):
             return call
     return None
 
 
+def _names(message: str, title: str | None) -> bool:
+    """Whether a message names the device with this name: the Companion app's errors end with "to" and its name, so a
+    device whose name is only the end of another's, such as "Phone" of "My Phone", is not named."""
+    return bool(title) and message.rstrip().endswith(f" to {title}")
+
+
 def _named_phones(hass: HomeAssistant, phones: tuple[str, ...], message: str) -> list[str]:
     """Return the phones whose device a message names by the longest name that fits; several when they share it."""
-    titles = {phone: title for phone in phones if (title := _title(hass, phone)) and title in message}
+    titles = {phone: title for phone in phones if _names(message, title := _title(hass, phone))}
     longest = max(map(len, titles.values()), default=0)
     return [phone for phone, title in titles.items() if len(title) == longest]
 
@@ -77,8 +83,8 @@ def _names_target(hass: HomeAssistant, channel: str, message: str) -> bool:
     title = _title(hass, channel)
     return (
         title is None
-        or title in message
-        or not any(other.title in message for other in hass.config_entries.async_entries(MOBILE_APP_DOMAIN))
+        or _names(message, title)
+        or not any(_names(message, other.title) for other in hass.config_entries.async_entries(MOBILE_APP_DOMAIN))
     )
 
 

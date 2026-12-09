@@ -74,15 +74,15 @@ A card shows its status as an icon beside the time; pointing at it shows the sta
 | two arrows, grey | *Replaced* | Home Assistant replaced it under the bell with a newer one of the same ID, or a newer notification with the same tag replaced it on the phones (see [Tags](how-it-records.md#tags)). |
 | cross in a circle, grey | *Withdrawn* | `clear_notification` with its tag removed it from the phones (see [Tags](how-it-records.md#tags)). |
 | exclamation mark in a circle, red | *Failed* | Sending failed, with Home Assistant's error; see [Failures](how-it-records.md#failures) for where the error comes from. |
-| question mark in a circle, orange | *Unconfirmed* | The Companion app's push server did not confirm a push within 10 seconds, for the notification or a member of its group, and nothing else failed. The push may have arrived anyway; see [Failures](how-it-records.md#failures). |
-| the icons of its members' states, each with a count, on a red background | *Mixed* | Its devices are in different states: a group some of whose members failed, for example ✓ 1 and the red exclamation mark 1. The error is shown at each failed member, and it counts as failed. |
+| question mark in a circle, orange | *Unconfirmed* | The Companion app's push server did not confirm a push within 10 seconds, for the notification or every device of its group. The push may have arrived anyway; see [Failures](how-it-records.md#failures). |
+| the icons of its devices' states, each with a count: red with a failed device, else orange | *Mixed* | The devices of its group are in different states: sent, unconfirmed or failed, for example ✓ 1 and the red exclamation mark 1. A device the group reached twice counts once, with the best of its calls. The error is shown at each failed member; with a failed device it counts as failed. |
 | speech bubble, green | *Answered* | Someone tapped one of its buttons in the Companion app. |
 
-An unconfirmed notification, with the note in place of the error:
+The filter on *Unconfirmed*: a group whose push to one phone went unconfirmed, *Mixed* in orange, and a notification with the note in place of the error:
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="screenshots/unconfirmed-default-light.png">
-  <img src="screenshots/unconfirmed-default-dark.png" alt="An unconfirmed notification with its note" width="720">
+  <img src="screenshots/unconfirmed-default-dark.png" alt="A mixed group with an unconfirmed phone and an unconfirmed notification with its note" width="720">
 </picture>
 
 ## Search and filters

@@ -33,6 +33,9 @@ from .models import (
     answer_from_dict,
     call_from_dict,
     can_replace,
+    counts_as,
+    device_states,
+    members,
     origin_from_dict,
     recipient_from_dict,
     timed_out,
@@ -42,7 +45,6 @@ from .statistics import (
     ALL,
     COUNT_COLUMNS,
     COUNTS_SCHEMA,
-    FAILED,
     SLOT,
     UPSERT_COUNTS,
     ZERO,
@@ -57,7 +59,7 @@ from .statistics import (
 
 _LOGGER = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 9
+SCHEMA_VERSION = 10
 VISIBLE_TO_USER = f"rowid IN (SELECT notification FROM notification_users WHERE user_id IN (?, '{EVERYONE}'))"
 BACKUP_PAUSE_LIMIT = 1800
 MIGRATION_COPY_DAYS = 7
@@ -72,10 +74,13 @@ TAG_OF_ROW = "json_extract(data, '$.data.tag')"
 TAG_INDEX = (
     f"CREATE INDEX IF NOT EXISTS notifications_tag ON notifications ({TAG_OF_ROW}) WHERE {TAG_OF_ROW} IS NOT NULL"
 )
-FAILED_ROW = f"status IN ({', '.join(f"'{status}'" for status in FAILED)})"
-FAILED_ROW_ANY_VERSION = f"status IN ({', '.join(f"'{status}'" for status in (*FAILED, 'partial'))})"
-"""What counts as failed under the names of every version: the steps before version 9, which renamed `partial`, also
-run on databases that still have it."""
+FAILED_ROW = f"counts_as = '{Status.FAILED}'"
+"""A row that counts as failed (`NotificationRecord.counts_as`)."""
+UNCONFIRMED_ROW = f"counts_as = '{Status.UNCONFIRMED}'"
+"""A row that went unconfirmed where nothing failed, as a whole or on a device of its mixed group."""
+FAILED_ROW_ANY_VERSION = "status IN ('failed', 'mixed', 'partial')"
+"""What counted as failed in the steps before version 10, when a mixed group always had a failed member; they also run
+on databases from before version 9, which renamed `partial`."""
 
 _batched: ContextVar[bool] = ContextVar("notification_journal_batched", default=False)
 """Read where a change is submitted or reported: a write finishes in the worker thread, whose context never has it."""
@@ -110,7 +115,8 @@ CREATE TABLE IF NOT EXISTS notifications (
     answers TEXT NOT NULL DEFAULT '[]',
     origin_key TEXT NOT NULL DEFAULT '',
     resent_from TEXT,
-    unconfirmed INTEGER NOT NULL DEFAULT 0
+    unconfirmed INTEGER NOT NULL DEFAULT 0,
+    counts_as TEXT
 );
 CREATE INDEX IF NOT EXISTS notifications_time ON notifications (time);
 CREATE INDEX IF NOT EXISTS notifications_origin ON notifications (origin_entity_id);
@@ -182,29 +188,60 @@ def _count_failed(db: sqlite3.Connection) -> None:
     )
 
 
-def _mark_unconfirmed(db: sqlite3.Connection) -> None:
-    """Make the pushes the push server did not confirm in time, which were recorded as failed, unconfirmed; those no
-    longer failed in whole or in part stop counting as failed."""
+def _restate(db: sqlite3.Connection, where: str, *, before_10: bool) -> None:
+    """Derive the status of the rows `where` selects anew from their errors; those that no longer count as failed leave
+    the failed counts.
+
+    Before version 10 (`before_10`, the step to version 8), the pushes the push server did not confirm in time are
+    marked first, and every failed, partial and mixed row counts as failed, as it did then; from version 10 on, a group
+    whose devices were each sent is sent, and a row counts by `counts_as`.
+    """
     uncounted = []
     rows = db.execute(
-        f"SELECT rowid, time, origin_key, status, error, inner_calls, {USERS_OF_ROW} FROM notifications n "
-        f"WHERE {FAILED_ROW_ANY_VERSION}"
+        f"SELECT rowid, time, origin_key, status, error, unconfirmed, inner_calls, {USERS_OF_ROW} FROM notifications n "
+        f"WHERE {where}"
     ).fetchall()
-    for rowid, sent, key, before, error, inner_calls, users in rows:
-        calls = [call_from_dict(c) for c in json.loads(inner_calls)]
-        calls = [replace(c, unconfirmed=True) if not c.group and timed_out(c.error) else c for c in calls]
-        unconfirmed = timed_out(error)
-        status = _status(error, unconfirmed, calls)
-        db.execute(
-            "UPDATE notifications SET status = ?, unconfirmed = ?, inner_calls = ? WHERE rowid = ?",
-            (status.value if status else before, unconfirmed, json.dumps([asdict(c) for c in calls]), rowid),
-        )
-        if status is not None and status not in FAILED:
+    for rowid, sent, key, before, error, stored_unconfirmed, inner_calls, users in rows:
+        stored = [call_from_dict(c) for c in json.loads(inner_calls)]
+        calls, unconfirmed = stored, bool(stored_unconfirmed)
+        if before_10:
+            calls = [replace(c, unconfirmed=True) if not c.group and timed_out(c.error) else c for c in stored]
+            unconfirmed = timed_out(error)
+        if (status := _status(error, unconfirmed, calls) or (None if before_10 else Status.SENT)) is None:
+            continue
+        if status != before or calls != stored:
+            db.execute(
+                "UPDATE notifications SET status = ?, unconfirmed = ?, inner_calls = ? WHERE rowid = ?",
+                (status.value, unconfirmed, json.dumps([asdict(c) for c in calls]), rowid),
+            )
+        counted = status in (Status.FAILED, Status.MIXED) if before_10 else counts_as(status, calls) is Status.FAILED
+        if before in (Status.FAILED, Status.MIXED, "partial") and not counted:
             uncounted.extend((view, slot_of(sent), key) for view in views_of(_users_of(users)))
     db.executemany(
         "UPDATE notification_counts SET failed = failed - 1 "
         "WHERE user_id = ? AND slot = ? AND origin = ? AND failed > 0",
         uncounted,
+    )
+
+
+def _mark_unconfirmed(db: sqlite3.Connection) -> None:
+    """Make the pushes the push server did not confirm in time, which were recorded as failed, unconfirmed (version
+    8)."""
+    _restate(db, FAILED_ROW_ANY_VERSION, before_10=True)
+
+
+def _derive_from_devices(db: sqlite3.Connection) -> None:
+    """Derive the status of each group from the states of its devices, and what each notification counts as (version
+    10): a device reached twice has the best state of its calls, and devices in different states make it mixed, also
+    where none failed."""
+    _restate(db, f"status IN ('{Status.UNCONFIRMED}', '{Status.MIXED}') AND inner_calls != '[]'", before_10=False)
+    db.execute(
+        f"UPDATE notifications SET counts_as = status WHERE status IN ('{Status.FAILED}', '{Status.UNCONFIRMED}')"
+    )
+    rows = db.execute(f"SELECT rowid, inner_calls FROM notifications WHERE status = '{Status.MIXED}'").fetchall()
+    db.executemany(
+        "UPDATE notifications SET counts_as = ? WHERE rowid = ?",
+        [(counts_as(Status.MIXED, [call_from_dict(c) for c in json.loads(calls)]), rowid) for rowid, calls in rows],
     )
 
 
@@ -238,6 +275,7 @@ MIGRATIONS: dict[int, tuple[Migration, ...]] = {
     7: (TAG_INDEX,),
     8: ("ALTER TABLE notifications ADD COLUMN unconfirmed INTEGER NOT NULL DEFAULT 0", _mark_unconfirmed),
     9: (f"UPDATE notifications SET status = '{Status.MIXED}' WHERE status = 'partial'",),
+    10: ("ALTER TABLE notifications ADD COLUMN counts_as TEXT", _derive_from_devices),
 }
 """The steps from the previous schema version to each version; a new version adds its step here."""
 
@@ -387,7 +425,7 @@ def _where(query: Query) -> tuple[str, list[Any]]:
     if query.status is StatusFilter.FAILED:
         where.append(FAILED_ROW)
     elif query.status is StatusFilter.UNCONFIRMED:
-        where.append(f"status = '{Status.UNCONFIRMED}'")
+        where.append(UNCONFIRMED_ROW)
     elif query.status is StatusFilter.ANSWERED and query.user_id is not None:
         where.append("EXISTS (SELECT 1 FROM json_each(answers) WHERE json_extract(value, '$.user_id') = ?)")
         params.append(query.user_id)
@@ -405,14 +443,17 @@ def _where(query: Query) -> tuple[str, list[Any]]:
     return (f"WHERE {' AND '.join(where)}" if where else ""), params
 
 
+def _failed_devices(record: NotificationRecord) -> set[str]:
+    return {channel for channel, state in device_states(record.inner_calls).items() if state is Status.FAILED}
+
+
 def _group_status(calls: list[Call]) -> Status | None:
-    """The status of a group from its members that are no groups themselves; None while none of them failed or went
-    unconfirmed."""
-    members = [call for call in calls if not call.group]
-    failed = [call.failed for call in members]
-    if any(failed):
-        return Status.FAILED if all(failed) else Status.MIXED
-    return Status.UNCONFIRMED if any(call.unconfirmed for call in members) else None
+    """The status of a group from the states of its devices: the one they share, mixed when they differ; None while
+    each was sent."""
+    states = set(device_states(calls).values())
+    if states <= {Status.SENT}:
+        return None
+    return states.pop() if len(states) == 1 else Status.MIXED
 
 
 def _status(error: str | None, unconfirmed: bool, calls: list[Call]) -> Status | None:
@@ -423,9 +464,13 @@ def _status(error: str | None, unconfirmed: bool, calls: list[Call]) -> Status |
 
 
 def _next_status(before: Status, error: str | None, unconfirmed: bool, calls: list[Call]) -> Status:
-    """The status after a change to the errors; unconfirmed only replaces sent, as a later status says more."""
+    """The status after a change to the errors; one where nothing failed only replaces sent, unconfirmed or mixed, as a
+    later status says more."""
     status = _status(error, unconfirmed, calls)
-    if status is None or (status is Status.UNCONFIRMED and before is not Status.SENT):
+    if status is None:
+        # Each device was sent at last, as one reached again by a call that arrived later.
+        return Status.SENT if before in (Status.UNCONFIRMED, Status.FAILED, Status.MIXED) else before
+    if counts_as(status, calls) is not Status.FAILED and before not in (Status.SENT, Status.UNCONFIRMED, Status.MIXED):
         return before
     return status
 
@@ -520,15 +565,17 @@ class NotificationStore:
         """Submit a call a group made for one of its members."""
         self._submit(self._append_call, record_id, call)
 
-    def mark_failed(self, record_id: str, channel: str | None, error: str, *, unconfirmed: bool = False) -> None:
-        """Submit an error of a call: on the member of a group with that channel, which then failed in part or whole,
-        else on the record; a channel of None fails the record unless its members already show what failed.
+    def mark_failed(
+        self, record_id: str, channel: str | None, error: str, *, unconfirmed: bool = False, each: bool = False
+    ) -> None:
+        """Submit an error of a call: on the member of a group with that channel, else on the record; a channel of None
+        fails the record unless a device of it already failed, whose error it then is. With `each`, an error raised
+        for a call to notify entities, it is also each of the devices of its group's.
 
-        An unconfirmed error, a push the push server did not confirm in time, makes it unconfirmed where nothing failed,
-        and is reported as an update rather than a failure.
+        An unconfirmed error, a push the push server did not confirm in time, makes the device unconfirmed. A change is
+        reported as a failure when a device newly failed and the notification counts as failed, else as an update.
         """
-        change = "updated" if unconfirmed else "failed"
-        self._submit(self._mark_failed, record_id, channel, error, unconfirmed, change=change)
+        self._submit(self._mark_failed, record_id, channel, error, unconfirmed, each)
 
     def set_status(self, record_id: str, status: Status, time: datetime, by: Origin | None) -> None:
         """Submit a change of status, with when and by whom it happened."""
@@ -608,20 +655,22 @@ class NotificationStore:
         """Let the held accesses run again."""
         self._resume.set()
 
-    def _submit(self, function: Callable[..., list[str]], *args: Any, change: str = "updated") -> None:
-        """Run a write in the worker; it returns the ids of the records it changed, reported as `change`."""
+    def _submit(self, function: Callable[..., list[str] | dict[str, str]], *args: Any, change: str = "updated") -> None:
+        """Run a write in the worker; it returns the ids of the records it changed, reported as `change`, or each with
+        its own change."""
         future = self._executor.submit(function, *args)
         self._pending.add(future)
         reported = None if _batched.get() else change
         future.add_done_callback(lambda done: self._done(done, reported))
 
-    def _done(self, future: Future[list[str]], change: str | None) -> None:
+    def _done(self, future: Future[list[str] | dict[str, str]], change: str | None) -> None:
         """Queue the change report before the write stops counting as pending, so it is queued once a flush returns."""
         if (error := future.exception()) is not None:
             _LOGGER.warning("Could not store a notification: %s", error)
         elif change is not None and self._loop is not None and self._listeners:
-            for record_id in future.result():
-                self._loop.call_soon_threadsafe(self._notify, change, record_id)
+            result = future.result()
+            for record_id, kind in (result if isinstance(result, dict) else dict.fromkeys(result, change)).items():
+                self._loop.call_soon_threadsafe(self._notify, kind, record_id)
         self._pending.discard(future)
 
     def _notify(self, change: str, record_id: str) -> None:
@@ -731,8 +780,8 @@ class NotificationStore:
             cursor = db.execute(
                 """INSERT INTO notifications (id, time, source, channel, title, message, data, recipients, origin,
                        origin_kind, origin_entity_id, context_id, status, error, grp, inner_calls, source_ref,
-                       status_time, status_by, answers, origin_key, resent_from, unconfirmed)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                       status_time, status_by, answers, origin_key, resent_from, unconfirmed, counts_as)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
                     record.id,
                     record.time.timestamp(),
@@ -757,6 +806,7 @@ class NotificationStore:
                     origin_key(record.origin),
                     record.resent_from,
                     record.unconfirmed,
+                    record.counts_as,
                 ),
             )
             self._index(db, cursor.lastrowid, record)
@@ -776,35 +826,37 @@ class NotificationStore:
             status = _next_status(before.status, before.error, before.unconfirmed, calls)
             record = replace(before, inner_calls=calls, status=status)
             db.execute(
-                "UPDATE notifications SET inner_calls = json_insert(inner_calls, '$[#]', json(?)), status = ? "
-                "WHERE rowid = ?",
-                (json.dumps(asdict(call)), record.status.value, row[0]),
+                "UPDATE notifications SET inner_calls = json_insert(inner_calls, '$[#]', json(?)), status = ?, "
+                "counts_as = ? WHERE rowid = ?",
+                (json.dumps(asdict(call)), record.status.value, record.counts_as, row[0]),
             )
             self._index(db, row[0], record)
             self._recount(db, before, record)
         return [record_id]
 
-    def _mark_failed(self, record_id: str, channel: str | None, error: str, unconfirmed: bool) -> list[str]:
+    def _mark_failed(
+        self, record_id: str, channel: str | None, error: str, unconfirmed: bool, each: bool
+    ) -> dict[str, str]:
         db = self._db()
         if (record := self._get(record_id)) is None:
-            return []
+            return {}
         calls, record_error, record_unconfirmed = record.inner_calls, record.error, record.unconfirmed
-        if channel is not None and calls:
-            failed = next(
-                (
-                    c
-                    for c in calls
-                    if c.channel == channel and not c.group and can_replace(c.error, c.unconfirmed, unconfirmed)
-                ),
-                None,
+        devices = members(calls)
+        if channel is not None and devices:
+            found = next(
+                (c for c in devices if c.channel == channel and can_replace(c.error, c.unconfirmed, unconfirmed)), None
             )
-            if failed is None:
-                return []
-            calls = [replace(c, error=error, unconfirmed=unconfirmed) if c is failed else c for c in calls]
-        elif not can_replace(record_error, record_unconfirmed, unconfirmed) or _group_status(calls) in FAILED:
-            return []
+            if found is None:
+                return {}
+            marked = [found]
+        elif not can_replace(record_error, record_unconfirmed, unconfirmed) or any(c.failed for c in devices):
+            # Once a device failed, an error raised for the whole call is that device's, raised once for all.
+            return {}
         else:
             record_error, record_unconfirmed = error, unconfirmed
+            marked = [c for c in devices if can_replace(c.error, c.unconfirmed, unconfirmed)] if each else []
+        ids = {id(c) for c in marked}
+        calls = [replace(c, error=error, unconfirmed=unconfirmed) if id(c) in ids else c for c in calls]
         after = replace(
             record,
             status=_next_status(record.status, record_error, record_unconfirmed, calls),
@@ -814,17 +866,22 @@ class NotificationStore:
         )
         with db:
             db.execute(
-                "UPDATE notifications SET status = ?, error = ?, inner_calls = ?, unconfirmed = ? WHERE id = ?",
+                "UPDATE notifications SET status = ?, error = ?, inner_calls = ?, unconfirmed = ?, counts_as = ? "
+                "WHERE id = ?",
                 (
                     after.status.value,
                     record_error,
                     json.dumps([asdict(c) for c in calls]),
                     after.unconfirmed,
+                    after.counts_as,
                     record_id,
                 ),
             )
             self._recount(db, record, after)
-        return [record_id]
+        newly = _failed_devices(after) - _failed_devices(record) or (
+            after.status is Status.FAILED and record.status is not Status.FAILED
+        )
+        return {record_id: "failed" if newly and after.failed else "updated"}
 
     def _update_status(self, record_id: str, status: Status, time: datetime, by: Origin | None) -> list[str]:
         db = self._db()
@@ -837,9 +894,17 @@ class NotificationStore:
     def _close_tagged(self, close: TagClose) -> list[str]:
         db = self._db()
         rows = db.execute(
-            "SELECT * FROM notifications WHERE source = ? AND status IN (?, ?) AND json_array_length(answers) = 0 "
-            f"AND time <= ? AND {TAG_OF_ROW} = ?",
-            (close.source, Status.SENT.value, Status.UNCONFIRMED.value, close.time.timestamp(), close.tag),
+            "SELECT * FROM notifications WHERE source = ? AND (status IN (?, ?) OR status = ? AND counts_as = ?) "
+            f"AND json_array_length(answers) = 0 AND time <= ? AND {TAG_OF_ROW} = ?",
+            (
+                close.source,
+                Status.SENT.value,
+                Status.UNCONFIRMED.value,
+                Status.MIXED.value,
+                Status.UNCONFIRMED.value,
+                close.time.timestamp(),
+                close.tag,
+            ),
         ).fetchall()
         closed = []
         with db:
@@ -852,11 +917,12 @@ class NotificationStore:
     def _write_status(
         self, db: sqlite3.Connection, before: NotificationRecord, status: Status, time: datetime, by: Origin | None
     ) -> None:
+        after = replace(before, status=status)
         db.execute(
-            "UPDATE notifications SET status = ?, status_time = ?, status_by = ? WHERE id = ?",
-            (status.value, time.timestamp(), json.dumps(asdict(by)) if by else None, before.id),
+            "UPDATE notifications SET status = ?, status_time = ?, status_by = ?, counts_as = ? WHERE id = ?",
+            (status.value, time.timestamp(), json.dumps(asdict(by)) if by else None, after.counts_as, before.id),
         )
-        self._recount(db, before, replace(before, status=status))
+        self._recount(db, before, after)
 
     def _add_answer(self, source: str, answer: Answer) -> str | None:
         db = self._db()
@@ -1105,6 +1171,7 @@ class NotificationStore:
             _origin_key,
             resent_from,
             unconfirmed,
+            _counts_as,
         ) = row
         return NotificationRecord(
             id=record_id,

@@ -24,7 +24,7 @@ Both carry:
 | `title`, `message` | Its text; for `message: TTS` the spoken text. |
 | `recipients` | `id` and `name` of each. |
 | `origin` | `key` and current `name` of what sent it. |
-| `status`, `tag` | Its status, one of `sent`, `failed`, `mixed` (its devices are in different states: some members of its group failed), `unconfirmed`, `replaced`, `withdrawn` and `dismissed`, and its tag. |
+| `status`, `tag` | Its status, one of `sent`, `failed`, `mixed` (the devices of its group are in different states), `unconfirmed`, `replaced`, `withdrawn` and `dismissed`, and its tag. |
 | `error`, `failed_calls` | The error, and `channel` and `error` of each member that failed; members that went unconfirmed are left out. |
 
 > [!NOTE]

@@ -123,7 +123,7 @@ async def test_a_mixed_group_goes_again_only_to_what_failed_for_sure(
     assert (len(anna), len(ben), len(carl)) == (1, 2, 1)
 
 
-async def test_an_unconfirmed_group_goes_again_to_what_went_unconfirmed(
+async def test_a_group_that_counts_as_unconfirmed_goes_again_to_what_went_unconfirmed(
     hass: HomeAssistant, hass_ws_client: WebSocketGenerator
 ) -> None:
     anna = _phone(hass, "phone_anna", TIMED_OUT)
@@ -137,7 +137,7 @@ async def test_an_unconfirmed_group_goes_again_to_what_went_unconfirmed(
     result = await _resend(await hass_ws_client(hass), unconfirmed.id)
 
     assert result["success"], result
-    assert unconfirmed.status == Status.UNCONFIRMED
+    assert (unconfirmed.status, unconfirmed.counts_as) == (Status.MIXED, Status.UNCONFIRMED)
     assert (len(anna), len(ben)) == (2, 1)
 
 

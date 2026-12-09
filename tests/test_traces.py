@@ -148,14 +148,14 @@ async def test_a_push_timeout_raised_by_a_companion_notify_entity_leaves_its_not
     assert (records["Late"].status, records["Late"].unconfirmed) == (Status.UNCONFIRMED, True)
 
 
-async def test_a_push_timeout_raised_for_several_targets_fails_its_notification(hass: HomeAssistant) -> None:
+async def test_a_push_timeout_raised_for_several_targets_leaves_each_unconfirmed(hass: HomeAssistant) -> None:
     _companion_entities(hass, "notify.kitchen_display")
     runtime = await _setup(hass)
 
     await _run(hass, _send_message("Late", "notify.anna", "notify.kitchen_display"))
     records = await _records(hass, runtime)
 
-    assert (records["Late"].status, records["Late"].unconfirmed) == (Status.FAILED, False)
+    assert (records["Late"].status, records["Late"].unconfirmed) == (Status.UNCONFIRMED, True)
 
 
 async def test_a_timeout_raised_by_another_integration_fails_its_notification(hass: HomeAssistant) -> None:
