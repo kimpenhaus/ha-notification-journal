@@ -159,6 +159,15 @@ def mobile_app_entry(hass: HomeAssistant, service: str) -> ConfigEntry | None:
     return None
 
 
+def webhook_ids(hass: HomeAssistant) -> set[str]:
+    """Return the webhook IDs of the Companion app's phones."""
+    return {
+        webhook_id
+        for entry in hass.config_entries.async_entries(MOBILE_APP_DOMAIN)
+        if isinstance(webhook_id := entry.data.get(ATTR_WEBHOOK_ID), str)
+    }
+
+
 def phone_name(hass: HomeAssistant, entry: ConfigEntry) -> str:
     """Return the name of a phone with the Companion app as Home Assistant shows its device, else its own name."""
     for device in dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id):

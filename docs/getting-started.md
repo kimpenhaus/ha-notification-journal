@@ -42,7 +42,7 @@ On a computer and on a phone:
 | Who | Sees |
 |-----|------|
 | Administrators | Everything. |
-| Everybody else | The notifications sent to them, the bell and spoken announcements. Telegram chats belong to no Home Assistant user, so only administrators see those. |
+| Everybody else | The notifications sent to them, the bell and spoken announcements, without the webhook IDs of the phones (see [Privacy](privacy.md#who-sees-what)). Telegram chats belong to no Home Assistant user, so only administrators see those. |
 
 The option *Access* can hide the panel from users without administrator rights; see [Configuration](configuration.md) and [Privacy](privacy.md).
 
