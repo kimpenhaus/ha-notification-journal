@@ -1,25 +1,29 @@
 """Runs every example of docs/how-it-records.md, checking each of its rows; how they are kept: AGENTS.md."""
 
 import json
-import logging
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from homeassistant.const import EVENT_CALL_SERVICE
-from homeassistant.core import Context, HomeAssistant, ServiceCall
-from homeassistant.helpers import area_registry as ar
-from homeassistant.helpers import entity_registry as er
-from homeassistant.setup import async_setup_component
-from pytest_homeassistant.common import MockConfigEntry
+from homeassistant.core import HomeAssistant
 
-from custom_components.notification_journal.const import CONF_EXCLUDED_CHANNELS, DEFAULT_OPTIONS, DOMAIN
-from custom_components.notification_journal.failures import MOBILE_APP_LOGGER
-from custom_components.notification_journal.models import Call, NotificationRecord, RecipientKind
-from custom_components.notification_journal.store import Query
+from custom_components.notification_journal.models import NotificationRecord, RecipientKind
+
+from .home import (
+    FAILED,
+    TAG,
+    TIMEOUT,
+    async_action,
+    async_records,
+    async_setup_home,
+    async_setup_journal,
+    ending,
+    recipient_name,
+)
+from .recording_deviations import EXCLUDE, NOTIFY_IN_GROUP, UNAVAILABLE
 
 ROOT = Path(__file__).parent.parent
 DOC = ROOT / "docs" / "how-it-records.md"
@@ -29,16 +33,6 @@ DESCRIBING = ("Reaches", "Alex's phone shows", "Sam's phone shows")
 CARD = ("Channel", "Under the group", "Recipients", "Status")
 NOTIFICATIONS = ("First notification", "Second notification")
 PANEL_TEXTS = json.loads((ROOT / "frontend" / "src" / "translations" / "en.json").read_text(encoding="utf-8"))
-PHONES = {"alex": "Alex's phone", "sam": "Sam's phone"}
-GROUPS = {
-    "family": ["mobile_app_alex", "mobile_app_sam"],
-    "kids": ["mobile_app_sam"],
-    "house": ["family", "kids"],
-    "everyone": ["notify"],
-}
-DISPLAYS = ["notify.kitchen_display", "notify.hall_display"]
-DOWNSTAIRS = [*DISPLAYS, "notify.tv"]
-
 Step = Callable[[HomeAssistant], Awaitable[None]]
 
 
@@ -115,96 +109,22 @@ class Case:
         self.deviation = deviation
 
 
-async def _world(hass: HomeAssistant, case: Case) -> None:
-    """Alex and Sam, each with a phone with the Companion app; the app's own notify.notify; notify groups over the
-    phones; three notify entities in the area Downstairs and a group entity over two of them; as the case says."""
-    failing = case.failing
-    targets = {}
-    for name, title in PHONES.items():
-        user = await hass.auth.async_create_user(name.title())
-        hass.states.async_set(f"person.{name}", "home", {"user_id": user.id, "friendly_name": name.title()})
-        MockConfigEntry(
-            domain="mobile_app", title=title, data={"webhook_id": f"webhook-{name}", "user_id": user.id}
-        ).add_to_hass(hass)
-        targets[f"mobile_app_{name}"] = f"webhook-{name}"
-    hass.data.setdefault("notify_services", {}).setdefault("mobile_app", []).append(
-        SimpleNamespace(registered_targets=targets, _service_name="notify")
-    )
-
-    def phone(*names: str) -> Callable[[ServiceCall], None]:
-        def send(call: ServiceCall) -> None:
-            target = call.data.get("target")
-            for name in names:
-                if name in failing and (not target or f"webhook-{name}" in target):
-                    logging.getLogger(MOBILE_APP_LOGGER).error(failing[name].format(PHONES[name]))
-
-        return send
-
-    for name in PHONES:
-        hass.services.async_register("notify", f"mobile_app_{name}", phone(name))
-    hass.services.async_register("notify", "notify", phone(*PHONES))
-    groups = [
-        {"platform": "group", "name": group, "services": [{"action": member} for member in members]}
-        for group, members in GROUPS.items()
-    ]
-    assert await async_setup_component(hass, "notify", {"notify": groups})
-    downstairs = ar.async_get(hass).async_create("Downstairs")
-    registry = er.async_get(hass)
-    for entity_id in DOWNSTAIRS:
-        object_id = entity_id.removeprefix("notify.")
-        registry.async_get_or_create("notify", "test", object_id, suggested_object_id=object_id)
-        registry.async_update_entity(entity_id, area_id=downstairs.id)
-        hass.states.async_set(entity_id, "unknown")
-    hass.states.async_set("notify.displays", "unknown", {"entity_id": DISPLAYS})
-    for entity_id in case.unavailable:
-        hass.states.async_set(entity_id, "unavailable")
-    await hass.async_block_till_done()
-
-
-def _action(service: str, message: str = "Dinner", **data: Any) -> Step:
-    async def run(hass: HomeAssistant) -> None:
-        await hass.services.async_call("notify", service, {"message": message, **data}, blocking=True)
-        await hass.async_block_till_done()
-
-    return run
+def _action(service: str, **data: Any) -> Step:
+    return partial(async_action, action=f"notify.{service}", **data)
 
 
 def _send_message(*entity_ids: str, area: str | None = None, exclude: Sequence[str] = ()) -> Step:
-    """notify.send_message to the notify entities and the area given, without those in `exclude`. Home Assistant
-    announces the call with its target as given; a group entity among the entities called then calls send_message
-    for its members (its `entity_id` attribute) in the same context."""
-
-    async def run(hass: HomeAssistant) -> None:
-        target: dict[str, Any] = {}
-        if entity_ids:
-            target["entity_id"] = list(entity_ids)
-        if area:
-            target["area_id"] = ar.async_get(hass).async_get_area_by_name(area).id
-        if exclude:
-            target["exclude"] = {"entity_id": list(exclude)}
-        calls = [target]
-        for entity_id in entity_ids:
-            if members := hass.states.get(entity_id).attributes.get("entity_id"):
-                calls.append({"entity_id": list(members)})
-        context = Context()
-        for data in calls:
-            hass.bus.async_fire(
-                EVENT_CALL_SERVICE,
-                {"domain": "notify", "service": "send_message", "service_data": {**data, "message": "Dinner"}},
-                context=context,
-            )
-        await hass.async_block_till_done()
-
-    return run
+    target: dict[str, Any] = {}
+    if entity_ids:
+        target["entity_id"] = list(entity_ids)
+    if area:
+        target["area"] = area
+    if exclude:
+        target["exclude"] = {"entity_id": list(exclude)}
+    return partial(async_action, action="notify.send_message", **target)
 
 
-FAILED = "Error sending notification to {}"
-TIMEOUT = "Timeout sending notification to {}"
-TAG = {"data": {"tag": "door"}}
-SAMS_PHONE = "notify.mobile_app_sam"
-EXCLUDE = "issue #230, decision 1 (fix): leave out what an exclude block excludes"
-UNAVAILABLE = "issue #230, decision 4 (fix): leave out a target that is unavailable"
-NOTIFY_IN_GROUP = "issue #230, decision 7 (fix): resolve notify.notify under a group into its phones"
+ALEXS_PHONE, SAMS_PHONE = "notify.mobile_app_alex", "notify.mobile_app_sam"
 
 OPEN, CLOSED = {"message": "Door open", **TAG}, {"message": "Door closed", **TAG}
 CLEAR = {"message": "clear_notification", **TAG}
@@ -237,23 +157,25 @@ CASES = {
     ),
     # Skipped channels
     "`notify.family` · Sam's phone": Case(_action("family"), skipped=[SAMS_PHONE]),
-    "`notify.family` · both phones": Case(_action("family"), skipped=["notify.mobile_app_alex", SAMS_PHONE]),
+    "`notify.family` · both phones": Case(_action("family"), skipped=[ALEXS_PHONE, SAMS_PHONE]),
     "`notify.family` · the group": Case(_action("family"), skipped=["notify.family"]),
     "`notify.house` · Sam's phone, so `notify.kids` reaches no one left": Case(_action("house"), skipped=[SAMS_PHONE]),
     "`notify.send_message` to `notify.kitchen_display` and `notify.tv` · `notify.tv`": Case(
         _send_message("notify.kitchen_display", "notify.tv"), skipped=["notify.tv"]
     ),
     # Failures
-    "`notify.mobile_app_sam` · an error": Case(_action("mobile_app_sam"), failing={"sam": FAILED}),
-    "`notify.family` · an error for Sam's phone": Case(_action("family"), failing={"sam": FAILED}),
-    "`notify.family` · an error for both phones": Case(_action("family"), failing={"alex": FAILED, "sam": FAILED}),
-    "`notify.notify` · an error for Sam's phone": Case(_action("notify"), failing={"sam": FAILED}),
-    "`notify.everyone` · an error for Sam's phone": Case(
-        _action("everyone"), failing={"sam": FAILED}, deviation=NOTIFY_IN_GROUP
+    "`notify.mobile_app_sam` · an error": Case(_action("mobile_app_sam"), failing={SAMS_PHONE: FAILED}),
+    "`notify.family` · an error for Sam's phone": Case(_action("family"), failing={SAMS_PHONE: FAILED}),
+    "`notify.family` · an error for both phones": Case(
+        _action("family"), failing={ALEXS_PHONE: FAILED, SAMS_PHONE: FAILED}
     ),
-    "`notify.family` · a timeout for Sam's phone": Case(_action("family"), failing={"sam": TIMEOUT}),
+    "`notify.notify` · an error for Sam's phone": Case(_action("notify"), failing={SAMS_PHONE: FAILED}),
+    "`notify.everyone` · an error for Sam's phone": Case(
+        _action("everyone"), failing={SAMS_PHONE: FAILED}, deviation=NOTIFY_IN_GROUP
+    ),
+    "`notify.family` · a timeout for Sam's phone": Case(_action("family"), failing={SAMS_PHONE: TIMEOUT}),
     "`notify.family` · an error for Alex's phone, a timeout for Sam's": Case(
-        _action("family"), failing={"alex": FAILED, "sam": TIMEOUT}
+        _action("family"), failing={ALEXS_PHONE: FAILED, SAMS_PHONE: TIMEOUT}
     ),
     # Tags
     "`notify.family` with *Door open* / then `notify.mobile_app_alex` with *Door closed*": Case(
@@ -283,20 +205,16 @@ def _under_group(record: NotificationRecord) -> str:
     """The calls under the record's group; a record without a group has none, and a group is its channel. A record
     that breaks this shows its group and calls, which no table writes, so that the example fails."""
 
-    def call(c: Call) -> str:
-        note = " (unconfirmed)" if c.unconfirmed else " (failed)" if c.error else ""
-        return _code(c.channel) + note
-
     if record.group is None and not record.inner_calls:
         return NONE
-    calls = ", ".join(call(c) for c in sorted(record.inner_calls, key=lambda c: c.channel))
+    calls = ", ".join(_code(c.channel) + ending(c) for c in sorted(record.inner_calls, key=lambda c: c.channel))
     if record.group != record.channel or not calls:
         return f"group {record.group}, calls {calls or NONE}"
     return calls
 
 
 def _recipients(record: NotificationRecord) -> str:
-    named = sorted((r.name, False) if r.kind is RecipientKind.PERSON else (r.id, True) for r in record.recipients)
+    named = sorted((recipient_name(r), r.kind is not RecipientKind.PERSON) for r in record.recipients)
     return ", ".join(_code(name) if code else name for name, code in named) or NONE
 
 
@@ -331,17 +249,9 @@ def test_every_example_is_run_and_every_case_documented() -> None:
 )
 async def test_the_example_records_what_the_table_says(hass: HomeAssistant, example: str) -> None:
     case, documented = CASES[example], DOCUMENTED[example]
-    await _world(hass, case)
-    entry = MockConfigEntry(domain=DOMAIN, options={**DEFAULT_OPTIONS, CONF_EXCLUDED_CHANNELS: case.skipped})
-    entry.add_to_hass(hass)
-    assert await hass.config_entries.async_setup(entry.entry_id)
-    await hass.async_block_till_done()
-    runtime = entry.runtime_data
+    await async_setup_home(hass, unavailable=case.unavailable, failing=case.failing)
+    runtime = await async_setup_journal(hass, case.skipped)
 
     for row, (step, expected) in enumerate(zip(case.steps, documented.after, strict=True), start=1):
         await step(hass)
-        await runtime.store.async_flush()
-        await hass.async_block_till_done(wait_background_tasks=True)
-        await runtime.store.async_flush()
-        records = (await runtime.store.async_query(Query(newest_first=False))).records
-        assert _recorded(records, documented.tags) == expected, f"after row {row}"
+        assert _recorded(await async_records(hass, runtime), documented.tags) == expected, f"after row {row}"
