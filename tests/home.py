@@ -17,10 +17,12 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import floor_registry as fr
 from homeassistant.helpers import label_registry as lr
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import (
     MockConfigEntry,
     MockModule,
+    MockPlatform,
     mock_config_flow,
     mock_integration,
     mock_platform,
@@ -55,6 +57,8 @@ NOTIFY_ENTITIES: dict[str, dict[str, Any]] = {
     "notify.tv": {"area": "Downstairs", "labels": ["Screens"], "device": "TV set"},
 }
 """The notify entities, with their area, labels and device."""
+PHONE_ENTITIES = {"notify.alex_phone": "notify.mobile_app_alex", "notify.sam_phone": "notify.mobile_app_sam"}
+"""The notify entity of each phone, with its phone's action; in no area."""
 FLOORS = {"Ground floor": ["Downstairs"]}
 GROUP_ENTITIES = {
     "notify.displays": ["notify.kitchen_display", "notify.hall_display"],
@@ -71,12 +75,19 @@ def person(phone: str) -> str:
     return phone.removeprefix("notify.mobile_app_")
 
 
+def device_name(channel: str) -> str:
+    """A device as a recipient: a phone, through its action or its notify entity, as its person; anything else
+    itself."""
+    phone = PHONE_ENTITIES.get(channel, channel)
+    return person(phone).title() if phone in PHONES else channel
+
+
 class _Display(NotifyEntity):
     """A notify entity, which raises the error it is given."""
 
     _attr_has_entity_name = False
 
-    def __init__(self, entity_id: str, error: str | None, available: bool) -> None:
+    def __init__(self, entity_id: str, error: str | None, *, available: bool) -> None:
         object_id = entity_id.removeprefix("notify.")
         self._attr_unique_id = object_id
         self._attr_name = object_id.replace("_", " ")
@@ -88,28 +99,69 @@ class _Display(NotifyEntity):
             raise HomeAssistantError(self._error)
 
 
-async def async_setup_home(
-    hass: HomeAssistant, *, unavailable: Sequence[str] = (), failing: Mapping[str, str] | None = None
-) -> None:
-    """Alex and Sam, each with a person and a phone; the Companion app's `notify.notify` for both; the pager; the
-    notify groups; the notify entities, the group entities and the old-style group. The notify entities in
-    `unavailable` are so. `failing` gives an action or notify entity its error: a phone logs it as the Companion app
-    does, with the phone's name for `{}`; the pager and a notify entity raise it."""
-    failing = failing or {}
-    assert set(unavailable) <= set(NOTIFY_ENTITIES), "only a notify entity is made unavailable"
-    assert set(failing) <= {*PHONES, PAGER, *NOTIFY_ENTITIES}, "an error for something the home does not have"
+def _push_errors(failing: Mapping[str, str | Sequence[str | None]]) -> Callable[[str], str | None]:
+    """The error of a phone's next push: the same for each, or the next of its list."""
+    pushes = {phone: list(errors) for phone, errors in failing.items() if not isinstance(errors, str)}
+
+    def error_of(phone: str) -> str | None:
+        if phone in pushes:
+            return pushes[phone].pop(0) if pushes[phone] else None
+        return failing.get(phone)  # a phone without a list of pushes has one error or none
+
+    return error_of
+
+
+async def _async_forward_notify(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    await hass.config_entries.async_forward_entry_setups(entry, [Platform.NOTIFY])
+
+
+async def _async_setup_phones(hass: HomeAssistant, failing: Mapping[str, Any]) -> None:
+    """Alex's and Sam's person, the Companion app's entry of each phone with its notify entity, and the phones
+    `notify.notify` reaches; a phone's notify entity raises the error `failing` gives it."""
+
+    async def phone_entity(hass: HomeAssistant, entry: ConfigEntry, add: AddConfigEntryEntitiesCallback) -> None:
+        error = failing.get(entry.data["entity_id"])
+        add([_Display(entry.data["entity_id"], error and error.format(entry.title), available=True)])
+
+    mock_integration(hass, MockModule("mobile_app", async_setup_entry=_async_forward_notify))
+    mock_platform(hass, "mobile_app.config_flow")
+    mock_platform(hass, "mobile_app.notify", MockPlatform(async_setup_entry=phone_entity))
     targets = {}
+    entity_of = {phone: entity_id for entity_id, phone in PHONE_ENTITIES.items()}
     for phone, title in PHONES.items():
         name = person(phone)
         user = await hass.auth.async_create_user(name.title())
         hass.states.async_set(f"person.{name}", "home", {"user_id": user.id, "friendly_name": name.title()})
-        MockConfigEntry(
-            domain="mobile_app", title=title, data={"webhook_id": f"webhook-{name}", "user_id": user.id}
-        ).add_to_hass(hass)
+        phone_entry = MockConfigEntry(
+            domain="mobile_app",
+            title=title,
+            data={"webhook_id": f"webhook-{name}", "user_id": user.id, "action": phone, "entity_id": entity_of[phone]},
+        )
+        phone_entry.add_to_hass(hass)
+        with mock_config_flow("mobile_app", ConfigFlow):
+            assert await hass.config_entries.async_setup(phone_entry.entry_id)
         targets[phone.removeprefix("notify.")] = f"webhook-{name}"
     hass.data.setdefault("notify_services", {}).setdefault("mobile_app", []).append(
         SimpleNamespace(registered_targets=targets, _service_name="notify")
     )
+
+
+async def async_setup_home(
+    hass: HomeAssistant,
+    *,
+    unavailable: Sequence[str] = (),
+    failing: Mapping[str, str | Sequence[str | None]] | None = None,
+) -> None:
+    """Alex and Sam, each with a person and a phone with its action and notify entity; the Companion app's
+    `notify.notify` for both; the pager; the notify groups; the notify entities, the group entities and the old-style
+    group. The notify entities in `unavailable` are so. `failing` gives an action or notify entity its error: a
+    phone's action logs it as the Companion app does, with the phone's name for `{}`, for every push or, given a list,
+    for each push in turn (`None` for one that arrives); the pager and a notify entity raise it."""
+    failing = failing or {}
+    assert set(unavailable) <= set(NOTIFY_ENTITIES), "only a notify entity is made unavailable"
+    assert set(failing) <= {*PHONES, *PHONE_ENTITIES, PAGER, *NOTIFY_ENTITIES}, "an error the home cannot raise"
+    assert all(isinstance(failing[c], str) for c in failing if c not in PHONES), "only a phone fails push by push"
+    error_of = _push_errors(failing)
 
     def companion(*phones: str) -> Callable[[ServiceCall], None]:
         """A phone's action, which replaces any `target` with its phone, or notify.notify for the phones its `target`
@@ -118,8 +170,8 @@ async def async_setup_home(
         def send(call: ServiceCall) -> None:
             target = call.data.get("target") if len(phones) > 1 else None
             for phone in phones:
-                if phone in failing and (not target or f"webhook-{person(phone)}" in target):
-                    logging.getLogger(MOBILE_APP_LOGGER).error(failing[phone].format(PHONES[phone]))
+                if (not target or f"webhook-{person(phone)}" in target) and (error := error_of(phone)):
+                    logging.getLogger(MOBILE_APP_LOGGER).error(error.format(PHONES[phone]))
 
         return send
 
@@ -136,13 +188,10 @@ async def async_setup_home(
         for group, members in GROUPS.items()
     ]
     assert await async_setup_component(hass, "notify", {"notify": groups})
-
-    async def setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
-        await hass.config_entries.async_forward_entry_setups(entry, [Platform.NOTIFY])
-
-    mock_integration(hass, MockModule("test", async_setup_entry=setup_entry))
+    await _async_setup_phones(hass, failing)
+    mock_integration(hass, MockModule("test", async_setup_entry=_async_forward_notify))
     mock_platform(hass, "test.config_flow")
-    entities = [_Display(e, failing.get(e), e not in unavailable) for e in NOTIFY_ENTITIES]
+    entities = [_Display(e, failing.get(e), available=e not in unavailable) for e in NOTIFY_ENTITIES]
     setup_test_component_platform(hass, "notify", entities, from_config_entry=True)
     entry = MockConfigEntry(domain="test")
     entry.add_to_hass(hass)

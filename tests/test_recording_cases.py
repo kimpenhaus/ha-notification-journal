@@ -14,18 +14,26 @@ from custom_components.notification_journal.models import NotificationRecord, Re
 
 from .home import (
     FAILED,
-    PHONES,
     TAG,
     TIMEOUT,
     async_action,
     async_records,
+    async_run_automation,
     async_setup_home,
     async_setup_journal,
+    device_name,
     ending,
-    person,
     recipient_name,
 )
-from .recording_deviations import CLEAR_IN_MIXED_GROUP, EXCLUDE, NOTIFY_IN_GROUP, TAG_PER_PHONE, UNAVAILABLE
+from .recording_deviations import (
+    CLEAR_IN_MIXED_GROUP,
+    EXCLUDE,
+    NOTIFY_IN_GROUP,
+    PER_DEVICE,
+    TAG_LAST,
+    TAG_PER_PHONE,
+    UNAVAILABLE,
+)
 
 ROOT = Path(__file__).parent.parent
 DOC = ROOT / "docs" / "how-it-records.md"
@@ -101,7 +109,7 @@ class Case:
         *steps: Step,
         unavailable: Sequence[str] = (),
         skipped: Sequence[str] = (),
-        failing: dict[str, str] | None = None,
+        failing: dict[str, str | list[str | None]] | None = None,
         deviation: str | None = None,
     ) -> None:
         self.steps = steps
@@ -115,7 +123,10 @@ def _action(service: str, **data: Any) -> Step:
     return partial(async_action, action=f"notify.{service}", **data)
 
 
-def _send_message(*entity_ids: str, area: str | None = None, exclude: Sequence[str] = ()) -> Step:
+def _send_message(
+    *entity_ids: str, area: str | None = None, exclude: Sequence[str] = (), automation: bool = False
+) -> Step:
+    """notify.send_message; in an automation for an error a notify entity raises, which only its trace holds."""
     target: dict[str, Any] = {}
     if entity_ids:
         target["entity_id"] = list(entity_ids)
@@ -123,6 +134,12 @@ def _send_message(*entity_ids: str, area: str | None = None, exclude: Sequence[s
         target["area"] = area
     if exclude:
         target["exclude"] = {"entity_id": list(exclude)}
+    if automation:
+
+        async def run(hass: HomeAssistant) -> None:
+            await async_run_automation(hass, ("notify.send_message", target))
+
+        return run
     return partial(async_action, action="notify.send_message", **target)
 
 
@@ -137,6 +154,9 @@ CASES = {
     "`notify.send_message` to `notify.kitchen_display` and `notify.tv`": Case(
         _send_message("notify.kitchen_display", "notify.tv")
     ),
+    "`notify.send_message` to `notify.alex_phone` and `notify.sam_phone`": Case(
+        _send_message("notify.alex_phone", "notify.sam_phone")
+    ),
     "`notify.send_message` to the area *Downstairs*, `exclude` `notify.tv`": Case(
         _send_message(area="Downstairs", exclude=["notify.tv"]), deviation=EXCLUDE
     ),
@@ -146,6 +166,9 @@ CASES = {
     "`notify.send_message` to `notify.tv`, the TV unavailable": Case(
         _send_message("notify.tv"), unavailable=["notify.tv"], deviation=UNAVAILABLE
     ),
+    "`notify.send_message` to the area *Downstairs*, the TV unavailable": Case(
+        _send_message(area="Downstairs"), unavailable=["notify.tv"], deviation=UNAVAILABLE
+    ),
     # Groups
     "`notify.family`": Case(_action("family")),
     "`notify.house`": Case(_action("house")),
@@ -154,9 +177,10 @@ CASES = {
     "`notify.everyone`": Case(_action("everyone"), deviation=NOTIFY_IN_GROUP),
     "`notify.send_message` to `notify.displays`": Case(_send_message("notify.displays")),
     "`notify.send_message` to `notify.displays` and `notify.tv`": Case(_send_message("notify.displays", "notify.tv")),
-    "`notify.family` with the text *Dinner* / then `notify.mobile_app_alex` with the same text": Case(
-        _action("family"), _action("mobile_app_alex")
-    ),
+    (
+        "`notify.family` with the text *Dinner*, each call a notification of its own"
+        " / then `notify.mobile_app_alex` with the same text"
+    ): Case(_action("family"), _action("mobile_app_alex")),
     # Skipped channels
     "`notify.family` · Sam's phone": Case(_action("family"), skipped=[SAMS_PHONE]),
     "`notify.family` · both phones": Case(_action("family"), skipped=[ALEXS_PHONE, SAMS_PHONE]),
@@ -165,19 +189,56 @@ CASES = {
     "`notify.send_message` to `notify.kitchen_display` and `notify.tv` · `notify.tv`": Case(
         _send_message("notify.kitchen_display", "notify.tv"), skipped=["notify.tv"]
     ),
+    "`notify.send_message` to `notify.kitchen_display` and `notify.tv`, the TV unavailable · the kitchen display": Case(
+        _send_message("notify.kitchen_display", "notify.tv"),
+        skipped=["notify.kitchen_display"],
+        unavailable=["notify.tv"],
+        deviation=UNAVAILABLE,
+    ),
     # Failures
     "`notify.mobile_app_sam` · an error": Case(_action("mobile_app_sam"), failing={SAMS_PHONE: FAILED}),
-    "`notify.family` · an error for Sam's phone": Case(_action("family"), failing={SAMS_PHONE: FAILED}),
+    "`notify.family` · an error for Sam's phone": Case(
+        _action("family"), failing={SAMS_PHONE: FAILED}, deviation=PER_DEVICE
+    ),
     "`notify.family` · an error for both phones": Case(
         _action("family"), failing={ALEXS_PHONE: FAILED, SAMS_PHONE: FAILED}
     ),
-    "`notify.notify` · an error for Sam's phone": Case(_action("notify"), failing={SAMS_PHONE: FAILED}),
-    "`notify.everyone` · an error for Sam's phone": Case(
-        _action("everyone"), failing={SAMS_PHONE: FAILED}, deviation=NOTIFY_IN_GROUP
+    "`notify.notify` · an error for Sam's phone": Case(
+        _action("notify"), failing={SAMS_PHONE: FAILED}, deviation=PER_DEVICE
     ),
-    "`notify.family` · a timeout for Sam's phone": Case(_action("family"), failing={SAMS_PHONE: TIMEOUT}),
+    "`notify.everyone` · an error for Sam's phone": Case(
+        _action("everyone"), failing={SAMS_PHONE: FAILED}, deviation=f"{NOTIFY_IN_GROUP}; {PER_DEVICE}"
+    ),
+    "`notify.house` · an error for Sam's phone through `notify.kids`": Case(
+        _action("house"), failing={SAMS_PHONE: [None, FAILED]}, deviation=PER_DEVICE
+    ),
+    "`notify.family` · a timeout for Sam's phone": Case(
+        _action("family"), failing={SAMS_PHONE: TIMEOUT}, deviation=PER_DEVICE
+    ),
+    "`notify.family` · a timeout for both phones": Case(
+        _action("family"), failing={ALEXS_PHONE: TIMEOUT, SAMS_PHONE: TIMEOUT}
+    ),
     "`notify.family` · an error for Alex's phone, a timeout for Sam's": Case(
-        _action("family"), failing={ALEXS_PHONE: FAILED, SAMS_PHONE: TIMEOUT}
+        _action("family"), failing={ALEXS_PHONE: FAILED, SAMS_PHONE: TIMEOUT}, deviation=PER_DEVICE
+    ),
+    "`notify.send_message` to `notify.sam_phone` · a timeout": Case(
+        _send_message("notify.sam_phone", automation=True), failing={"notify.sam_phone": TIMEOUT}
+    ),
+    "`notify.send_message` to `notify.alex_phone` and `notify.sam_phone` · a timeout for Sam's phone": Case(
+        _send_message("notify.alex_phone", "notify.sam_phone", automation=True),
+        failing={"notify.sam_phone": TIMEOUT},
+        deviation=PER_DEVICE,
+    ),
+    "`notify.send_message` to `notify.kitchen_display` and `notify.tv` · an error for the TV": Case(
+        _send_message("notify.kitchen_display", "notify.tv", automation=True), failing={"notify.tv": FAILED}
+    ),
+    "`notify.send_message` to `notify.displays` · an error for the kitchen display": Case(
+        _send_message("notify.displays", automation=True),
+        failing={"notify.kitchen_display": FAILED},
+        deviation=PER_DEVICE,
+    ),
+    "`notify.send_message` to `notify.displays` · the kitchen display unavailable": Case(
+        _send_message("notify.displays"), unavailable=["notify.kitchen_display"], deviation=UNAVAILABLE
     ),
     # Tags
     "`notify.family` with *Door open* / then `notify.mobile_app_alex` with *Door closed*": Case(
@@ -192,8 +253,43 @@ CASES = {
     "`notify.family` with *Door open*, Sam's phone skipped / then `notify.mobile_app_alex` with *Door closed*": Case(
         _action("family", **OPEN), _action("mobile_app_alex", **CLOSED), skipped=[SAMS_PHONE]
     ),
+    "`notify.mobile_app_sam` with *Door open*, `notify.kids` skipped / then `notify.kids` with *Door closed*": Case(
+        _action("mobile_app_sam", **OPEN), _action("kids", **CLOSED), skipped=["notify.kids"], deviation=TAG_LAST
+    ),
+    "`notify.family` with *Door open* / then `notify.family` with *Door closed*, an error for Sam's phone / then"
+    " `clear_notification` through `notify.mobile_app_sam`": Case(
+        _action("family", **OPEN),
+        _action("family", **CLOSED),
+        _action("mobile_app_sam", **CLEAR),
+        failing={SAMS_PHONE: [None, FAILED]},
+        deviation=f"{TAG_PER_PHONE}; {TAG_LAST}",
+    ),
+    "`notify.family` with *Door open*, an error for Sam's phone / then `notify.family` with *Door closed*": Case(
+        _action("family", **OPEN), _action("family", **CLOSED), failing={SAMS_PHONE: [FAILED]}, deviation=TAG_LAST
+    ),
+    "`notify.family` with *Door open*, a timeout for Sam's phone / then `notify.mobile_app_sam` with"
+    " *Door closed*": Case(
+        _action("family", **OPEN),
+        _action("mobile_app_sam", **CLOSED),
+        failing={SAMS_PHONE: [TIMEOUT]},
+        deviation=f"{PER_DEVICE}; {TAG_PER_PHONE}",
+    ),
+    "`notify.staff` with *Door open* / then `notify.mobile_app_alex` with *Door closed*": Case(
+        _action("staff", **OPEN), _action("mobile_app_alex", **CLOSED), deviation=TAG_PER_PHONE
+    ),
+    "`notify.family` with *Door open* / then `notify.mobile_app_alex` with *Door closed* / then `clear_notification`"
+    " through `notify.mobile_app_sam`": Case(
+        _action("family", **OPEN),
+        _action("mobile_app_alex", **CLOSED),
+        _action("mobile_app_sam", **CLEAR),
+        deviation=TAG_PER_PHONE,
+    ),
     "`notify.family` with *Door open* / then `clear_notification` through `notify.notify`": Case(
         _action("family", **OPEN), _action("notify", **CLEAR)
+    ),
+    "`notify.mobile_app_alex` with *Door open* / then `clear_notification` through `notify.mobile_app_alex` / then"
+    " `notify.mobile_app_alex` with *Door open*": Case(
+        _action("mobile_app_alex", **OPEN), _action("mobile_app_alex", **CLEAR), _action("mobile_app_alex", **OPEN)
     ),
     "`notify.family` with *Door open* / then `clear_notification` through `notify.staff`": Case(
         _action("family", **OPEN), _action("staff", **CLEAR), deviation=f"{TAG_PER_PHONE}; {CLEAR_IN_MIXED_GROUP}"
@@ -212,31 +308,41 @@ def _under_group(record: NotificationRecord) -> str:
 
     if record.group is None and not record.inner_calls:
         return NONE
-    calls = ", ".join(_code(c.channel) + ending(c) for c in sorted(record.inner_calls, key=lambda c: c.channel))
+    calls = ", ".join(sorted(_code(c.channel) + ending(c) for c in record.inner_calls))
     if record.group != record.channel or not calls:
         return f"group {record.group}, calls {calls or NONE}"
     return calls
 
 
 def _recipients(record: NotificationRecord) -> str:
+    """The recipients; without a group, each marked with its state unless it is sent."""
     named = sorted((recipient_name(r), r.kind is not RecipientKind.PERSON) for r in record.recipients)
-    return ", ".join(_code(name) if code else name for name, code in named) or NONE
+    marked = [
+        (_code(name) if code else name)
+        + ("" if record.group or (state := _state(record, name)) == Status.SENT else f" ({state})")
+        for name, code in named
+    ]
+    return ", ".join(marked) or NONE
+
+
+def _state(record: NotificationRecord, name: str) -> str:
+    """A recipient's state: how its calls under the group ended, a device reached twice showing it when one of them
+    arrived; the card's status for a call that shows no ending, unless the card is mixed, and without calls."""
+    endings = {ending(c).strip(" ()") or Status.SENT for c in record.inner_calls if device_name(c.channel) == name}
+    if Status.SENT in endings or not endings:
+        return record.status if record.status != Status.PARTIAL else Status.SENT
+    return Status.UNCONFIRMED if Status.UNCONFIRMED in endings else Status.FAILED
 
 
 def _by_recipient(record: NotificationRecord) -> str:
-    """The status for each recipient, as the tag tables write it: a phone's is that of its call under the group when
-    the tag replaced or withdrew it there, any other the card's; recipients with the same status together."""
-    ended = {}
-    for call in record.inner_calls:
-        if call.channel in PHONES and ending(call).strip(" ()") in (Status.REPLACED, Status.WITHDRAWN):
-            ended[person(call.channel).title()] = f"*{PANEL_TEXTS[f'status_{ending(call).strip(" ()")}']}*"
+    """The state of each recipient, as the tag tables write it; recipients in the same state together."""
     together: dict[str, list[str]] = {}
     for r in sorted(record.recipients, key=recipient_name):
         name = recipient_name(r)
-        together.setdefault(ended.get(name, _status(record)), []).append(
+        together.setdefault(_panel(_state(record, name)), []).append(
             name if r.kind is RecipientKind.PERSON else _code(name)
         )
-    return ", ".join(f"{', '.join(names)}: {status}" for status, names in together.items())
+    return ", ".join(f"{', '.join(names)}: {state}" for state, names in together.items())
 
 
 def _recorded(records: list[NotificationRecord], tags: bool) -> list[tuple[str, ...]]:
@@ -244,11 +350,12 @@ def _recorded(records: list[NotificationRecord], tags: bool) -> list[tuple[str, 
     for each recipient."""
     if tags:
         return [(_by_recipient(r),) for r in records]
-    return [(_code(r.channel), _under_group(r), _recipients(r), _status(r)) for r in records]
+    return [(_code(r.channel), _under_group(r), _recipients(r), _panel(r.status)) for r in records]
 
 
-def _status(record: NotificationRecord) -> str:
-    return f"*{PANEL_TEXTS[f'status_{record.status}']}*"
+def _panel(status: str) -> str:
+    """A status as the panel shows it."""
+    return f"*{PANEL_TEXTS[f'status_{status}']}*"
 
 
 def test_every_example_is_run_and_every_case_documented() -> None:
