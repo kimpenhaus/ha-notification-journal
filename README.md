@@ -11,7 +11,7 @@
 
 <p align="center">
   <a href="https://github.com/kimpenhaus/ha-notification-journal/releases"><img src="https://img.shields.io/github/v/release/kimpenhaus/ha-notification-journal" alt="Latest release"></a>
-  <img src="https://img.shields.io/badge/Home%20Assistant-2026.11%2B-41BDF5?logo=homeassistant&amp;logoColor=white" alt="Home Assistant 2026.11 or newer">
+  <img src="https://img.shields.io/badge/Home%20Assistant-2026.12%2B-41BDF5?logo=homeassistant&amp;logoColor=white" alt="Home Assistant 2026.12 or newer">
   <a href="https://github.com/kimpenhaus/ha-notification-journal/blob/main/LICENSE"><img src="https://img.shields.io/github/license/kimpenhaus/ha-notification-journal" alt="License"></a>
 </p>
 
@@ -55,7 +55,7 @@ Home Assistant forgets a notification the moment it is sent. Notification Journa
 
 ## Installation
 
-Notification Journal needs Home Assistant 2026.11 or newer.
+Notification Journal needs Home Assistant 2026.12 or newer.
 
 1. Open it in the Marketplace with the button above, or go to *Settings → Marketplace* and search for *Notification Journal*.
 2. *Install*: the setup opens right away, no restart needed.
