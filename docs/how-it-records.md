@@ -19,15 +19,27 @@ Every notify call is recorded by the same five rules, whatever kind of call it i
 
 | Rule | What it says |
 |------|--------------|
-| [Recipients](#recipients) | The recipients are who and what the notification reached, without what *Do not record* skips. |
-| [Groups](#groups) | Under a group are the calls it made, down to the devices it reached. |
-| [Skipped channels](#skipped-channels) | A call is not recorded only when nothing it reached is left. |
-| [Failures](#failures) | Errors count for each device: some failed is *Partly failed*, all failed is *Failed*, a push nobody confirmed is *Unconfirmed*. |
-| [Tags](#tags) | A tag acts on each phone the notification reached, without what *Do not record* skips; the notification is *Replaced* or *Withdrawn* once none of them shows it. |
+| [Recipients](#recipients) | The recipients are who and what the call went to. A notify entity it names that is unavailable counts too. |
+| [Groups](#groups) | Under a group are all the calls it made, down to the devices, also those of a group in it, `notify.notify` included. |
+| [Skipped channels](#skipped-channels) | What *Do not record* skips is left out. A call is recorded unless no device of it is left. |
+| [Failures](#failures) | Each device shows how its call ended: *sent*, *failed* when an error was reported for it, or *unconfirmed* when its push server answered too late, so it probably got it. |
+| [Tags](#tags) | A newer notification or `clear_notification` with the same tag replaces or withdraws the earlier ones on each phone it reached. It acts only where it arrived, and only on what the phone still shows: an earlier push that failed stays *failed*. |
 
-A call makes one notification, on the card with its **channel** (the action, or the notify entities Home Assistant sent it to), its **group** when it went to one notify group, the **calls under the group**, and its **recipients**. The examples below assume this made-up home:
+A call makes one notification, on the card with its **channel** (the action, or the notify entities the call lists, an old-style group's notify entities, or those its area, label or other target selects), its **group** when it went to one notify group, `notify.notify` or a notify group entity alone, the **calls under the group**, its **recipients**, and its **status**.
 
-- Alex and Sam, each with a person and a phone with the Companion app: `notify.mobile_app_alex` and `notify.mobile_app_sam`, and the app's own `notify.notify`, which reaches both phones.
+Each **device** of the notification (a phone, a notify entity, or another notify service such as a pager) has its own state: how its call ended, or what a tag did on it later. It is marked at the device's call under the group, *(failed)* for example, and without a group at the recipient; a device reached twice has the best of its calls' states, *sent* before *unconfirmed* before *failed*, and each call keeps its own mark. A tag acts on the device by that state. The status is the state the devices share:
+
+| The devices | Status |
+|-------------|--------|
+| all in the same state | That state: *Sent*, *Unconfirmed*, *Failed*, *Replaced* or *Withdrawn*. |
+| in different states | *Mixed*; each device shows its own. |
+| a button was tapped | *Answered*, whatever the devices' states. |
+
+A notification with a *failed* device counts as failed, also when its status is *Mixed*: see [Failures](#failures).
+
+The examples below assume this made-up home:
+
+- Alex and Sam, each with a person and a phone with the Companion app: `notify.mobile_app_alex` and `notify.mobile_app_sam`, the phones' notify entities `notify.alex_phone` and `notify.sam_phone`, and the app's own `notify.notify`, which reaches both phones.
 - Notify groups (the [group integration](https://www.home-assistant.io/integrations/group/#notify-groups)): `notify.family` (both phones), `notify.kids` (Sam's phone), `notify.house` (`notify.family` and `notify.kids`, so it reaches Sam's phone twice), `notify.everyone` (`notify.notify`) and `notify.staff` (Alex's phone and `notify.pager`, the action of a pager integration).
 - Notify entities `notify.kitchen_display`, `notify.hall_display` and `notify.tv`, all three in the area *Downstairs*, and the notify group entity `notify.displays` over the two displays.
 
@@ -35,22 +47,26 @@ In the examples, each row is one call: *Reaches* is what Home Assistant sends it
 
 ### Recipients
 
-The recipients are who and what the notification reached, as Home Assistant resolves the call's targets: a phone with the Companion app counts as its person (as the phone when no person has it), any other notify entity or action as itself, and a group as what it reaches. A notify entity can be named in a list or in a text separated by commas, in any case; `entity_id: all` is every notify entity that is available. What Home Assistant does not send to is no recipient and not in the channel: what an `exclude` block leaves out, an entity that is unavailable or does not exist, and the members of an old-style group (`group.…`) that are no notify entities.
+The recipients are who and what the call was sent to, as Home Assistant resolves its targets: a phone with the Companion app counts as its person (as the phone when no person has it), through its action or its notify entity; any other notify entity or action counts as itself, and a group as what it reaches. A notify entity can be named in a list or in a text separated by commas, in any case; `entity_id: all` is every notify entity that is available.
+
+A notify entity the call names that is unavailable or does not exist did not get it: Home Assistant leaves it out with only a warning, and the journal records it as a device that *failed*. The call names an entity when it lists it, or lists a group that has it as a member: an old-style group (`group.…`) or a notify group entity. An area, floor, label, Home Assistant device or `entity_id: all` selects entities instead, and selects only those that are available. These are no recipients and not in the channel: what an `exclude` block leaves out, an unavailable entity its area, floor, label, Home Assistant device or `entity_id: all` would include, and the members of an old-style group that are no notify entities.
 
 | Call | Reaches | Channel | Under the group | Recipients | Status |
 |------|---------|---------|-----------------|------------|--------|
 | `notify.mobile_app_alex` | Alex's phone | `notify.mobile_app_alex` | – | Alex | *Sent* |
 | `notify.send_message` to `notify.tv` | the TV | `notify.tv` | – | `notify.tv` | *Sent* |
 | `notify.send_message` to `notify.kitchen_display` and `notify.tv` | the kitchen display, the TV | `notify.kitchen_display, notify.tv` | – | `notify.kitchen_display`, `notify.tv` | *Sent* |
+| `notify.send_message` to `notify.alex_phone` and `notify.sam_phone` | Alex's phone, Sam's phone | `notify.alex_phone, notify.sam_phone` | – | Alex, Sam | *Sent* |
 | `notify.send_message` to the area *Downstairs*, `exclude` `notify.tv` | the kitchen display, the hall display | `notify.hall_display, notify.kitchen_display` | – | `notify.hall_display`, `notify.kitchen_display` | *Sent* |
-| `notify.send_message` to `notify.kitchen_display` and `notify.tv`, the TV unavailable | the kitchen display | `notify.kitchen_display` | – | `notify.kitchen_display` | *Sent* |
-| `notify.send_message` to `notify.tv`, the TV unavailable | nothing | not recorded | – | – | – |
+| `notify.send_message` to `notify.kitchen_display` and `notify.tv`, the TV unavailable | the kitchen display | `notify.kitchen_display, notify.tv` | – | `notify.kitchen_display`, `notify.tv` (failed) | *Mixed* |
+| `notify.send_message` to `notify.tv`, the TV unavailable | nothing | `notify.tv` | – | `notify.tv` (failed) | *Failed* |
+| `notify.send_message` to the area *Downstairs*, the TV unavailable | the kitchen display, the hall display | `notify.hall_display, notify.kitchen_display` | – | `notify.hall_display`, `notify.kitchen_display` | *Sent* |
 
 ### Groups
 
-A call to one notify group is one notification, with the group as its channel and its group. Under the group are the calls it made to its members, each as often as the group made it, nested groups included, so you see which devices it reached. What a group adds to a member's call counts for that member: its `target`, its tag.
+A call to one notify group is one notification, with the group as its channel and its group. Under the group are the calls it made to its members, each as often as the group made it, also those of the groups in it, so you see which devices it reached; the examples list them by name. What a group adds to a member's call counts for that member: its `target`, its tag.
 
-The Companion app's `notify.notify` counts as a group of the phones it reaches: every phone, or those its `target` names. As a member of a notify group, its phones are listed under that group. A notify group entity among several targets of one `notify.send_message` adds its members to the recipients, without calls of its own under it.
+The Companion app's `notify.notify` counts as a group of the phones it reaches: every phone, or those its `target` names. As a member of a notify group, its calls are under that group like those of any other group in it. A notify group entity among several targets of one `notify.send_message` adds its members to the recipients, without calls of its own under it.
 
 | Call | Reaches | Channel | Under the group | Recipients | Status |
 |------|---------|---------|-----------------|------------|--------|
@@ -58,15 +74,17 @@ The Companion app's `notify.notify` counts as a group of the phones it reaches: 
 | `notify.house` | Alex's phone once, Sam's phone twice (through `notify.family` and `notify.kids`) | `notify.house` | `notify.family`, `notify.kids`, `notify.mobile_app_alex`, `notify.mobile_app_sam`, `notify.mobile_app_sam` | Alex, Sam | *Sent* |
 | `notify.notify` | Alex's phone, Sam's phone | `notify.notify` | `notify.mobile_app_alex`, `notify.mobile_app_sam` | Alex, Sam | *Sent* |
 | `notify.notify` with `target` Sam's phone | Sam's phone | `notify.notify` | `notify.mobile_app_sam` | Sam | *Sent* |
-| `notify.everyone` | Alex's phone, Sam's phone (through `notify.notify`) | `notify.everyone` | `notify.mobile_app_alex`, `notify.mobile_app_sam` | Alex, Sam | *Sent* |
+| `notify.everyone` | Alex's phone, Sam's phone (through `notify.notify`) | `notify.everyone` | `notify.mobile_app_alex`, `notify.mobile_app_sam`, `notify.notify` | Alex, Sam | *Sent* |
 | `notify.send_message` to `notify.displays` | the kitchen display, the hall display | `notify.displays` | `notify.hall_display`, `notify.kitchen_display` | `notify.hall_display`, `notify.kitchen_display` | *Sent* |
 | `notify.send_message` to `notify.displays` and `notify.tv` | the kitchen display, the hall display, the TV | `notify.displays, notify.tv` | – | `notify.hall_display`, `notify.kitchen_display`, `notify.tv` | *Sent* |
-| `notify.family` with the text *Dinner* | Alex's phone, Sam's phone | `notify.family` | `notify.mobile_app_alex`, `notify.mobile_app_sam` | Alex, Sam | *Sent* |
+| `notify.family` with the text *Dinner*, each call a notification of its own | Alex's phone, Sam's phone | `notify.family` | `notify.mobile_app_alex`, `notify.mobile_app_sam` | Alex, Sam | *Sent* |
 | then `notify.mobile_app_alex` with the same text | Alex's phone | `notify.mobile_app_alex` | – | Alex | *Sent* |
 
 ### Skipped channels
 
-A channel listed under *Do not record* in the [configuration](configuration.md) is left out of the notification, and so is what the call reaches only through it: it is no recipient and no call under the group. The channel still names what Home Assistant sent to. A call is not recorded only when nothing it reached is left.
+An action or notify entity listed under *Do not record* in the [configuration](configuration.md) is left out of the notification, and so is what the call reaches only through it: it is no recipient and no call under the group, though the card's channel still names it. A call is not recorded when no device of it is left; a named notify entity that is unavailable is one, as under [Recipients](#recipients).
+
+A command to the Companion app, such as `clear_notification` with a tag, is no notification for the phones it reaches: it is recorded only with the other services that get it as text, such as a pager in a notify group, and not at all without them. `clear_notification` without a tag is no command and recorded like any other text.
 
 | Call | Skipped | Reaches | Channel | Under the group | Recipients | Status |
 |------|---------|---------|---------|-----------------|------------|--------|
@@ -75,74 +93,67 @@ A channel listed under *Do not record* in the [configuration](configuration.md) 
 | `notify.family` | the group | Alex's phone, Sam's phone | not recorded | – | – | – |
 | `notify.house` | Sam's phone, so `notify.kids` reaches no one left | Alex's phone once, Sam's phone twice | `notify.house` | `notify.family`, `notify.mobile_app_alex` | Alex | *Sent* |
 | `notify.send_message` to `notify.kitchen_display` and `notify.tv` | `notify.tv` | the kitchen display, the TV | `notify.kitchen_display, notify.tv` | – | `notify.kitchen_display` | *Sent* |
-
-## Import from the recorder
-
-On first setup it imports what Home Assistant's [recorder](https://www.home-assistant.io/integrations/recorder/) still holds (10 days by default): notify calls, spoken announcements, Telegram messages and the answers to buttons.
-
-> [!NOTE]
-> The automation or script that sent them comes from the recorded context. A notification an integration sent shows as unknown, and the bell's notifications from before are not in the recorder.
+| `notify.send_message` to `notify.kitchen_display` and `notify.tv`, the TV unavailable | the kitchen display | the kitchen display | `notify.kitchen_display, notify.tv` | – | `notify.tv` (failed) | *Failed* |
 
 ## Failures
 
-Errors count for each device a notification reached: a notification whose sending failed is *failed* with Home Assistant's error, and one that failed for some of its devices *partly failed*, with the error at each call that failed. Where the error comes from:
+Each device shows how its call ended, and the notification's status follows from them as under [Notify calls](#notify-calls). A notification with a *failed* device counts as failed: it fires `notification_journal_failed` and counts in *Failed today* and the statistics' *Failed*. An *unconfirmed* device does not. A button tapped on the notification makes its card *Answered*; its devices keep their own states, so a *failed* one still counts. Where the error comes from:
 
 | Where it fails | The error comes from |
 |----------------|----------------------|
 | An action in an automation or script | The action that raised it, as the automation's or script's trace shows; each notification gets the error of its own step, also when a `repeat` or `parallel` sends the same text several times. |
-| A push of the Companion app | What the Companion app logs when a push fails (push server unreachable, an error from it, rate limit), as it does not raise an error then; also when it sends the push through its push server because a [local push](https://companion.home-assistant.io/docs/notifications/notification-local/) went unconfirmed. When `notify.notify` cannot reach a phone at all (it has local push only and is not connected, or the app is just registering again), the error goes to that phone. |
+| A push of the Companion app | What the Companion app logs when a push fails (push server unreachable, an error from it, rate limit), as it does not raise an error then; also when it sends the push through its push server because the phone did not acknowledge a [local push](https://companion.home-assistant.io/docs/notifications/notification-local/). When `notify.notify` cannot reach a phone at all (it has local push only and is not connected, or the app is just registering again), the error goes to that phone. |
 | A member of a notify group | What the group logs for the member that failed. |
+| A notify entity the call names that is unavailable or does not exist | The journal itself: Home Assistant leaves it out with only a warning, see [Recipients](#recipients). |
 | An action called without waiting for it, as the [alert integration](https://www.home-assistant.io/integrations/alert/) does | What Home Assistant logs for the call that failed. |
-| An action called from the developer tools, a dashboard or the REST API | Nowhere: the error goes back only to whoever called it, and it leaves no trace to read. |
+| An action called from the developer tools, a dashboard or the REST API | For an error the action raises, nowhere: it goes back only to whoever called it, and it leaves no trace to read. What the Companion app or a notify group logs counts as above. |
 
 > [!WARNING]
 > Failed pushes of the Companion app and failed members of a notify group are read from what they log at *warning* and above. With their log level set higher (`logger:` in `configuration.yaml`), they stay *sent*.
 
-The Companion app waits 10 seconds for its push server to answer. When the answer comes later, it reports a timeout (it logs it, or raises it when the action or notify entity of one phone was called), although the push server may have passed the push on and the phone shown it. Such a push is *unconfirmed*, not failed:
+The Companion app waits 10 seconds for its push server to answer. When the answer comes later, it reports a timeout (its action and `notify.notify` log it, a phone's notify entity raises it), although the push server may have passed the push on and the phone shown it. Such a device is *unconfirmed*, with a note in place of the error.
 
-| Notification | Status |
-|--------------|--------|
-| Its push timed out | *Unconfirmed*, with a note in place of the error. |
-| A group whose members timed out, none failed | *Unconfirmed*, the note at each of those members. |
-| A group with a member that failed | *Partly failed*, or *failed* when every member failed; members that timed out show the note. |
-| One call to several notify entities that raised the timeout | *Failed*: Home Assistant reports one error for all of them, so another of them may have failed for sure. |
+One call to several notify entities, or to a notify group entity, raises only the first error, so whether the others failed too is unknown, even when the error's text names one of them: each of them is then *failed*, or *unconfirmed* when that error is the timeout. A named entity that was unavailable stays *failed*.
 
-In these examples, each call fails as its second column says:
+In these examples, each call fails as its second column says; an error a call raises is read from the automation it runs in:
 
 | Call | What fails | Channel | Under the group | Recipients | Status |
 |------|------------|---------|-----------------|------------|--------|
-| `notify.mobile_app_sam` | an error | `notify.mobile_app_sam` | – | Sam | *Failed* |
-| `notify.family` | an error for Sam's phone | `notify.family` | `notify.mobile_app_alex`, `notify.mobile_app_sam` (failed) | Alex, Sam | *Partly failed* |
+| `notify.mobile_app_sam` | an error | `notify.mobile_app_sam` | – | Sam (failed) | *Failed* |
+| `notify.family` | an error for Sam's phone | `notify.family` | `notify.mobile_app_alex`, `notify.mobile_app_sam` (failed) | Alex, Sam | *Mixed* |
 | `notify.family` | an error for both phones | `notify.family` | `notify.mobile_app_alex` (failed), `notify.mobile_app_sam` (failed) | Alex, Sam | *Failed* |
-| `notify.notify` | an error for Sam's phone | `notify.notify` | `notify.mobile_app_alex`, `notify.mobile_app_sam` (failed) | Alex, Sam | *Partly failed* |
-| `notify.everyone` | an error for Sam's phone | `notify.everyone` | `notify.mobile_app_alex`, `notify.mobile_app_sam` (failed) | Alex, Sam | *Partly failed* |
-| `notify.family` | a timeout for Sam's phone | `notify.family` | `notify.mobile_app_alex`, `notify.mobile_app_sam` (unconfirmed) | Alex, Sam | *Unconfirmed* |
-| `notify.family` | an error for Alex's phone, a timeout for Sam's | `notify.family` | `notify.mobile_app_alex` (failed), `notify.mobile_app_sam` (unconfirmed) | Alex, Sam | *Partly failed* |
-
-An unconfirmed notification fires no `notification_journal_failed` and does not count in *Failed today* or the statistics' *Failed*. A button tapped on it shows that it arrived: its card then says *Answered*.
+| `notify.notify` | an error for Sam's phone | `notify.notify` | `notify.mobile_app_alex`, `notify.mobile_app_sam` (failed) | Alex, Sam | *Mixed* |
+| `notify.everyone` | an error for Sam's phone | `notify.everyone` | `notify.mobile_app_alex`, `notify.mobile_app_sam` (failed), `notify.notify` | Alex, Sam | *Mixed* |
+| `notify.house` | an error for Sam's phone through `notify.kids` | `notify.house` | `notify.family`, `notify.kids`, `notify.mobile_app_alex`, `notify.mobile_app_sam`, `notify.mobile_app_sam` (failed) | Alex, Sam | *Sent* |
+| `notify.family` | a timeout for Sam's phone | `notify.family` | `notify.mobile_app_alex`, `notify.mobile_app_sam` (unconfirmed) | Alex, Sam | *Mixed* |
+| `notify.family` | a timeout for both phones | `notify.family` | `notify.mobile_app_alex` (unconfirmed), `notify.mobile_app_sam` (unconfirmed) | Alex, Sam | *Unconfirmed* |
+| `notify.family` | an error for Alex's phone, a timeout for Sam's | `notify.family` | `notify.mobile_app_alex` (failed), `notify.mobile_app_sam` (unconfirmed) | Alex, Sam | *Mixed* |
+| `notify.send_message` to `notify.sam_phone` | a timeout | `notify.sam_phone` | – | Sam (unconfirmed) | *Unconfirmed* |
+| `notify.send_message` to `notify.alex_phone` and `notify.sam_phone` | a timeout for Sam's phone | `notify.alex_phone, notify.sam_phone` | – | Alex (unconfirmed), Sam (unconfirmed) | *Unconfirmed* |
+| `notify.send_message` to `notify.kitchen_display` and `notify.tv` | an error for the TV | `notify.kitchen_display, notify.tv` | – | `notify.kitchen_display` (failed), `notify.tv` (failed) | *Failed* |
+| `notify.send_message` to `notify.displays` | an error for the kitchen display | `notify.displays` | `notify.hall_display` (failed), `notify.kitchen_display` (failed) | `notify.hall_display`, `notify.kitchen_display` | *Failed* |
+| `notify.send_message` to `notify.displays` | the kitchen display unavailable | `notify.displays` | `notify.hall_display`, `notify.kitchen_display` (failed) | `notify.hall_display`, `notify.kitchen_display` | *Mixed* |
 
 ## Tags
 
-The Companion app replaces a notification on a phone with a newer one of the same `tag`, and `message: clear_notification` with a `tag` removes it. The journal follows that for notifications to the Companion app that are still *sent* or *unconfirmed*:
+The Companion app replaces a notification on a phone with a newer one of the same `tag`, and `message: clear_notification` with a `tag` removes it. The journal follows that on each phone:
 
 | On the phones | In the journal |
 |---------------|----------------|
-| A newer notification with the same tag replaces it | The earlier one is *replaced* on that phone; once no phone it reached shows it, the notification is *replaced*, with the time and the automation, script or user that sent the newer one. Each update of a [live activity](https://companion.home-assistant.io/docs/notifications/live-activities/) replaces the one before in the same way. |
-| `clear_notification` with its tag removes it | It is *withdrawn* on that phone; once no phone it reached shows it, the notification is *withdrawn*, with the time and who sent the command. The command itself is recorded only when it also reaches another service, such as a group with a pager or a Telegram chat, which gets it as text. Without a tag it removes nothing on the phone and is recorded as it is. |
+| A newer notification with the same tag replaces it | It is *replaced* on that phone, with the time and the automation, script or user that sent the newer one. The newer one links to each notification it replaced. Each update of a [live activity](https://companion.home-assistant.io/docs/notifications/live-activities/) replaces the one before in the same way. |
+| `clear_notification` with its tag removes it | It is *withdrawn* on that phone, with the time and who sent the command. The command itself is recorded only as under [Skipped channels](#skipped-channels). |
 
-A click on the tag of a card shows every notification with that tag, so you can follow what replaced what.
+A click on the tag of a card shows every notification with that tag, so you can follow what replaced what. The rules in detail:
 
-The rules in detail:
-
-- A tag acts on the phones the notification reached, without a phone *Do not record* skips, and a tag a notify group adds for one member acts on that member's phones.
-- Under a group, the call to each phone the newer one or the command reaches is marked *replaced* or *withdrawn*. The notification keeps its status while another phone it reached still shows it, and takes the status of what removed it from the last one.
-- A failed, partly failed or answered notification keeps its status and the calls under its group theirs; tapping a button removes a notification from the phone anyway.
-- Other notify services keep every notification *sent*, tag or not, and a group counts only its phones with the Companion app. They show `clear_notification` as text and record it as it is; through a group, only with them, as the group's phones get it as a command.
-- A notification that reaches only skipped channels is not recorded and changes nothing in the journal, also not with a tag. A notification to a group is recorded without its skipped members, so a newer one with the same tag to the other members marks it *replaced*, although the skipped phone still shows it.
-- A newer notification or a `clear_notification` that fails after it was sent still counts: the earlier one stays *replaced* or *withdrawn*. A failed `clear_notification` is not recorded, so its error shows nowhere.
+- A tag acts on each phone the newer notification or the command reached, also through a group or a channel *Do not record* skips; a tag a notify group adds for one member acts on that member's phones.
+- On each of them it replaces or withdraws every earlier notification with that tag the phone still shows: one that is *sent* or *unconfirmed* there. One that is *failed* there was never shown and stays *failed*, so the notification still counts as failed.
+- It does not act on a phone the newer notification or the command failed for, as that phone still shows the earlier one. A push that timed out counts, as it probably arrived.
+- Each call counts for what happened when it was made, also when its error is reported later: a newer call that failed replaced nothing, and a phone the earlier call failed for stays *failed*.
+- Other notify services, such as the pager, show no tags: they keep their state, so a notification that also reached one is *Mixed* once its phones are replaced.
+- An answered notification stays *Answered*; a tag still acts on its phones like on any other, and the newer notification links to it.
 - While the first setup imports from the recorder, a notification sent live with a tag cannot replace the older ones the import has not reached yet; those stay *sent*.
 
-Every call in these examples carries the tag `door`. Each row is one call, with what the phones show after it and, for each notification of the example, its status for each of its recipients (the card keeps its status while one phone still shows it):
+Every call in these examples carries the tag `door`. Each row is one call, with what the phones show after it and, for each notification of the example, the state of each of its devices, which give its status:
 
 | Calls | Alex's phone shows | Sam's phone shows | First notification | Second notification |
 |-------|--------------------|-------------------|--------------------|---------------------|
@@ -154,11 +165,35 @@ Every call in these examples carries the tag `door`. Each row is one call, with 
 | then `notify.family` with *Door closed* | *Door closed* | *Door closed* | Alex, Sam: *Replaced* | Alex, Sam: *Sent* |
 | `notify.family` with *Door open*, Sam's phone skipped | *Door open* | *Door open* | Alex: *Sent* | – |
 | then `notify.mobile_app_alex` with *Door closed* | *Door closed* | *Door open* | Alex: *Replaced* | Alex: *Sent* |
+| `notify.mobile_app_sam` with *Door open*, `notify.kids` skipped | nothing | *Door open* | Sam: *Sent* | – |
+| then `notify.kids` with *Door closed* | nothing | *Door closed* | Sam: *Replaced* | not recorded |
+| `notify.family` with *Door open* | *Door open* | *Door open* | Alex, Sam: *Sent* | – |
+| then `notify.family` with *Door closed*, an error for Sam's phone | *Door closed* | *Door open* | Alex: *Replaced*, Sam: *Sent* | Alex: *Sent*, Sam: *Failed* |
+| then `clear_notification` through `notify.mobile_app_sam` | *Door closed* | nothing | Alex: *Replaced*, Sam: *Withdrawn* | Alex: *Sent*, Sam: *Failed* |
+| `notify.family` with *Door open*, an error for Sam's phone | *Door open* | nothing | Alex: *Sent*, Sam: *Failed* | – |
+| then `notify.family` with *Door closed* | *Door closed* | *Door closed* | Alex: *Replaced*, Sam: *Failed* | Alex, Sam: *Sent* |
+| `notify.family` with *Door open*, a timeout for Sam's phone | *Door open* | *Door open* | Alex: *Sent*, Sam: *Unconfirmed* | – |
+| then `notify.mobile_app_sam` with *Door closed* | *Door open* | *Door closed* | Alex: *Sent*, Sam: *Replaced* | Sam: *Sent* |
+| `notify.staff` with *Door open* | *Door open* | nothing | Alex, `notify.pager`: *Sent* | – |
+| then `notify.mobile_app_alex` with *Door closed* | *Door closed* | nothing | Alex: *Replaced*, `notify.pager`: *Sent* | Alex: *Sent* |
 | `notify.family` with *Door open* | *Door open* | *Door open* | Alex, Sam: *Sent* | – |
 | then `clear_notification` through `notify.notify` | nothing | nothing | Alex, Sam: *Withdrawn* | not recorded |
+| `notify.mobile_app_alex` with *Door open* | *Door open* | nothing | Alex: *Sent* | – |
+| then `clear_notification` through `notify.mobile_app_alex` | nothing | nothing | Alex: *Withdrawn* | not recorded |
+| then `notify.mobile_app_alex` with *Door open* | *Door open* | nothing | Alex: *Withdrawn* | Alex: *Sent* |
 | `notify.family` with *Door open* | *Door open* | *Door open* | Alex, Sam: *Sent* | – |
 | then `clear_notification` through `notify.staff` | nothing | *Door open* | Alex: *Withdrawn*, Sam: *Sent* | `notify.pager`: *Sent* |
+| `notify.family` with *Door open* | *Door open* | *Door open* | Alex, Sam: *Sent* | – |
+| then `notify.mobile_app_alex` with *Door closed* | *Door closed* | *Door open* | Alex: *Replaced*, Sam: *Sent* | Alex: *Sent* |
+| then `clear_notification` through `notify.mobile_app_sam` | *Door closed* | nothing | Alex: *Replaced*, Sam: *Withdrawn* | Alex: *Sent* |
 | `clear_notification` through `notify.family`, nothing sent before | nothing | nothing | not recorded | – |
+
+## Import from the recorder
+
+On first setup it imports what Home Assistant's [recorder](https://www.home-assistant.io/integrations/recorder/) still holds (10 days by default): notify calls, spoken announcements, Telegram messages and the answers to buttons.
+
+> [!NOTE]
+> The automation or script that sent them comes from the recorded context. A notification an integration sent shows as unknown, and the bell's notifications from before are not in the recorder.
 
 ## What it cannot know
 
@@ -167,16 +202,17 @@ Some of what happens to a notification never reaches Home Assistant, or reaches 
 | What happens | What the journal shows |
 |--------------|------------------------|
 | A notify entity is sent a tag, buttons or other data | Nothing of it: notify entities take only a title and a message, so a tag acts only through the phone's action. |
-| One call to several notify entities fails for some of them | The notification *failed*, with the first error: Home Assistant reports only that one. |
+| One call to several notify entities fails for some of them | Each of them *failed*, or *unconfirmed* when the error is a timeout, with the first error: Home Assistant reports only that one. |
 | An automation's or script's trace is gone before its run ended (it ran more often than its traces are kept) | *Sent*: the error was only in that trace. |
 | A run is stopped while its notify call runs (`mode: restart`, `script.turn_off`) | *Sent*: whether it went out is unknown. |
 | A user who may not control a notify entity calls `notify.send_message` on it | *Sent*, or *failed* with the error in an automation: Home Assistant refuses the call after it was announced. |
-| `notify.notify` gets a `target` that names no phone | The phones its other targets name: Home Assistant stops at the target it does not know. |
+| `notify.notify` gets a `target` that names no phone | The phones its other targets name, each *failed* in an automation: Home Assistant stops at the target it does not know and raises one error for the whole call. |
 | Two phones whose names give the same action (`Alex Phone` and `Alex-Phone`) | `notify.notify` reaches both, the journal lists the one the action belongs to. |
 | A critical notification on iOS, then a newer one or `clear_notification` with its tag | *Replaced* or *withdrawn*, although iOS keeps a critical notification and clears only the latest of a tag. |
 | The phone removes a notification by itself: after its `timeout`, when it is tapped (unless `sticky`), snoozed or swiped away, or the app is removed | Its status stays as it was. |
 | Another notify integration set up without a name provides `notify.notify` instead of the Companion app | That integration's action; only when the journal cannot tell which one provides it, the Companion app's phones. |
 | A command to the Companion app with a value it does not accept, which the phone then shows as a notification | Nothing: commands are not recorded. |
+| An action that does not exist, such as the action of a phone that was renamed | Nothing: Home Assistant rejects the call before it runs. |
 
 ## What it does not record
 
