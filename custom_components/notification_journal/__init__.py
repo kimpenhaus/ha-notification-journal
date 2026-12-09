@@ -12,6 +12,7 @@ from homeassistant.exceptions import ConfigEntryError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import async_track_time_interval
+from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.typing import ConfigType
 from homeassistant.util import dt as dt_util
 
@@ -108,12 +109,18 @@ async def async_setup_entry(hass: HomeAssistant, entry: NotificationJournalConfi
         raise
     entry.runtime_data = runtime
     if (before := entry.data.get(IMPORT_BEFORE)) is not None:
-        importing = entry.async_create_background_task(
-            hass,
-            _import(hass, entry, sources, dt_util.utc_from_timestamp(before), options),
-            "notification_journal import",
-        )
-        runtime.stop.append(importing.cancel)
+
+        @callback
+        def start_import(_: HomeAssistant) -> None:
+            # Once Home Assistant has started, so the notify entities and groups an old call named are there.
+            importing = entry.async_create_background_task(
+                hass,
+                _import(hass, entry, sources, dt_util.utc_from_timestamp(before), options),
+                "notification_journal import",
+            )
+            runtime.stop.append(importing.cancel)
+
+        runtime.stop.append(async_at_started(hass, start_import))
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
 
     async_register_panel(

@@ -423,6 +423,21 @@ async def test_send_message_to_an_area(hass: HomeAssistant) -> None:
     assert record.data is None
 
 
+async def test_send_message_to_none_still_reaches_its_area(hass: HomeAssistant) -> None:
+    runtime = await _setup(hass)
+    kitchen = ar.async_get(hass).async_create("Kitchen")
+    registry = er.async_get(hass)
+    display = registry.async_get_or_create("notify", "demo", "display", suggested_object_id="kitchen_display")
+    registry.async_update_entity(display.entity_id, area_id=kitchen.id)
+    hass.states.async_set(display.entity_id, "unknown", {"friendly_name": "Kitchen display"})
+    data = {"entity_id": "none", "area_id": kitchen.id, "message": "Tea"}
+
+    hass.bus.async_fire(EVENT_CALL_SERVICE, {"domain": "notify", "service": "send_message", "service_data": data})
+    await hass.async_block_till_done()
+
+    assert (await _only(runtime)).channel == display.entity_id
+
+
 async def test_excluded_group_drops_its_member_calls_too(hass: HomeAssistant, phones: list) -> None:
     runtime = await _setup(hass, **{CONF_EXCLUDED_CHANNELS: ["notify.family"]})
 
