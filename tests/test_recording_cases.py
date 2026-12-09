@@ -10,10 +10,11 @@ from typing import Any
 import pytest
 from homeassistant.core import HomeAssistant
 
-from custom_components.notification_journal.models import NotificationRecord, RecipientKind
+from custom_components.notification_journal.models import NotificationRecord, RecipientKind, Status
 
 from .home import (
     FAILED,
+    PHONES,
     TAG,
     TIMEOUT,
     async_action,
@@ -21,9 +22,10 @@ from .home import (
     async_setup_home,
     async_setup_journal,
     ending,
+    person,
     recipient_name,
 )
-from .recording_deviations import EXCLUDE, NOTIFY_IN_GROUP, UNAVAILABLE
+from .recording_deviations import CLEAR_IN_MIXED_GROUP, EXCLUDE, NOTIFY_IN_GROUP, TAG_PER_PHONE, UNAVAILABLE
 
 ROOT = Path(__file__).parent.parent
 DOC = ROOT / "docs" / "how-it-records.md"
@@ -179,7 +181,7 @@ CASES = {
     ),
     # Tags
     "`notify.family` with *Door open* / then `notify.mobile_app_alex` with *Door closed*": Case(
-        _action("family", **OPEN), _action("mobile_app_alex", **CLOSED)
+        _action("family", **OPEN), _action("mobile_app_alex", **CLOSED), deviation=TAG_PER_PHONE
     ),
     "`notify.family` with *Door open* / then `notify.family` with *Door closed*": Case(
         _action("family", **OPEN), _action("family", **CLOSED)
@@ -192,6 +194,9 @@ CASES = {
     ),
     "`notify.family` with *Door open* / then `clear_notification` through `notify.notify`": Case(
         _action("family", **OPEN), _action("notify", **CLEAR)
+    ),
+    "`notify.family` with *Door open* / then `clear_notification` through `notify.staff`": Case(
+        _action("family", **OPEN), _action("staff", **CLEAR), deviation=f"{TAG_PER_PHONE}; {CLEAR_IN_MIXED_GROUP}"
     ),
     "`clear_notification` through `notify.family`, nothing sent before": Case(_action("family", **CLEAR)),
 }
@@ -218,11 +223,27 @@ def _recipients(record: NotificationRecord) -> str:
     return ", ".join(_code(name) if code else name for name, code in named) or NONE
 
 
+def _by_recipient(record: NotificationRecord) -> str:
+    """The status for each recipient, as the tag tables write it: a phone's is that of its call under the group when
+    the tag replaced or withdrew it there, any other the card's; recipients with the same status together."""
+    ended = {}
+    for call in record.inner_calls:
+        if call.channel in PHONES and ending(call).strip(" ()") in (Status.REPLACED, Status.WITHDRAWN):
+            ended[person(call.channel).title()] = f"*{PANEL_TEXTS[f'status_{ending(call).strip(" ()")}']}*"
+    together: dict[str, list[str]] = {}
+    for r in sorted(record.recipients, key=recipient_name):
+        name = recipient_name(r)
+        together.setdefault(ended.get(name, _status(record)), []).append(
+            name if r.kind is RecipientKind.PERSON else _code(name)
+        )
+    return ", ".join(f"{', '.join(names)}: {status}" for status, names in together.items())
+
+
 def _recorded(records: list[NotificationRecord], tags: bool) -> list[tuple[str, ...]]:
-    """What the records hold, as the example tables write it: the card's cells, or for the tag examples only the
-    recipients and the status."""
+    """What the records hold, as the example tables write it: the card's cells, or for the tag examples the status
+    for each recipient."""
     if tags:
-        return [(f"{_recipients(r)}: {_status(r)}",) for r in records]
+        return [(_by_recipient(r),) for r in records]
     return [(_code(r.channel), _under_group(r), _recipients(r), _status(r)) for r in records]
 
 

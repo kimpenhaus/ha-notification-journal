@@ -23,12 +23,12 @@ Every notify call is recorded by the same five rules, whatever kind of call it i
 | [Groups](#groups) | Under a group are the calls it made, down to the devices it reached. |
 | [Skipped channels](#skipped-channels) | A call is not recorded only when nothing it reached is left. |
 | [Failures](#failures) | Errors count for each device: some failed is *Partly failed*, all failed is *Failed*, a push nobody confirmed is *Unconfirmed*. |
-| [Tags](#tags) | A tag acts on the phones the notification reached, without what *Do not record* skips. |
+| [Tags](#tags) | A tag acts on each phone the notification reached, without what *Do not record* skips; the notification is *Replaced* or *Withdrawn* once none of them shows it. |
 
 A call makes one notification, on the card with its **channel** (the action, or the notify entities Home Assistant sent it to), its **group** when it went to one notify group, the **calls under the group**, and its **recipients**. The examples below assume this made-up home:
 
 - Alex and Sam, each with a person and a phone with the Companion app: `notify.mobile_app_alex` and `notify.mobile_app_sam`, and the app's own `notify.notify`, which reaches both phones.
-- Notify groups (the [group integration](https://www.home-assistant.io/integrations/group/#notify-groups)): `notify.family` (both phones), `notify.kids` (Sam's phone), `notify.house` (`notify.family` and `notify.kids`, so it reaches Sam's phone twice) and `notify.everyone` (`notify.notify`).
+- Notify groups (the [group integration](https://www.home-assistant.io/integrations/group/#notify-groups)): `notify.family` (both phones), `notify.kids` (Sam's phone), `notify.house` (`notify.family` and `notify.kids`, so it reaches Sam's phone twice), `notify.everyone` (`notify.notify`) and `notify.staff` (Alex's phone and `notify.pager`, the action of a pager integration).
 - Notify entities `notify.kitchen_display`, `notify.hall_display` and `notify.tv`, all three in the area *Downstairs*, and the notify group entity `notify.displays` over the two displays.
 
 In the examples, each row is one call: *Reaches* is what Home Assistant sends it to, the columns after it what the card of its notification shows. A row that starts with *then* is a later call of the same example.
@@ -127,27 +127,27 @@ The Companion app replaces a notification on a phone with a newer one of the sam
 
 | On the phones | In the journal |
 |---------------|----------------|
-| A newer notification with the same tag replaces it | The earlier one is *replaced*, with the time and the automation, script or user that sent the newer one. Each update of a [live activity](https://companion.home-assistant.io/docs/notifications/live-activities/) replaces the one before in the same way. |
-| `clear_notification` with its tag removes it | It is *withdrawn*, with the time and who sent the command. The command itself is recorded only when it also reaches another service, such as a group with a Telegram chat, which gets it as text. Without a tag it removes nothing on the phone and is recorded as it is. |
+| A newer notification with the same tag replaces it | The earlier one is *replaced* on that phone; once no phone it reached shows it, the notification is *replaced*, with the time and the automation, script or user that sent the newer one. Each update of a [live activity](https://companion.home-assistant.io/docs/notifications/live-activities/) replaces the one before in the same way. |
+| `clear_notification` with its tag removes it | It is *withdrawn* on that phone; once no phone it reached shows it, the notification is *withdrawn*, with the time and who sent the command. The command itself is recorded only when it also reaches another service, such as a group with a pager or a Telegram chat, which gets it as text. Without a tag it removes nothing on the phone and is recorded as it is. |
 
 A click on the tag of a card shows every notification with that tag, so you can follow what replaced what.
 
 The rules in detail:
 
 - A tag acts on the phones the notification reached, without a phone *Do not record* skips, and a tag a notify group adds for one member acts on that member's phones.
-- Only when every phone the earlier notification reached is among those the newer one or the command reaches: a notification to a group keeps its status when only one member's phone gets the newer one, as it is still shown on the others.
-- A failed, partly failed or answered notification keeps its status; tapping a button removes a notification from the phone anyway.
-- Other notify services keep every notification *sent*, tag or not, and record `clear_notification` as it is; a group counts only its phones with the Companion app.
+- Under a group, the call to each phone the newer one or the command reaches is marked *replaced* or *withdrawn*. The notification keeps its status while another phone it reached still shows it, and takes the status of what removed it from the last one.
+- A failed, partly failed or answered notification keeps its status and the calls under its group theirs; tapping a button removes a notification from the phone anyway.
+- Other notify services keep every notification *sent*, tag or not, and a group counts only its phones with the Companion app. They show `clear_notification` as text and record it as it is; through a group, only with them, as the group's phones get it as a command.
 - A notification that reaches only skipped channels is not recorded and changes nothing in the journal, also not with a tag. A notification to a group is recorded without its skipped members, so a newer one with the same tag to the other members marks it *replaced*, although the skipped phone still shows it.
 - A newer notification or a `clear_notification` that fails after it was sent still counts: the earlier one stays *replaced* or *withdrawn*. A failed `clear_notification` is not recorded, so its error shows nowhere.
 - While the first setup imports from the recorder, a notification sent live with a tag cannot replace the older ones the import has not reached yet; those stay *sent*.
 
-Every call in these examples carries the tag `door`. Each row is one call, with what the phones show after it and the status each notification of the example has then:
+Every call in these examples carries the tag `door`. Each row is one call, with what the phones show after it and, for each notification of the example, its status for each of its recipients (the card keeps its status while one phone still shows it):
 
 | Calls | Alex's phone shows | Sam's phone shows | First notification | Second notification |
 |-------|--------------------|-------------------|--------------------|---------------------|
 | `notify.family` with *Door open* | *Door open* | *Door open* | Alex, Sam: *Sent* | – |
-| then `notify.mobile_app_alex` with *Door closed* | *Door closed* | *Door open* | Alex, Sam: *Sent* | Alex: *Sent* |
+| then `notify.mobile_app_alex` with *Door closed* | *Door closed* | *Door open* | Alex: *Replaced*, Sam: *Sent* | Alex: *Sent* |
 | `notify.family` with *Door open* | *Door open* | *Door open* | Alex, Sam: *Sent* | – |
 | then `notify.family` with *Door closed* | *Door closed* | *Door closed* | Alex, Sam: *Replaced* | Alex, Sam: *Sent* |
 | `notify.notify` with *Door open* | *Door open* | *Door open* | Alex, Sam: *Sent* | – |
@@ -156,6 +156,8 @@ Every call in these examples carries the tag `door`. Each row is one call, with 
 | then `notify.mobile_app_alex` with *Door closed* | *Door closed* | *Door open* | Alex: *Replaced* | Alex: *Sent* |
 | `notify.family` with *Door open* | *Door open* | *Door open* | Alex, Sam: *Sent* | – |
 | then `clear_notification` through `notify.notify` | nothing | nothing | Alex, Sam: *Withdrawn* | not recorded |
+| `notify.family` with *Door open* | *Door open* | *Door open* | Alex, Sam: *Sent* | – |
+| then `clear_notification` through `notify.staff` | nothing | *Door open* | Alex: *Withdrawn*, Sam: *Sent* | `notify.pager`: *Sent* |
 | `clear_notification` through `notify.family`, nothing sent before | nothing | nothing | not recorded | – |
 
 ## What it cannot know

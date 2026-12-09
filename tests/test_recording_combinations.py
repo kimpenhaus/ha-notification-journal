@@ -318,8 +318,11 @@ def _combinations() -> dict[str, Combination]:
             reaches = [_reach(*call) for call in calls]
             first_expected = _expected(reaches[0], skipped)
             phones = _tagged(reaches[0], skipped)
-            if first_expected and phones and phones <= _tagged(reaches[1], skipped):
-                first_expected = replace(first_expected, status=status)
+            gone = phones & _tagged(reaches[1], skipped)
+            if first_expected and gone:
+                marks = tuple(sorted(f"{c} ({status})" if c in gone else c for c in first_expected.calls))
+                first_status = status if gone == phones else first_expected.status
+                first_expected = replace(first_expected, calls=marks, status=first_status)
             # clear_notification is a command to the Companion app: only what is no phone gets it as a text.
             second_skipped = [*skipped, *PHONES] if status is Status.WITHDRAWN else skipped
             expected = [first_expected, _expected(reaches[1], second_skipped)]
