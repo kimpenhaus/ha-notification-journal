@@ -3,8 +3,8 @@
 Home Assistant keeps the error of each step in the trace of the run; every notification sent by an automation or script
 carries the key and run of that trace. The journal takes note of the run when a source records the notification, before
 the action runs, and reads the trace whenever the automation or script writes its state, at the start and end of each
-run. The Companion app's timeout waiting for its push server, raised by a call that reached one of its phones, leaves the
-notification unconfirmed instead, as the push may have arrived; an error notify.send_message raised is each of its
+run. The Companion app's timeout waiting for its push server, raised by a call that reached one of its phones, leaves
+the notification unconfirmed instead, as the push may have arrived; an error notify.send_message raised is each of its
 devices'. Each failed step is used once; a run is forgotten once its trace
 reads stopped, which Home Assistant marks a moment after the last state was written, so at a later check, or after a
 day.
