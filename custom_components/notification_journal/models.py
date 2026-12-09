@@ -24,6 +24,11 @@ def timed_out(error: str | None) -> bool:
     return bool(error) and error.startswith(PUSH_TIMEOUT)
 
 
+ABSENT = "Referenced entities "
+"""How Home Assistant's warning for an entity it left out, missing or unavailable, begins: the error of such a
+device."""
+
+
 def can_replace(error: str | None, unconfirmed: bool, new_unconfirmed: bool) -> bool:
     """Whether a new error takes the place of an error: where there is none, or a failure where one went unconfirmed."""
     return error is None or (unconfirmed and not new_unconfirmed)
@@ -109,7 +114,8 @@ class Origin:
 
 @dataclass(slots=True)
 class Call:
-    """One call of a notify action, the call itself or one a group made for its members."""
+    """One call of a notify action: one a group made for its members, the call itself, or for a call without a group to
+    several notify entities the call to each, which keeps that device's state."""
 
     channel: str
     recipients: list[Recipient]

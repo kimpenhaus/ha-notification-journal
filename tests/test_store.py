@@ -9,6 +9,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
 
 from custom_components.notification_journal.models import (
+    ABSENT,
     Answer,
     Call,
     NotificationRecord,
@@ -391,3 +392,29 @@ async def test_a_device_reached_again_and_sent_is_sent(store: NotificationStore)
 
     record = await store.async_get("family")
     assert (record.status, record.counts_as) == (Status.SENT, None)
+
+
+async def test_an_error_raised_for_entities_spares_the_others_once_one_failed(store: NotificationStore) -> None:
+    def calls(error: str) -> list[Call]:
+        return [Call("notify.tv", [], "c1", error=error), Call("notify.display", [], "c2")]
+
+    store.add(
+        _record("raised", "x", [], channel="notify.tv,notify.display", inner_calls=calls("Error"), status=Status.MIXED)
+    )
+    store.add(
+        _record(
+            "absent",
+            "x",
+            [],
+            channel="notify.tv,notify.display",
+            inner_calls=calls(f"{ABSENT}notify.tv"),
+            status=Status.MIXED,
+        )
+    )
+    for record_id in ("raised", "absent"):
+        store.mark_failed(record_id, None, "Bad request", each=True)
+    await store.async_flush()
+
+    raised, absent = await store.async_get("raised"), await store.async_get("absent")
+    assert [call.error for call in raised.inner_calls] == ["Error", None]
+    assert [call.error for call in absent.inner_calls] == [f"{ABSENT}notify.tv", "Bad request"]

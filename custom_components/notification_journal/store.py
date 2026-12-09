@@ -24,6 +24,7 @@ from homeassistant.util import dt as dt_util
 
 from .const import INTEGRATION_KEY_PREFIX
 from .models import (
+    ABSENT,
     EVERYONE,
     Answer,
     Call,
@@ -849,8 +850,11 @@ class NotificationStore:
             if found is None:
                 return {}
             marked = [found]
-        elif not can_replace(record_error, record_unconfirmed, unconfirmed) or any(c.failed for c in devices):
-            # Once a device failed, an error raised for the whole call is that device's, raised once for all.
+        elif not can_replace(record_error, record_unconfirmed, unconfirmed) or any(
+            c.failed and not (each and (c.error or "").startswith(ABSENT)) for c in devices
+        ):
+            # Once a device failed, an error raised for the whole call is that device's, raised once for all; but not
+            # one notify.send_message left out, which raised nothing.
             return {}
         else:
             record_error, record_unconfirmed = error, unconfirmed
