@@ -7,7 +7,7 @@
 - User docs: `README.md` and the pages in `docs/` (index `docs/README.md`); how to write them and render their screenshots: the skill `user-docs` (`.claude/skills/user-docs/SKILL.md`).
 - Database schema: `SCHEMA` in `store.py` is the current state for a new database; a change raises `SCHEMA_VERSION` and adds a step to `MIGRATIONS` (from the previous version), with a test in `tests/test_migrations.py`.
 - `strings.json` is the source of the integration's texts; `translations/en.json` is a copy of it and `translations/de.json` has the same keys; other languages come from Crowdin (`crowdin.yml`, workflow `crowdin`, *CI and releases* in `DEVELOPMENT.md`) and may leave keys out, and Home Assistant shows those in English. Its `config.step.user.title` is also the panel's name in the sidebar. `tests/test_translations.py` checks the keys and placeholders of both the integration's and the panel's translations.
-- Target the Home Assistant version in `hacs.json` and newer, Python 3.14. The tests run against the Home Assistant release that `pytest-homeassistant` pins; its version is that release's.
+- Target the Home Assistant version in `hacs.json` and newer, Python 3.14. The tests run against the Home Assistant release that `pytest-homeassistant` pins (its version is that release's), and in CI once more against the one in `hacs.json` (`scripts/install-test-requirements.sh minimum`).
 
 ## Commands
 

@@ -11,13 +11,19 @@ permissions:
 
 jobs:
   tests:
+    name: tests${{ matrix.home-assistant == 'minimum' && ' on the minimum Home Assistant' || '' }}
     runs-on: ubuntu-latest
     container: python:3.14.10-slim@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604
+    strategy:
+      fail-fast: false
+      matrix:
+        home-assistant: [pinned, minimum]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Install
-        run: scripts/install-test-requirements.sh
+        run: scripts/install-test-requirements.sh ${{ matrix.home-assistant }}
       - name: Lint
+        if: matrix.home-assistant == 'pinned'
         run: ruff check . && ruff format --check .
       - name: Tests
         run: python -m pytest

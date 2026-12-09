@@ -3,7 +3,7 @@
 Install Notification Journal from the Marketplace and set it up once: from then on, the panel in the sidebar fills with every notification your home sends.
 
 > [!IMPORTANT]
-> Notification Journal needs Home Assistant 2026.11 or newer.
+> Notification Journal needs Home Assistant 2026.12 or newer.
 
 ## Installation
 
