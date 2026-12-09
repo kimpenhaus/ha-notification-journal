@@ -17,6 +17,7 @@
   "status_open": "Open",
   "status_answered": "Answered",
   "someone": "Someone",
+  "status_count": "{status}: {count}",
   "status_note": "{status} {time}",
   "status_note_by": "{status} {time} by {name}",
   "origin_all": "Every origin",

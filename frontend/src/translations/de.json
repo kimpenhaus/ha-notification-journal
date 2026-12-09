@@ -17,6 +17,7 @@
   "status_answered": "Beantwortet",
   "someone": "Jemand",
   "status_open": "Offen",
+  "status_count": "{status}: {count}",
   "status_note": "{status} {time}",
   "status_note_by": "{status} {time} von {name}",
   "origin_all": "Jeder Auslöser",
