@@ -101,7 +101,7 @@ async def test_failed_push_fails_the_notification(hass: HomeAssistant) -> None:
     assert (record.status, record.error) == (Status.FAILED, "Error sending notification to Anna's phone")
 
 
-async def test_failed_member_fails_the_group_in_part(hass: HomeAssistant) -> None:
+async def test_failed_member_makes_the_group_mixed(hass: HomeAssistant) -> None:
     _phone(hass, "phone_anna", "Anna's phone", FAILED)
     _phone(hass, "phone_ben", "Ben's phone")
     await _family(hass)
@@ -109,7 +109,7 @@ async def test_failed_member_fails_the_group_in_part(hass: HomeAssistant) -> Non
 
     (record,) = await _on_low_level(hass, runtime, {"action": "notify.family", "data": {"message": "Level low"}})
 
-    assert record.status == Status.PARTIAL
+    assert record.status == Status.MIXED
 
 
 async def test_bell_dismissed_by_the_automation_names_it(hass: HomeAssistant) -> None:

@@ -197,15 +197,11 @@ CASES = {
     ),
     # Failures
     "`notify.mobile_app_sam` · an error": Case(_action("mobile_app_sam"), failing={SAMS_PHONE: FAILED}),
-    "`notify.family` · an error for Sam's phone": Case(
-        _action("family"), failing={SAMS_PHONE: FAILED}, deviation=PER_DEVICE
-    ),
+    "`notify.family` · an error for Sam's phone": Case(_action("family"), failing={SAMS_PHONE: FAILED}),
     "`notify.family` · an error for both phones": Case(
         _action("family"), failing={ALEXS_PHONE: FAILED, SAMS_PHONE: FAILED}
     ),
-    "`notify.notify` · an error for Sam's phone": Case(
-        _action("notify"), failing={SAMS_PHONE: FAILED}, deviation=PER_DEVICE
-    ),
+    "`notify.notify` · an error for Sam's phone": Case(_action("notify"), failing={SAMS_PHONE: FAILED}),
     "`notify.everyone` · an error for Sam's phone": Case(
         _action("everyone"), failing={SAMS_PHONE: FAILED}, deviation=f"{NOTIFY_IN_GROUP}; {PER_DEVICE}"
     ),
@@ -219,7 +215,7 @@ CASES = {
         _action("family"), failing={ALEXS_PHONE: TIMEOUT, SAMS_PHONE: TIMEOUT}
     ),
     "`notify.family` · an error for Alex's phone, a timeout for Sam's": Case(
-        _action("family"), failing={ALEXS_PHONE: FAILED, SAMS_PHONE: TIMEOUT}, deviation=PER_DEVICE
+        _action("family"), failing={ALEXS_PHONE: FAILED, SAMS_PHONE: TIMEOUT}
     ),
     "`notify.send_message` to `notify.sam_phone` · a timeout": Case(
         _send_message("notify.sam_phone", automation=True), failing={"notify.sam_phone": TIMEOUT}
@@ -330,7 +326,7 @@ def _state(record: NotificationRecord, name: str) -> str:
     arrived; the card's status for a call that shows no ending, unless the card is mixed, and without calls."""
     endings = {ending(c).strip(" ()") or Status.SENT for c in record.inner_calls if device_name(c.channel) == name}
     if Status.SENT in endings or not endings:
-        return record.status if record.status != Status.PARTIAL else Status.SENT
+        return record.status if record.status != Status.MIXED else Status.SENT
     return Status.UNCONFIRMED if Status.UNCONFIRMED in endings else Status.FAILED
 
 

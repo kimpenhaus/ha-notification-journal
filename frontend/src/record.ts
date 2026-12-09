@@ -142,7 +142,7 @@ function statusNote(text: string): TemplateResult {
 }
 
 function failed(record: NotificationRecord): boolean {
-  return record.status === "failed" || record.status === "partial";
+  return record.status === "failed" || record.status === "mixed";
 }
 
 function errorLine(text: string, extra = ""): TemplateResult {
@@ -739,7 +739,7 @@ export class NotificationJournalRecord extends LitElement {
         : nothing;
     }
     const again = failed(record);
-    const tone = again ? record.status : "";
+    const tone = again ? "failed" : "";
     const sending = this._resend === "sending";
     let question = localize("confirm_send_again");
     let hint: string | undefined;
@@ -910,10 +910,10 @@ export class NotificationJournalRecord extends LitElement {
       .card.answered {
         --status-color: var(--success-color);
       }
-      .card.failed {
+      .card.failed,
+      .card.mixed {
         --status-color: var(--error-color);
       }
-      .card.partial,
       .card.unconfirmed {
         --status-color: var(--warning-color);
       }
@@ -1486,10 +1486,6 @@ export class NotificationJournalRecord extends LitElement {
       .send.failed,
       .confirm.failed {
         --send-color: var(--error-color);
-      }
-      .send.partial,
-      .confirm.partial {
-        --send-color: var(--warning-color);
       }
       .send > button {
         border-radius: 17px;

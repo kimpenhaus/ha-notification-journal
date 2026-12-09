@@ -47,7 +47,7 @@ The status filter on *Failed*: a group notification that reached one phone and n
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="screenshots/failed-default-light.png">
-  <img src="screenshots/failed-default-dark.png" alt="A partly failed notification" width="720">
+  <img src="screenshots/failed-default-dark.png" alt="A group notification that failed on one phone" width="720">
 </picture>
 
 ## Send to others

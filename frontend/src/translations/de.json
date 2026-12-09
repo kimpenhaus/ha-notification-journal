@@ -9,7 +9,7 @@
   "status_sent": "Gesendet",
   "status_delivered": "Zugestellt",
   "status_failed": "Fehlgeschlagen",
-  "status_partial": "Teilweise fehlgeschlagen",
+  "status_mixed": "Je nach Gerät",
   "status_unconfirmed": "Unbestätigt",
   "status_dismissed": "Verworfen",
   "status_replaced": "Ersetzt",

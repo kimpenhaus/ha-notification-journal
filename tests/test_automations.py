@@ -130,7 +130,7 @@ async def test_failed_event_names_what_failed(hass: HomeAssistant, hass_admin_us
     await _settle(hass, runtime)
 
     assert len(events) == 1
-    assert events[0].data["status"] == "partial"
+    assert events[0].data["status"] == "mixed"
     assert events[0].data["failed_calls"] == [{"channel": "notify.phone_ben", "error": "push failed"}]
 
 

@@ -1,5 +1,4 @@
-export type Status =
-  "sent" | "delivered" | "failed" | "partial" | "unconfirmed" | "dismissed" | "replaced" | "withdrawn";
+export type Status = "sent" | "delivered" | "failed" | "mixed" | "unconfirmed" | "dismissed" | "replaced" | "withdrawn";
 /** What the list can be limited to by status: failed in whole or in part, unconfirmed, or answered. */
 export type StatusFilter = "failed" | "unconfirmed" | "answered";
 export type RecipientKind = "person" | "entity" | "channel" | "everyone" | "speaker" | "chat";

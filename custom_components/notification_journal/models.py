@@ -46,9 +46,11 @@ class Status(StrEnum):
 
     SENT = "sent"
     DELIVERED = "delivered"
+    """Set by nothing yet: kept for a delivery confirmation from the Companion app."""
     FAILED = "failed"
-    PARTIAL = "partial"
-    """Some of the members of a group failed, the others were sent or went unconfirmed."""
+    MIXED = "mixed"
+    """Its devices are in different states: some of the members of a group failed, the others were sent or went
+    unconfirmed."""
     UNCONFIRMED = "unconfirmed"
     """The push server did not confirm a push in time, for the notification or a member of its group; none failed."""
     DISMISSED = "dismissed"
