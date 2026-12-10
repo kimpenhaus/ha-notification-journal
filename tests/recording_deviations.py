@@ -2,10 +2,6 @@
 examples of tests/test_recording_cases.py name it, and the combinations of tests/test_recording_combinations.py are
 listed under it by the building blocks they contain (the parts of their name). The fix removes it."""
 
-NOTIFY_IN_GROUP = "issue #230, decision 7 (fix): notify.notify in a group is nested under it, with its phones"
-SEND_MESSAGE_IN_GROUP = "issue #230, decision 8 (fix): a group member send_message is a call of the group"
-TAG_FROM_GROUP = "issue #230, decision 11 (fix): a tag a group adds for a member counts"
-MEMBER_ERROR = "issue #230, decision 14 (fix): read what a notify group logs for a member that failed"
 CLEAR_IN_MIXED_GROUP = (
     "issue #230, decision 28 (fix): clear_notification through a notify group is recorded only with what gets it as"
     " text"
@@ -59,52 +55,6 @@ _TAG_PER_PHONE = (
 )
 
 DEVIATIONS: dict[str, list[tuple[str, ...]]] = {
-    NOTIFY_IN_GROUP: [
-        ("clear_notification via notify.everyone",),
-        ("notify.everyone", "Alex's phone skipped"),
-        ("notify.everyone", "Sam's phone skipped"),
-        ("notify.everyone", "both displays skipped"),
-        ("notify.everyone", "both phones skipped"),
-        ("notify.everyone", "nothing skipped"),
-        ("notify.everyone", "notify.displays skipped"),
-        ("notify.everyone", "notify.everywhere skipped"),
-        ("notify.everyone", "notify.family skipped"),
-        ("notify.everyone", "notify.kids skipped"),
-        ("notify.everyone", "notify.tv skipped"),
-        ("notify.everyone", "the hall display skipped"),
-        ("notify.everyone", "the pager skipped"),
-        ("notify.everyone, tag",),
-        ("then notify.everyone, tag",),
-    ],
-    SEND_MESSAGE_IN_GROUP: [
-        ("notify.lounge",),
-    ],
-    TAG_FROM_GROUP: [
-        ("clear_notification via notify.alarm",),
-        ("notify.alarm, tag", "clear_notification via notify.alarm"),
-        ("notify.alarm, tag", "clear_notification via notify.everyone"),
-        ("notify.alarm, tag", "clear_notification via notify.family"),
-        ("notify.alarm, tag", "clear_notification via notify.house"),
-        ("notify.alarm, tag", "clear_notification via notify.mobile_app_alex"),
-        ("notify.alarm, tag", "clear_notification via notify.notify"),
-        ("notify.alarm, tag", "clear_notification via notify.staff"),
-        ("notify.alarm, tag", "then notify.alarm, tag"),
-        ("notify.alarm, tag", "then notify.everyone, tag"),
-        ("notify.alarm, tag", "then notify.family, tag"),
-        ("notify.alarm, tag", "then notify.house, tag"),
-        ("notify.alarm, tag", "then notify.mobile_app_alex, tag"),
-        ("notify.alarm, tag", "then notify.notify, tag"),
-        ("notify.alarm, tag", "then notify.staff, tag"),
-        ("notify.everyone, tag", "then notify.alarm, tag"),
-        ("notify.family, tag", "then notify.alarm, tag", "Sam's phone skipped"),
-        ("notify.house, tag", "then notify.alarm, tag", "Sam's phone skipped"),
-        ("notify.mobile_app_alex, tag", "then notify.alarm, tag"),
-        ("notify.notify, tag", "then notify.alarm, tag", "Sam's phone skipped"),
-        ("notify.staff, tag", "then notify.alarm, tag"),
-    ],
-    MEMBER_ERROR: [
-        ("notify.staff", "the pager fails"),
-    ],
     CLEAR_IN_MIXED_GROUP: [
         ("clear_notification via notify.staff",),
     ],
@@ -117,7 +67,21 @@ DEVIATIONS: dict[str, list[tuple[str, ...]]] = {
         ("Sam's phone fails then", "clear_notification via notify.mobile_app_sam"),
         ("Sam's phone fails then", "clear_notification via notify.notify"),
         ("Sam's phone fails then", "clear_notification via notify.notify to Sam"),
-        ("Sam's phone fails then", "notify.everyone, tag"),
+        # notify.everyone first: of the later calls to Sam's phone alone, only a new notification already passes.
+        *[
+            ("Sam's phone fails then", "notify.everyone, tag", then)
+            for then in (
+                "clear_notification via notify.mobile_app_sam",
+                "clear_notification via notify.notify to Sam",
+                "clear_notification via notify.kids",
+                "then notify.notify, tag",
+                "clear_notification via notify.notify",
+                "then notify.family, tag",
+                "clear_notification via notify.family",
+                "then notify.everyone, tag",
+                "clear_notification via notify.everyone",
+            )
+        ],
         ("Sam's phone fails then", "notify.kids, tag"),
         ("Sam's phone fails then", "notify.mobile_app_sam, tag"),
         ("Sam's phone fails then", "notify.notify to Sam, tag"),

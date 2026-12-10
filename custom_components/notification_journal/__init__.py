@@ -208,7 +208,7 @@ def _start(
     stop.append(async_track_time_interval(hass, _purge, PURGE_INTERVAL))
     excluded = {qualify_channel(channel) for channel in options[CONF_EXCLUDED_CHANNELS]}
     if options[CONF_RECORD_NOTIFY]:
-        stop.append(watch_failures(hass, store))
+        stop.append(watch_failures(hass, store, excluded))
     stop.append(RunWatcher(hass, store).start())
     sources: list[EventSource] = []
     for option, source in (

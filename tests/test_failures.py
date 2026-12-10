@@ -6,6 +6,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from homeassistant.core import HomeAssistant, ServiceCall
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import MockConfigEntry, async_capture_events
 
@@ -275,4 +276,26 @@ async def test_a_late_error_goes_to_the_device_its_message_ends_with(hass: HomeA
         "iPhone": "record-mobile_app_iphone",
         "iPhone 15": "record-mobile_app_iphone_15",
         "My iPhone 15": "record-mobile_app_my_iphone_15",
+    }
+
+
+async def test_a_member_a_group_could_not_reach_fails(hass: HomeAssistant) -> None:
+    async def rejects(call: ServiceCall) -> None:
+        raise HomeAssistantError("The pager is offline")
+
+    hass.services.async_register("notify", "pager", rejects)
+    _phone(hass, "phone_anna")
+    group = {"platform": "group", "name": "staff", "services": [{"action": a} for a in ("phone_anna", "pager", "gone")]}
+    assert await async_setup_component(hass, "notify", {"notify": [group]})
+    await hass.async_block_till_done()
+    runtime = await _setup(hass)
+
+    record = await _send(hass, runtime, "staff")
+
+    # The pager raised, and notify.gone does not exist, so it made no call: the group logs both, and both fail.
+    assert record.status == Status.MIXED
+    assert {call.channel: bool(call.error) for call in record.inner_calls} == {
+        "notify.phone_anna": False,
+        "notify.pager": True,
+        "notify.gone": True,
     }
