@@ -97,6 +97,8 @@ class _GroupCall:
     """A notify group entity calls its members in its own context, a legacy group in a new one."""
     closes: tuple[TagClose, ...] = ()
     """What the call's tags ended, undone on a member's phone its push fails for."""
+    command_only: frozenset[str] = frozenset()
+    """As in `SentCall`, for what the member calls log."""
 
 
 class _GroupReach(NamedTuple):
@@ -265,19 +267,26 @@ class NotifySource:
             self._fail_absent(record.id, devices)
         closes = self._close_tags(event, tags, withdraw=withdraw, record=record)
         record_id = record.id if record is not None else None
-        attached, command_only = self._attached(group_calls, service, channels, data, companion if withdraw else None)
+        attached, command_only = self._attached(
+            group_calls if one_group and record is not None else None,
+            service,
+            channels,
+            data,
+            companion if withdraw else None,
+        )
         _track(record_id, channels, event, phones or (), closes=closes, command_only=command_only)
         if group_calls is not None:
             self._groups.append(
                 _GroupCall(
                     record_id=record_id,
                     members=group_calls.calls,
-                    attached=attached if one_group else Counter(),
+                    attached=attached,
                     context_id=event.context.id,
                     message=message,
                     started=event.time_fired_timestamp,
                     entity_group=service == SEND_MESSAGE,
                     closes=closes,
+                    command_only=command_only,
                 )
             )
 
@@ -295,15 +304,16 @@ class NotifySource:
         data: dict[str, Any],
         companion: frozenset[str] | None,
     ) -> tuple[Counter[str], frozenset[str]]:
-        """The member calls the record holds when the call has one group, and the channels that get it only as a
-        command: for `clear_notification` (`companion` given) the phones and the groups that reach only phones."""
+        """The member calls of the record (`reach` only for a recorded call with one group), and the channels that get
+        it only as a command: for `clear_notification` (`companion` given) the phones and the groups that reach only
+        phones."""
         if reach is None:
             return Counter(), frozenset()
         if companion is None:
             return reach.recorded, frozenset()
-        # The same groups walked again with the phones skipped; it finds them again, so `or` never applies.
-        text = (self._group_calls(service, channels, data, skip=companion) or reach).recorded
-        return text, companion | (reach.calls.keys() - text.keys())
+        text = self._group_calls(service, channels, data, skip=companion)
+        recorded = text.recorded if text is not None else Counter()
+        return recorded, companion | (reach.calls.keys() - recorded.keys())
 
     def _channels(self, service: str, data: dict[str, Any]) -> list[str]:
         """Return the legacy action, or the notify entities a send_message call targets as Home Assistant reads them:
@@ -373,7 +383,8 @@ class NotifySource:
         parent.members.subtract(channels)
         attached = [channel for channel in channels if parent.attached[channel] > 0]
         if parent.record_id is None or not attached:
-            _track(None, channels, event, self._companion_phones(service, event), closes=parent.closes)
+            if parent.closes:
+                _track(None, channels, event, self._companion_phones(service, event), closes=parent.closes)
             return
         parent.attached.subtract(attached)
         for channel in attached:
@@ -386,7 +397,7 @@ class NotifySource:
             self._store.add_inner_call(
                 parent.record_id, self._member_call(event, phone.removeprefix(NOTIFY_PREFIX), phone)
             )
-        _track(parent.record_id, channels, event, phones, closes=parent.closes)
+        _track(parent.record_id, channels, event, phones, closes=parent.closes, command_only=parent.command_only)
 
     def _companion_phones(self, service: str, event: Event) -> list[str]:
         """The phones a member call of the Companion app's own action sends to, without the skipped ones."""

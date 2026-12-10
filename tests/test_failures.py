@@ -391,6 +391,37 @@ async def test_a_group_of_phones_that_fails_with_clear_notification_is_no_device
     assert clear.status == Status.SENT
 
 
+async def test_a_phone_a_nested_group_could_not_reach_with_clear_notification_is_no_device_of_it(
+    hass: HomeAssistant,
+) -> None:
+    for name in ("phone_anna", "pager", "tv"):
+        _phone(hass, name)
+    hass.data.setdefault("notify_services", {}).setdefault("mobile_app", []).append(
+        SimpleNamespace(registered_targets={"phone_anna": "webhook-anna"})
+    )
+    groups = [
+        {"platform": "group", "name": "staff", "services": [{"action": "phone_anna"}, {"action": "pager"}]},
+        {"platform": "group", "name": "house", "services": [{"action": "staff"}, {"action": "tv"}]},
+    ]
+    assert await async_setup_component(hass, "notify", {"notify": groups})
+    await hass.async_block_till_done()
+    runtime = await _setup(hass)
+    tagged = {"message": "Dinner", "data": {"tag": "dinner"}}
+    await hass.services.async_call("notify", "house", tagged, blocking=True)
+
+    async def unreachable(call: ServiceCall) -> None:
+        raise HomeAssistantError("Anna's phone is not connected")
+
+    hass.services.async_register("notify", "phone_anna", unreachable)
+    await hass.services.async_call("notify", "house", {**tagged, "message": "clear_notification"}, blocking=True)
+    await hass.async_block_till_done()
+    await runtime.store.async_flush()
+
+    clear, _ = (await runtime.store.async_query(Query())).records
+    assert clear.status == Status.SENT
+    assert {call.channel for call in clear.inner_calls} == {"notify.staff", "notify.pager", "notify.tv"}
+
+
 def test_a_failure_reopens_only_what_the_call_ended_on_that_device() -> None:
     close = TagClose("notify", "door", frozenset({"notify.phone_anna"}), Status.REPLACED, dt_util.utcnow(), ORIGIN)
     store = MagicMock()
