@@ -151,7 +151,7 @@ A click on the tag of a card shows every notification with that tag, so you can 
 - Each call counts for what happened when it was made, also when its error is reported later: a newer call that failed replaced nothing, and a phone the earlier call failed for stays *failed*.
 - Other notify services, such as the pager, show no tags: they keep their state, so a notification that also reached one is *Mixed* once its phones are replaced.
 - An answered notification stays *Answered*; a tag still acts on its phones like on any other, and the newer notification links to it.
-- While the first setup imports from the recorder, a notification sent live with a tag cannot replace the older ones the import has not reached yet; those stay *sent*.
+- While the first setup imports from the recorder, a notification sent live with a tag cannot replace the older ones the import has not reached yet; those stay *sent*. When the import then replaces on another phone a notification the live one already replaced, a push of the live one that fails later may leave it replaced on its own phone.
 
 Every call in these examples carries the tag `door`. Each row is one call, with what the phones show after it and, for each notification of the example, the state of each of its devices, which give its status:
 
