@@ -167,12 +167,14 @@ function members(record: NotificationRecord): Call[] {
   return record.inner_calls.filter((call) => !call.group);
 }
 
-/** How a call ended: failed for sure, unconfirmed, or sent. */
-function callState(call: Call): "sent" | "unconfirmed" | "failed" {
-  return call.unconfirmed ? "unconfirmed" : callFailed(call) ? "failed" : "sent";
-}
+/** The states of a device, best first: one reached by several calls has the best of theirs. */
+const DEVICE_RANK = ["sent", "unconfirmed", "replaced", "withdrawn", "failed"] as const;
 
-const DEVICE_RANK = ["sent", "unconfirmed", "failed"] as const;
+/** How a call ended on its device: failed, else what a tag did there, else unconfirmed or sent. */
+function callState(call: Call): (typeof DEVICE_RANK)[number] {
+  if (callFailed(call)) return "failed";
+  return call.ended ?? (call.unconfirmed ? "unconfirmed" : "sent");
+}
 
 /** The state of each device a group reached, by channel: one reached by several calls has the best of theirs. */
 function deviceStates(record: NotificationRecord): (typeof DEVICE_RANK)[number][] {
@@ -332,8 +334,8 @@ export class NotificationJournalRecord extends LitElement {
     const spoken = record.source === SPEECH || spokenText(record) !== undefined;
     const statusText = open ? localize("status_open") : localize(`status_${record.status}`);
     const title = record.title || localize(spoken ? "untitled_speech" : "untitled");
-    // A button tapped makes it answered, unless it was replaced, withdrawn or dismissed since; a failed device still counts.
-    const answered = ["sent", "unconfirmed", "mixed"].includes(record.status) && record.answers.length > 0;
+    // A button tapped makes it answered, whatever its devices' states; a failed device still counts.
+    const answered = record.answers.length > 0;
     const shown: Shown = open ? "open" : answered ? "answered" : record.status;
     // An answer shows it arrived, so the notes that it may not have are left out.
     return html`
@@ -641,7 +643,8 @@ export class NotificationJournalRecord extends LitElement {
 
   private _statusNote(statusText: string): TemplateResult | typeof nothing {
     const record = this.record;
-    if (!record.status_time) return nothing;
+    // A mixed notification changed on some of its devices only: the note would name the wrong status.
+    if (!record.status_time || record.status === "mixed") return nothing;
     const time = shortDateTimeText(this.clock, record.status_time);
     const name = record.status_by ? this._originName(record.status_by) : undefined;
     const values = { status: statusText, time, name: name ?? "" };
@@ -985,6 +988,7 @@ export class NotificationJournalRecord extends LitElement {
         ${surface}
       }
       .card.open,
+      .card.mixed,
       .state.open {
         --status-color: var(--info-color);
       }

@@ -54,14 +54,30 @@ class _FailureLog(logging.Handler):
         if call is not None and call.phones:
             named = _named_phones(self._hass, call.phones, message)
             if len(named) == 1:
-                self._store.mark_failed(call.record_id, named[0], message, unconfirmed=timed_out(message))
+                _fail(self._store, call, named[0], message)
             if named:
                 return  # Several phones of the same name: which one failed is unknown.
             call = None
         if call is None or not _names_target(self._hass, call.channel, message):
             call = _latest_call_to(self._hass, message, record.created)
         if call is not None:
-            self._store.mark_failed(call.record_id, call.channel, message, unconfirmed=timed_out(message))
+            _fail(self._store, call, call.channel, message)
+
+
+def _fail(store: NotificationStore, call: SentCall, channel: str, error: str) -> None:
+    """Mark a call's push to a phone failed."""
+    if call.record_id is not None:
+        store.mark_failed(call.record_id, channel, error, unconfirmed=timed_out(error))
+    _reopen(store, call, channel, error)
+
+
+def _reopen(store: NotificationStore, call: SentCall, channel: str, error: str) -> None:
+    """Undo what the call's tags ended on a device it failed for, as the device still shows it; a timeout counts as
+    arrived."""
+    if not timed_out(error):
+        for close in call.closes:
+            if channel in close.devices:
+                store.reopen_tagged(close, channel)
 
 
 class _GroupFailureLog(logging.Handler):
@@ -110,9 +126,11 @@ class _GroupFailureLog(logging.Handler):
             found = [(member, resolver.for_service(member.removeprefix(NOTIFY_PREFIX)))]
         for channel, recipients in found:
             if channel not in self._excluded:
-                # A member that made no call has no context of its own.
-                failed = Call(channel, recipients, context_id="", error=error, unconfirmed=timed_out(error))
-                self._store.fail_member(call.record_id, failed)
+                if call.record_id is not None and channel not in call.command_only:
+                    # A member that made no call has no context of its own.
+                    failed = Call(channel, recipients, context_id="", error=error, unconfirmed=timed_out(error))
+                    self._store.fail_member(call.record_id, failed)
+                _reopen(self._store, call, channel, error)
 
 
 def _title(hass: HomeAssistant, channel: str) -> str | None:

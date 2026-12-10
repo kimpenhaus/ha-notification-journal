@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 from homeassistant.core import HomeAssistant
 
-from custom_components.notification_journal.models import NotificationRecord, RecipientKind, Status
+from custom_components.notification_journal.models import DEVICE_RANK, NotificationRecord, RecipientKind, Status
 
 from .home import (
     FAILED,
@@ -24,11 +24,6 @@ from .home import (
     device_name,
     ending,
     recipient_name,
-)
-from .recording_deviations import (
-    CLEAR_IN_MIXED_GROUP,
-    TAG_LAST,
-    TAG_PER_PHONE,
 )
 
 ROOT = Path(__file__).parent.parent
@@ -227,7 +222,7 @@ CASES = {
     ),
     # Tags
     "`notify.family` with *Door open* / then `notify.mobile_app_alex` with *Door closed*": Case(
-        _action("family", **OPEN), _action("mobile_app_alex", **CLOSED), deviation=TAG_PER_PHONE
+        _action("family", **OPEN), _action("mobile_app_alex", **CLOSED)
     ),
     "`notify.family` with *Door open* / then `notify.family` with *Door closed*": Case(
         _action("family", **OPEN), _action("family", **CLOSED)
@@ -239,7 +234,7 @@ CASES = {
         _action("family", **OPEN), _action("mobile_app_alex", **CLOSED), skipped=[SAMS_PHONE]
     ),
     "`notify.mobile_app_sam` with *Door open*, `notify.kids` skipped / then `notify.kids` with *Door closed*": Case(
-        _action("mobile_app_sam", **OPEN), _action("kids", **CLOSED), skipped=["notify.kids"], deviation=TAG_LAST
+        _action("mobile_app_sam", **OPEN), _action("kids", **CLOSED), skipped=["notify.kids"]
     ),
     "`notify.family` with *Door open* / then `notify.family` with *Door closed*, an error for Sam's phone / then"
     " `clear_notification` through `notify.mobile_app_sam`": Case(
@@ -247,27 +242,24 @@ CASES = {
         _action("family", **CLOSED),
         _action("mobile_app_sam", **CLEAR),
         failing={SAMS_PHONE: [None, FAILED]},
-        deviation=f"{TAG_PER_PHONE}; {TAG_LAST}",
     ),
     "`notify.family` with *Door open*, an error for Sam's phone / then `notify.family` with *Door closed*": Case(
-        _action("family", **OPEN), _action("family", **CLOSED), failing={SAMS_PHONE: [FAILED]}, deviation=TAG_LAST
+        _action("family", **OPEN), _action("family", **CLOSED), failing={SAMS_PHONE: [FAILED]}
     ),
     "`notify.family` with *Door open*, a timeout for Sam's phone / then `notify.mobile_app_sam` with"
     " *Door closed*": Case(
         _action("family", **OPEN),
         _action("mobile_app_sam", **CLOSED),
         failing={SAMS_PHONE: [TIMEOUT]},
-        deviation=TAG_PER_PHONE,
     ),
     "`notify.staff` with *Door open* / then `notify.mobile_app_alex` with *Door closed*": Case(
-        _action("staff", **OPEN), _action("mobile_app_alex", **CLOSED), deviation=TAG_PER_PHONE
+        _action("staff", **OPEN), _action("mobile_app_alex", **CLOSED)
     ),
     "`notify.family` with *Door open* / then `notify.mobile_app_alex` with *Door closed* / then `clear_notification`"
     " through `notify.mobile_app_sam`": Case(
         _action("family", **OPEN),
         _action("mobile_app_alex", **CLOSED),
         _action("mobile_app_sam", **CLEAR),
-        deviation=TAG_PER_PHONE,
     ),
     "`notify.family` with *Door open* / then `clear_notification` through `notify.notify`": Case(
         _action("family", **OPEN), _action("notify", **CLEAR)
@@ -277,7 +269,7 @@ CASES = {
         _action("mobile_app_alex", **OPEN), _action("mobile_app_alex", **CLEAR), _action("mobile_app_alex", **OPEN)
     ),
     "`notify.family` with *Door open* / then `clear_notification` through `notify.staff`": Case(
-        _action("family", **OPEN), _action("staff", **CLEAR), deviation=f"{TAG_PER_PHONE}; {CLEAR_IN_MIXED_GROUP}"
+        _action("family", **OPEN), _action("staff", **CLEAR)
     ),
     "`clear_notification` through `notify.family`, nothing sent before": Case(_action("family", **CLEAR)),
 }
@@ -317,7 +309,7 @@ def _state(record: NotificationRecord, name: str) -> str:
     endings = {ending(c).strip(" ()") or Status.SENT for c in record.inner_calls if device_name(c.channel) == name}
     if Status.SENT in endings or not endings:
         return record.status if record.status != Status.MIXED else Status.SENT
-    return Status.UNCONFIRMED if Status.UNCONFIRMED in endings else Status.FAILED
+    return min(endings, key=DEVICE_RANK.index)
 
 
 def _by_recipient(record: NotificationRecord) -> str:

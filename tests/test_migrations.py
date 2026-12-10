@@ -241,6 +241,7 @@ async def test_failed_notifications_count_after_the_step_to_version_6(tmp_path: 
         connection.execute("ALTER TABLE notifications DROP COLUMN resent_from")
         connection.execute("ALTER TABLE notifications DROP COLUMN unconfirmed")
         connection.execute("ALTER TABLE notifications DROP COLUMN counts_as")
+        connection.execute("ALTER TABLE notifications DROP COLUMN replaces")
         connection.execute("PRAGMA user_version = 5")
     connection.close()
 
@@ -279,6 +280,7 @@ async def test_tag_lookup_uses_the_index_after_the_step_to_version_7(tmp_path: P
         connection.execute("DROP INDEX notifications_tag")
         connection.execute("ALTER TABLE notifications DROP COLUMN unconfirmed")
         connection.execute("ALTER TABLE notifications DROP COLUMN counts_as")
+        connection.execute("ALTER TABLE notifications DROP COLUMN replaces")
         connection.execute("PRAGMA user_version = 6")
     connection.close()
     assert "notifications_tag" not in _tag_plan(path)
@@ -346,6 +348,7 @@ async def test_partly_failed_becomes_mixed_in_the_step_to_version_9(tmp_path: Pa
                 (record_id, time.time() - 60, ORIGIN, status),
             )
         connection.execute("ALTER TABLE notifications DROP COLUMN counts_as")
+        connection.execute("ALTER TABLE notifications DROP COLUMN replaces")
         connection.execute("PRAGMA user_version = 8")
     connection.close()
 
@@ -397,4 +400,26 @@ async def test_groups_take_the_status_of_their_devices_in_the_step_to_version_10
     assert stored == {"unsure": ("mixed", "unconfirmed"), "twice": ("sent", None), "partly": ("failed", "failed")}
     # Counted as failed before: the row of _old_database, "twice" and "partly"; "twice" no longer is.
     assert _counts(path) == [("", "unknown", 4, 2)]
+    assert _version(path) == SCHEMA_VERSION
+
+
+async def test_a_notification_replaces_none_after_the_step_to_version_11(tmp_path: Path) -> None:
+    path = tmp_path / "v10.db"
+    _old_database(path, 2)
+    await _open_and_close(path)
+    connection = sqlite3.connect(path)
+    with connection:
+        connection.execute("ALTER TABLE notifications DROP COLUMN replaces")
+        connection.execute("PRAGMA user_version = 10")
+    connection.close()
+
+    await _open_and_close(path)
+
+    store = NotificationStore(str(path))
+    await store.async_open()
+    try:
+        page = await store.async_query(Query())
+    finally:
+        await store.async_close()
+    assert [record.replaces for record in page.records] == [[]]
     assert _version(path) == SCHEMA_VERSION

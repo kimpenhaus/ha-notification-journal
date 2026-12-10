@@ -59,9 +59,9 @@ class Status(StrEnum):
     """The push server did not confirm a push in time, for the notification or a member of its group; none failed."""
     DISMISSED = "dismissed"
     REPLACED = "replaced"
-    """Replaced under the bell by one of the same ID, or on every device it reached by one of the same tag."""
+    """Replaced under the bell by one of the same ID, or on each of its phones by one of the same tag."""
     WITHDRAWN = "withdrawn"
-    """Removed from every device it reached by `clear_notification` with its tag."""
+    """Removed from each of its phones by `clear_notification` with its tag."""
 
 
 class RecipientKind(StrEnum):
@@ -125,14 +125,36 @@ class Call:
     """The member is itself a group, whose members are calls of their own."""
     unconfirmed: bool = False
     """The error is a push the push server did not confirm in time, which may have arrived."""
+    ended: Status | None = None
+    """Replaced or withdrawn on its device by a newer call with the same tag, when and by whom."""
+    ended_time: datetime | None = None
+    ended_by: Origin | None = None
 
     @property
     def failed(self) -> bool:
         """Whether the call failed for sure: an error that is no unconfirmed push."""
         return bool(self.error) and not self.unconfirmed
 
+    @property
+    def state(self) -> Status:
+        """How the call ended on its device: failed, else what a tag did there, else unconfirmed or sent."""
+        if self.failed:
+            return Status.FAILED
+        return self.ended or (Status.UNCONFIRMED if self.unconfirmed else Status.SENT)
 
-DEVICE_RANK = (Status.SENT, Status.UNCONFIRMED, Status.FAILED)
+    def as_dict(self) -> dict[str, Any]:
+        """Return the call as plain data."""
+        result = asdict(self)
+        _iso_ended(self, result)
+        return result
+
+
+def _iso_ended(call: Call, data: dict[str, Any]) -> None:
+    """Write the time a tag ended the call into its plain data as text."""
+    data["ended_time"] = call.ended_time.isoformat() if call.ended_time else None
+
+
+DEVICE_RANK = (Status.SENT, Status.UNCONFIRMED, Status.REPLACED, Status.WITHDRAWN, Status.FAILED)
 """The states of a device, best first: one reached by several calls has the best of theirs."""
 
 
@@ -145,7 +167,7 @@ def device_states(calls: list[Call]) -> dict[str, Status]:
     """The state of each device a group reached, by channel."""
     states: dict[str, Status] = {}
     for call in members(calls):
-        state = Status.FAILED if call.failed else Status.UNCONFIRMED if call.unconfirmed else Status.SENT
+        state = call.state
         best = states.get(call.channel, state)
         states[call.channel] = min(best, state, key=DEVICE_RANK.index)
     return states
@@ -200,6 +222,8 @@ class NotificationRecord:
     resent_from: str | None = None
     unconfirmed: bool = False
     """The error is a push the push server did not confirm in time, which may have arrived."""
+    replaces: list[str] = field(default_factory=list)
+    """The earlier notifications it replaced or withdrew on a phone with its tag."""
 
     @property
     def counts_as(self) -> Status | None:
@@ -252,6 +276,8 @@ class NotificationRecord:
         result["time"] = self.time.isoformat()
         result["status_time"] = self.status_time.isoformat() if self.status_time else None
         result["answers"] = [answer.as_dict() for answer in self.answers]
+        for call, data in zip(self.inner_calls, result["inner_calls"], strict=True):
+            _iso_ended(call, data)
         result["counts_as"] = self.counts_as
         return result
 
@@ -280,4 +306,7 @@ def call_from_dict(data: dict[str, Any]) -> Call:
         error=data.get("error"),
         group=data.get("group", False),
         unconfirmed=data.get("unconfirmed", False),
+        ended=Status(ended) if (ended := data.get("ended")) else None,
+        ended_time=datetime.fromisoformat(time) if (time := data.get("ended_time")) else None,
+        ended_by=origin_from_dict(by) if (by := data.get("ended_by")) else None,
     )
