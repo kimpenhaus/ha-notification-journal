@@ -6,21 +6,38 @@ and only answered too late. The log line is written while the action runs, in th
 call, where the notify source has left which record and channel the call belongs to. A call whose event reached the
 notify source late (see `NotifySource`) left nothing there; its log line goes to the latest call to the device it
 names, if that call was made while the push could still be running. The Companion app's own notify action, usually
-notify.notify, sends to its phones one after the other; its log line goes to the phone it names.
+notify.notify, sends to its phones one after the other; its log line goes to the phone it names. A legacy notify group
+logs each member it could not reach; that member fails at the group's record.
 """
 
 from __future__ import annotations
 
 import logging
+import re
 
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant
 
-from .models import timed_out
-from .recipients import MOBILE_APP_DOMAIN, NOTIFY_DOMAIN, mobile_app_entry
+from .models import Call, timed_out
+from .recipients import (
+    MOBILE_APP_DOMAIN,
+    NOTIFY_DOMAIN,
+    NOTIFY_PREFIX,
+    SEND_MESSAGE,
+    RecipientResolver,
+    companion_phones,
+    legacy_group_entries,
+    mobile_app_entry,
+    notify_entity_targets,
+)
 from .sources.notify import SentCall, current_call, recent_calls
 from .store import NotificationStore
 
 MOBILE_APP_LOGGER = "homeassistant.components.mobile_app.notify"
+GROUP_LOGGER = "homeassistant.components.group.notify"
+GROUP_LOG_WINDOW = 60.0
+"""Seconds after a group's call that it may still log a member: it logs once every member call has ended."""
+GROUP_FAILURE = re.compile(r"Failed to send notification to (notify\.\S+) from notify group (notify\.\S+): (.*)", re.S)
+"""How a notify group logs a member it could not reach: the member, the group, and the member's error."""
 PUSH_WINDOW = 15.0
 """Seconds a push can take before it fails: the Companion app gives up after 10."""
 
@@ -45,6 +62,57 @@ class _FailureLog(logging.Handler):
             call = _latest_call_to(self._hass, message, record.created)
         if call is not None:
             self._store.mark_failed(call.record_id, call.channel, message, unconfirmed=timed_out(message))
+
+
+class _GroupFailureLog(logging.Handler):
+    """Fails the member a notify group logs it could not reach, at the group's call it runs in; a member Home Assistant
+    rejected or does not know made no call to record, so it gets one."""
+
+    def __init__(self, hass: HomeAssistant, store: NotificationStore, excluded: set[str]) -> None:
+        super().__init__(logging.WARNING)
+        self._hass = hass
+        self._store = store
+        self._excluded = excluded
+        self._resolver = RecipientResolver(hass, excluded=excluded)
+
+    def emit(self, record: logging.LogRecord) -> None:
+        if (found := GROUP_FAILURE.fullmatch(record.getMessage())) is None:
+            return
+        member, group, error = found.groups()
+        # The group's own call, as the notify source left it where the group runs; else its latest recorded call.
+        if (call := current_call.get()) is None or call.channel != group:
+            call = next(
+                (
+                    c
+                    for c in reversed(recent_calls)
+                    if c.channel == group and 0 <= record.created - c.time < GROUP_LOG_WINDOW
+                ),
+                None,
+            )
+        if call is None:
+            return
+        resolver = self._resolver
+        if member == f"{NOTIFY_PREFIX}{SEND_MESSAGE}":
+            # A member notify.send_message failed for each notify entity its data targets; the log does not say which
+            # of several such members it was.
+            entries = legacy_group_entries(self._hass, group.removeprefix(NOTIFY_PREFIX)) or []
+            devices = [
+                device
+                for name, entry in entries
+                if name == SEND_MESSAGE
+                for device in notify_entity_targets(self._hass, entry.get("data") or {})
+            ]
+            found = [(device, resolver.for_entities([device])) for device in devices]
+        elif (phones := companion_phones(self._hass, member.removeprefix(NOTIFY_PREFIX), {})) is not None:
+            # The Companion app's own action as a member failed for each of its phones.
+            found = [(phone, resolver.for_service(phone.removeprefix(NOTIFY_PREFIX))) for phone in phones]
+        else:
+            found = [(member, resolver.for_service(member.removeprefix(NOTIFY_PREFIX)))]
+        for channel, recipients in found:
+            if channel not in self._excluded:
+                # A member that made no call has no context of its own.
+                failed = Call(channel, recipients, context_id="", error=error, unconfirmed=timed_out(error))
+                self._store.fail_member(call.record_id, failed)
 
 
 def _title(hass: HomeAssistant, channel: str) -> str | None:
@@ -88,9 +156,15 @@ def _names_target(hass: HomeAssistant, channel: str, message: str) -> bool:
     )
 
 
-def watch_failures(hass: HomeAssistant, store: NotificationStore) -> CALLBACK_TYPE:
-    """Start watching the Companion app's log for failed pushes; return how to stop."""
-    handler = _FailureLog(hass, store)
-    logger = logging.getLogger(MOBILE_APP_LOGGER)
-    logger.addHandler(handler)
-    return lambda: logger.removeHandler(handler)
+def watch_failures(hass: HomeAssistant, store: NotificationStore, excluded: set[str]) -> CALLBACK_TYPE:
+    """Start watching the Companion app's log for failed pushes, and the notify groups' for members they could not
+    reach, those of `excluded` left out; return how to stop."""
+    handlers = {MOBILE_APP_LOGGER: _FailureLog(hass, store), GROUP_LOGGER: _GroupFailureLog(hass, store, excluded)}
+    for name, handler in handlers.items():
+        logging.getLogger(name).addHandler(handler)
+
+    def stop() -> None:
+        for name, handler in handlers.items():
+            logging.getLogger(name).removeHandler(handler)
+
+    return stop

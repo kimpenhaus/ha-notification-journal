@@ -418,3 +418,16 @@ async def test_an_error_raised_for_entities_spares_the_others_once_one_failed(st
     raised, absent = await store.async_get("raised"), await store.async_get("absent")
     assert [call.error for call in raised.inner_calls] == ["Error", None]
     assert [call.error for call in absent.inner_calls] == [f"{ABSENT}notify.tv", "Bad request"]
+
+
+async def test_a_late_call_of_a_member_a_group_logged_keeps_its_error(store: NotificationStore) -> None:
+    store.add(_family("family"))
+    store.fail_member("family", Call("notify.pager", [], "", error="The pager is offline"))
+    store.add_inner_call("family", Call("notify.pager", [], "c3"))
+    await store.async_flush()
+
+    record = await store.async_get("family")
+    assert [(call.channel, call.context_id, call.error) for call in record.inner_calls][2:] == [
+        ("notify.pager", "c3", "The pager is offline")
+    ]
+    assert record.counts_as == Status.FAILED

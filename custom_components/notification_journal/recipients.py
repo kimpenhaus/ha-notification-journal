@@ -5,14 +5,25 @@ from __future__ import annotations
 from collections.abc import Iterable
 from typing import Any
 
+import voluptuous as vol
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import ATTR_ENTITY_ID, STATE_UNAVAILABLE
+from homeassistant.const import (
+    ATTR_ENTITY_ID,
+    CONF_EXCLUDE,
+    ENTITY_MATCH_ALL,
+    ENTITY_MATCH_NONE,
+    STATE_UNAVAILABLE,
+)
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import target
+from homeassistant.helpers.group import expand_entity_ids
 
 from .models import Recipient, RecipientKind, timed_out
-from .sources import as_list
+from .origin import replayed_origins
+from .sources import TARGET_KEYS, as_list
 
 NOTIFY_DOMAIN = "notify"
 NOTIFY_SERVICES_KEY = "notify_services"
@@ -25,6 +36,7 @@ ATTR_DEVICE_NAME = "device_name"
 ATTR_TARGET = "target"
 GROUP_MEMBER_KEYS = ("action", "service")
 SEND_MESSAGE = "send_message"
+NOTIFY_PREFIX = f"{NOTIFY_DOMAIN}."
 
 
 def qualify_channel(channel: str) -> str:
@@ -61,7 +73,7 @@ def _legacy_services(hass: HomeAssistant) -> Iterable[tuple[str, Any]]:
             yield platform, service
 
 
-def _legacy_group_entries(hass: HomeAssistant, service: str) -> list[tuple[str, dict[str, Any]]] | None:
+def legacy_group_entries(hass: HomeAssistant, service: str) -> list[tuple[str, dict[str, Any]]] | None:
     """Return the members of a legacy notify group with their configuration, or None if the action is no group."""
     for platform, notify_service in _legacy_services(hass):
         if platform != GROUP_PLATFORM or getattr(notify_service, "_service_name", None) != service:
@@ -76,7 +88,7 @@ def _legacy_group_entries(hass: HomeAssistant, service: str) -> list[tuple[str, 
 
 def legacy_group_members(hass: HomeAssistant, service: str) -> list[str] | None:
     """Return the member actions of a legacy notify group, or None if the action is no group."""
-    entries = _legacy_group_entries(hass, service)
+    entries = legacy_group_entries(hass, service)
     return None if entries is None else [name for name, _ in entries]
 
 
@@ -87,7 +99,7 @@ def member_defaults(
     the outer group first; empty when the member is not in the group."""
     if group in seen:
         return []
-    for name, entry in _legacy_group_entries(hass, group) or []:
+    for name, entry in legacy_group_entries(hass, group) or []:
         own = [entry["data"]] if isinstance(entry.get("data"), dict) else []
         if name == member:
             return own
@@ -146,6 +158,66 @@ def companion_broadcast(hass: HomeAssistant, service: str, data: dict[str, Any])
         targets = getattr(notify_service, "registered_targets", {})
         return [target for target, webhook in targets.items() if not wanted or webhook in wanted] or None
     return None
+
+
+def notify_entity_targets(hass: HomeAssistant, data: dict[str, Any]) -> list[str]:
+    """The notify entities a notify.send_message call's data targets, as Home Assistant reads them: `entity_id` as a
+    list or a text with commas in any case, `all` as every available notify entity, `none` as none, an old-style group
+    as its notify entities, areas and labels resolved, without what `exclude` excludes."""
+    try:
+        named = cv.comp_entity_ids(data[ATTR_ENTITY_ID]) if data.get(ATTR_ENTITY_ID) is not None else []
+    except vol.Invalid:  # only in a replayed or hand-made event: a live call fires its event once validated
+        named = []
+    if named == ENTITY_MATCH_NONE:
+        named = []
+    exclude = {CONF_EXCLUDE: data[CONF_EXCLUDE]} if CONF_EXCLUDE in data else {}
+    if named == ENTITY_MATCH_ALL:
+        excluded = target.async_extract_excluded_entity_ids(
+            hass, target.TargetSelection({ATTR_ENTITY_ID: ENTITY_MATCH_ALL, **exclude}), expand_group=True
+        )
+        return sorted(
+            state.entity_id
+            for state in hass.states.async_all(NOTIFY_DOMAIN)
+            if entity_present(hass, state.entity_id) and state.entity_id not in excluded
+        )
+    selection = {key: data[key] for key in TARGET_KEYS if key in data and key != ATTR_ENTITY_ID}
+    selected = target.async_extract_referenced_entity_ids(
+        hass, target.TargetSelection({**selection, ATTR_ENTITY_ID: named, **exclude}), expand_group=True
+    )
+    explicit = [
+        entity_id
+        for entity_id in expand_entity_ids(hass, named)
+        if entity_id.startswith(NOTIFY_PREFIX) and entity_id in selected.referenced
+    ]
+    # What an area, floor, label or device selects reaches only the entities that are available, as in Home
+    # Assistant; one the call names counts all the same, as a device that failed (`NotifySource._fail_absent`).
+    indirect = sorted(
+        entity_id
+        for entity_id in selected.indirectly_referenced - set(explicit)
+        if entity_id.startswith(NOTIFY_PREFIX) and entity_present(hass, entity_id)
+    )
+    return explicit + indirect
+
+
+def entity_present(hass: HomeAssistant, entity_id: str) -> bool:
+    """Whether an entity exists and is available, which Home Assistant needs to send to it; always while the import
+    replays past calls, as their entities' state at the time is not known."""
+    if replayed_origins.get() is not None:
+        return True
+    return (state := hass.states.get(entity_id)) is not None and state.state != STATE_UNAVAILABLE
+
+
+def companion_phones(hass: HomeAssistant, service: str, data: dict[str, Any]) -> list[str] | None:
+    """The legacy actions of the phones, such as notify.mobile_app_phone, that the Companion app's own notify action
+    sends a call with this data to; None for any other action."""
+    targets = companion_broadcast(hass, service, data)
+    return None if targets is None else [f"{NOTIFY_PREFIX}{target}" for target in targets]
+
+
+def companion_actions(hass: HomeAssistant) -> list[str]:
+    """The Companion app's own legacy notify actions, usually notify."""
+    services = hass.data.get(NOTIFY_SERVICES_KEY, {}).get(MOBILE_APP_DOMAIN, ())
+    return [name for service in services if isinstance(name := getattr(service, "_service_name", None), str)]
 
 
 def companion_channels(hass: HomeAssistant) -> frozenset[str]:
@@ -219,8 +291,19 @@ class RecipientResolver:
         if service in seen or channel in self._excluded:
             return []
         seen.add(service)
-        if (members := legacy_group_members(self._hass, service)) is not None:
-            return [r for member in members for r in self._service(member, seen, people)]
+        if (entries := legacy_group_entries(self._hass, service)) is not None:
+            found: list[Recipient] = []
+            for name, entry in entries:
+                if name != SEND_MESSAGE:
+                    found.extend(self._service(name, seen, people))
+                    continue
+                # A member notify.send_message reaches the notify entities its data targets.
+                for entity_id in notify_entity_targets(self._hass, entry.get("data") or {}):
+                    found.extend(self._entity(entity_id, seen, people))
+            return found
+        if (phones := companion_phones(self._hass, service, {})) is not None:
+            # The Companion app's own action reaches its phones.
+            return [r for phone in phones for r in self._service(phone.removeprefix(NOTIFY_PREFIX), seen, people)]
         entry = mobile_app_entry(self._hass, service)
         if entry and entry.data.get(ATTR_USER_ID) in people:
             return [people[entry.data[ATTR_USER_ID]]]

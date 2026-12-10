@@ -27,7 +27,6 @@ from .home import (
 )
 from .recording_deviations import (
     CLEAR_IN_MIXED_GROUP,
-    NOTIFY_IN_GROUP,
     TAG_LAST,
     TAG_PER_PHONE,
 )
@@ -171,7 +170,7 @@ CASES = {
     "`notify.house`": Case(_action("house")),
     "`notify.notify`": Case(_action("notify")),
     "`notify.notify` with `target` Sam's phone": Case(_action("notify", target=["webhook-sam"])),
-    "`notify.everyone`": Case(_action("everyone"), deviation=NOTIFY_IN_GROUP),
+    "`notify.everyone`": Case(_action("everyone")),
     "`notify.send_message` to `notify.displays`": Case(_send_message("notify.displays")),
     "`notify.send_message` to `notify.displays` and `notify.tv`": Case(_send_message("notify.displays", "notify.tv")),
     (
@@ -198,9 +197,7 @@ CASES = {
         _action("family"), failing={ALEXS_PHONE: FAILED, SAMS_PHONE: FAILED}
     ),
     "`notify.notify` · an error for Sam's phone": Case(_action("notify"), failing={SAMS_PHONE: FAILED}),
-    "`notify.everyone` · an error for Sam's phone": Case(
-        _action("everyone"), failing={SAMS_PHONE: FAILED}, deviation=NOTIFY_IN_GROUP
-    ),
+    "`notify.everyone` · an error for Sam's phone": Case(_action("everyone"), failing={SAMS_PHONE: FAILED}),
     "`notify.house` · an error for Sam's phone through `notify.kids`": Case(
         _action("house"), failing={SAMS_PHONE: [None, FAILED]}
     ),

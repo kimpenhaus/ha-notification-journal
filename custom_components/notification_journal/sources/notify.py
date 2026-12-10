@@ -6,25 +6,21 @@ import re
 from collections import Counter, deque
 from collections.abc import Sequence
 from contextvars import ContextVar
+from copy import deepcopy
 from dataclasses import dataclass
 from typing import Any, NamedTuple
 
-import voluptuous as vol
+from homeassistant.components.group.notify import add_defaults
+from homeassistant.components.notify import ATTR_DATA
 from homeassistant.const import (
-    ATTR_ENTITY_ID,
     CONF_EXCLUDE,
-    ENTITY_MATCH_ALL,
-    ENTITY_MATCH_NONE,
     EVENT_CALL_SERVICE,
-    STATE_UNAVAILABLE,
 )
 from homeassistant.core import Event, HomeAssistant, callback
-from homeassistant.helpers import config_validation as cv
-from homeassistant.helpers import target
-from homeassistant.helpers.group import expand_entity_ids
 
 from ..models import (
     ABSENT,
+    ATTR_TAG,
     CHANNEL_SEPARATOR,
     SPOKEN_MESSAGE,
     Answer,
@@ -32,24 +28,31 @@ from ..models import (
     NotificationRecord,
     Recipient,
     Status,
+    app_data,
     tag_of,
 )
-from ..origin import replayed_origins, resolve_origin
+from ..origin import resolve_origin
 from ..recipients import (
     NOTIFY_DOMAIN,
+    NOTIFY_PREFIX,
     SEND_MESSAGE,
     RecipientResolver,
+    companion_actions,
     companion_broadcast,
     companion_channels,
+    companion_phones,
     entity_group_leaves,
     entity_group_members,
+    entity_present,
+    legacy_group_entries,
     legacy_group_members,
+    member_defaults,
+    notify_entity_targets,
     unique_recipients,
 )
 from ..store import NotificationStore, TagClose
 from . import ATTR_MESSAGE, ATTR_TITLE, TARGET_KEYS, Listener, is_resend, new_record
 
-NOTIFY_PREFIX = f"{NOTIFY_DOMAIN}."
 GROUP_CALL_WINDOW = 5.0
 EVENT_NOTIFICATION_ACTION = "mobile_app_notification_action"
 """Fired by the Companion app when someone taps a button of a notification; its context carries their user."""
@@ -189,9 +192,19 @@ class NotifySource:
                 if channel not in self._excluded and self._excluded.isdisjoint(channels)
             ]
         phones = None if phone_calls is None else [call.channel for call in phone_calls]
-        group_calls = None if phones is not None else self._group_calls(service, channels)
+        group_calls = None if phones is not None else self._group_calls(service, channels, data)
         one_group = group_calls is not None and (service != SEND_MESSAGE or len(channels) == 1)
-        members = phones if phones is not None else list(group_calls.calls) if one_group else None
+        members = (
+            phones
+            if phones is not None
+            else self._with_phones(list(group_calls.calls), service, data)
+            if one_group
+            else None
+        )
+        # Several targets with a group among them still reach the phones it reaches.
+        members_reached = (
+            self._with_phones(list(group_calls.calls), service, data) if group_calls and not one_group else members
+        )
         devices = (
             entity_group_leaves(self._hass, channels, self._excluded)
             if service == SEND_MESSAGE and members is None
@@ -210,30 +223,25 @@ class NotifySource:
             recipients = unique_recipients(r for call in phone_calls for r in call.recipients)
             inner_calls = phone_calls
         # An excluded action or entity drops out of the recipients; only a call it leaves none is not recorded.
-        all_reached = (*channels, *phone_channels, *(group_calls.calls if group_calls is not None else ()))
+        calls = list(group_calls.calls) if group_calls is not None else []
+        all_reached = (*channels, *phone_channels, *calls, *(members_reached or ()))
         excluded = not recipients and not self._excluded.isdisjoint(all_reached)
         command = message in COMMANDS or PREFIXED_COMMAND.fullmatch(message) is not None
-        tag = None if excluded or command or message == SPOKEN_MESSAGE else tag_of(data)
-        companion = companion_channels(self._hass) if tag is not None or command else frozenset()
+        # A tag counts where the call or a group on the way sets one, a command where the Companion app gets it.
+        maybe = command or tag_of(data) is not None or (group_calls is not None and service != SEND_MESSAGE)
+        companion = companion_channels(self._hass) if maybe else frozenset()
         reached = companion.intersection(members if members is not None else channels)
-        withdraw = bool(reached) and message == CLEAR_NOTIFICATION
+        tags = {} if excluded or command or message == SPOKEN_MESSAGE else self._tags(service, data, reached)
+        withdraw = bool(tags) and message == CLEAR_NOTIFICATION
         silent = (withdraw or command) and bool(reached) and companion.issuperset(self._ends(members, channels))
         record = None
         if not excluded and not silent:
             group = channels[0] if members is not None else None
+            if tag_of(data) is None and len(tags) == 1 and next(iter(tags.values())) == reached:
+                # The tag the group adds for all its phones is the notification's tag.
+                data = {**data, ATTR_DATA: {**app_data(data), ATTR_TAG: next(iter(tags))}}
             record = self._record(event, data, channels, recipients, group=group, inner_calls=inner_calls)
-        if tag is not None and reached:
-            self._store.close_tagged(
-                TagClose(
-                    source=self.name,
-                    tag=tag,
-                    devices=reached,
-                    companion=companion,
-                    status=Status.WITHDRAWN if withdraw else Status.REPLACED,
-                    time=event.time_fired,
-                    by=record.origin if record is not None else resolve_origin(self._hass, event.context),
-                )
-            )
+        self._close_tags(event, tags, companion, withdraw=withdraw, record=record)
         if record is not None:
             self._store.add(record)
             _track(record.id, channels, event, phones or ())
@@ -257,39 +265,60 @@ class NotifySource:
         none, an old-style group as its notify entities, areas and labels resolved, without what `exclude` excludes."""
         if service != SEND_MESSAGE:
             return [f"{NOTIFY_DOMAIN}.{service}"]
-        try:
-            named = cv.comp_entity_ids(data[ATTR_ENTITY_ID]) if data.get(ATTR_ENTITY_ID) is not None else []
-        except vol.Invalid:  # only in a replayed or hand-made event: a live call fires its event once validated
-            named = []
-        if named == ENTITY_MATCH_NONE:
-            named = []
-        exclude = {CONF_EXCLUDE: data[CONF_EXCLUDE]} if CONF_EXCLUDE in data else {}
-        if named == ENTITY_MATCH_ALL:
-            excluded = target.async_extract_excluded_entity_ids(
-                self._hass, target.TargetSelection({ATTR_ENTITY_ID: ENTITY_MATCH_ALL, **exclude}), expand_group=True
+        return notify_entity_targets(self._hass, data)
+
+    def _close_tags(
+        self,
+        event: Event,
+        tags: dict[str, frozenset[str]],
+        companion: frozenset[str],
+        *,
+        withdraw: bool,
+        record: NotificationRecord | None,
+    ) -> None:
+        """End the earlier notifications with each tag on the phones that got it."""
+        if not tags:
+            return
+        by = record.origin if record is not None else resolve_origin(self._hass, event.context)
+        status = Status.WITHDRAWN if withdraw else Status.REPLACED
+        for tag, phones in tags.items():
+            self._store.close_tagged(
+                TagClose(
+                    source=self.name,
+                    tag=tag,
+                    devices=phones,
+                    companion=companion,
+                    status=status,
+                    time=event.time_fired,
+                    by=by,
+                )
             )
-            return sorted(
-                state.entity_id
-                for state in self._hass.states.async_all(NOTIFY_DOMAIN)
-                if _present(self._hass, state.entity_id) and state.entity_id not in excluded
-            )
-        selection = {key: data[key] for key in TARGET_KEYS if key in data and key != ATTR_ENTITY_ID}
-        selected = target.async_extract_referenced_entity_ids(
-            self._hass, target.TargetSelection({**selection, ATTR_ENTITY_ID: named, **exclude}), expand_group=True
-        )
-        explicit = [
-            entity_id
-            for entity_id in expand_entity_ids(self._hass, named)
-            if entity_id.startswith(NOTIFY_PREFIX) and entity_id in selected.referenced
-        ]
-        # What an area, floor, label or device selects reaches only the entities that are available, as in Home
-        # Assistant; one the call names counts all the same, as a device that failed (`_fail_absent`).
-        indirect = sorted(
-            entity_id
-            for entity_id in selected.indirectly_referenced - set(explicit)
-            if entity_id.startswith(NOTIFY_PREFIX) and _present(self._hass, entity_id)
-        )
-        return explicit + indirect
+
+    def _tags(self, service: str, data: dict[str, Any], phones: frozenset[str]) -> dict[str, frozenset[str]]:
+        """The Companion app's tags the phones a call reaches get, each with its phones: the call's own, or one a group
+        on the way adds for a member."""
+        own = tag_of(data)
+        if own is not None or service == SEND_MESSAGE or legacy_group_members(self._hass, service) is None:
+            return {own: phones} if own is not None and phones else {}
+        # A group adds its defaults where the call has none, the outer group first, so the outermost tag counts.
+        found: dict[str, set[str]] = {}
+        for phone in phones:
+            defaults = self._member_defaults(service, phone)
+            if (tag := next((t for d in defaults if (t := tag_of(d)) is not None), None)) is not None:
+                found.setdefault(tag, set()).add(phone)
+        return {tag: frozenset(tagged) for tag, tagged in found.items()}
+
+    def _member_defaults(self, service: str, phone: str) -> list[dict[str, Any]]:
+        """What the groups on the way add to a call to a phone, also where the Companion app's own action in the group
+        reaches it."""
+        if found := member_defaults(self._hass, service, phone.removeprefix(NOTIFY_PREFIX)):
+            return found
+        for action in companion_actions(self._hass):
+            if phone in (companion_phones(self._hass, action, {}) or ()) and (
+                found := member_defaults(self._hass, service, action)
+            ):
+                return found
+        return []
 
     def _attach(self, parent: _GroupCall, event: Event, service: str, channels: list[str]) -> None:
         """Attach a group's calls to its members to the group's record."""
@@ -302,13 +331,21 @@ class NotifySource:
             self._store.add_inner_call(parent.record_id, self._member_call(event, service, channel))
         if service == SEND_MESSAGE:
             self._fail_absent(parent.record_id, attached)
-        _track(parent.record_id, channels, event)
+        # The Companion app's own action as a member sends to its phones itself: their calls go under the group too.
+        sent = dict(event.data.get("service_data") or {})
+        found = companion_phones(self._hass, service, sent) if service != SEND_MESSAGE else None
+        phones = [phone for phone in found or () if phone not in self._excluded]
+        for phone in phones:
+            self._store.add_inner_call(
+                parent.record_id, self._member_call(event, phone.removeprefix(NOTIFY_PREFIX), phone)
+            )
+        _track(parent.record_id, channels, event, phones)
 
     def _fail_absent(self, record_id: str, devices: list[str]) -> None:
         """Mark the notify entities among the devices that are unavailable or do not exist failed, with Home Assistant's
         warning for them: each at its call of the record, or the record when it has none."""
         for device in devices:
-            if not _present(self._hass, device):
+            if not entity_present(self._hass, device):
                 error = f"{ABSENT}{device} are missing or not currently available"
                 self._store.mark_failed(record_id, device, error)
 
@@ -350,7 +387,25 @@ class NotifySource:
     def _is_group(self, service: str, channel: str) -> bool:
         if service == SEND_MESSAGE:
             return entity_group_members(self._hass, channel) is not None
-        return legacy_group_members(self._hass, service) is not None
+        return (
+            legacy_group_members(self._hass, service) is not None
+            or companion_phones(self._hass, service, {}) is not None
+        )
+
+    def _with_phones(self, channels: list[str], service: str, data: dict[str, Any]) -> list[str]:
+        """The channels, the Companion app's own legacy action replaced by the phones it reaches with the call's data
+        and what the groups of the call `service` add for it, its `target` included."""
+        found: list[str] = []
+        for channel in channels:
+            action = channel.removeprefix(NOTIFY_PREFIX)
+            if service == SEND_MESSAGE or companion_phones(self._hass, action, {}) is None:
+                found.append(channel)
+                continue
+            sent = deepcopy(data)
+            for defaults in member_defaults(self._hass, service, action):
+                add_defaults(sent, defaults)
+            found.extend(companion_phones(self._hass, action, sent) or [])
+        return found
 
     def _ends(self, members: list[str] | None, channels: list[str]) -> list[str]:
         """The channels of a legacy action's call that are no groups: the action, or the members of its group."""
@@ -358,35 +413,57 @@ class NotifySource:
             return channels
         return [m for m in members if legacy_group_members(self._hass, m.removeprefix(f"{NOTIFY_DOMAIN}.")) is None]
 
-    def _group_calls(self, service: str, channels: list[str]) -> _GroupReach | None:
+    def _group_calls(self, service: str, channels: list[str], data: dict[str, Any]) -> _GroupReach | None:
         """Return how often the groups among a call's targets call each channel, nested groups included and counted
         once for every way they reach it, or None for no group."""
-        if service != SEND_MESSAGE:
-            lookup, starts, prefix = legacy_group_members, [service], f"{NOTIFY_DOMAIN}."
-        else:
-            lookup, starts, prefix = entity_group_members, channels, ""
-        groups = [start for start in starts if lookup(self._hass, start) is not None]
+        starts = [f"{NOTIFY_PREFIX}{service}"] if service != SEND_MESSAGE else channels
+        known: dict[str, list[str] | None] = {}
+
+        def members_of(channel: str) -> list[str] | None:
+            if channel not in known:
+                known[channel] = self._group_members(service, channel)
+            return known[channel]
+
+        groups = [start for start in starts if members_of(start) is not None]
         if not groups:
             return None
         reach = _GroupReach(Counter(), Counter())
 
         def walk(group: str, path: frozenset[str], recorded: bool) -> bool:
             """Count the calls below a channel; whether a recorded way leads from it to a channel that is no group."""
-            if (members := lookup(self._hass, group)) is None:
-                return recorded
+            if (members := members_of(group)) is None:
+                # The Companion app's own action sends to its phones without calls of their own to count.
+                return recorded and not self._excluded.issuperset(self._with_phones([group], service, data))
             reaches = False
             for member in members:
                 if member not in path:
-                    channel = f"{prefix}{member}"
-                    reach.calls[channel] += 1
-                    if walk(member, path | {member}, recorded and channel not in self._excluded):
-                        reach.recorded[channel] += 1
+                    reach.calls[member] += 1
+                    if walk(member, path | {member}, recorded and member not in self._excluded):
+                        reach.recorded[member] += 1
                         reaches = True
             return reaches
 
         for group in groups:
-            walk(group, frozenset({group}), f"{prefix}{group}" not in self._excluded)
+            walk(group, frozenset({group}), group not in self._excluded)
         return reach
+
+    def _group_members(self, service: str, channel: str) -> list[str] | None:
+        """The channels a group calls, or None for no group: a legacy group's actions, a member `notify.send_message`
+        as the notify entities its data targets, or a notify group entity's members."""
+        if service == SEND_MESSAGE:
+            return entity_group_members(self._hass, channel)
+        if (entries := legacy_group_entries(self._hass, channel.removeprefix(NOTIFY_PREFIX))) is None:
+            # A notify group entity a member notify.send_message targets calls its members as well.
+            return entity_group_members(self._hass, channel)
+        return [
+            target
+            for name, entry in entries
+            for target in (
+                notify_entity_targets(self._hass, entry.get("data") or {})
+                if name == SEND_MESSAGE
+                else [NOTIFY_PREFIX + name]
+            )
+        ]
 
     def _parent(self, event: Event, channels: list[str], message: str) -> _GroupCall | None:
         """Return the latest group call this call is one of the member calls of; a call sending again is none."""
@@ -405,14 +482,6 @@ class NotifySource:
             ),
             None,
         )
-
-
-def _present(hass: HomeAssistant, entity_id: str) -> bool:
-    """Whether an entity exists and is available, which Home Assistant needs to send to it; always while the import
-    replays past calls, as their entities' state at the time is not known."""
-    if replayed_origins.get() is not None:
-        return True
-    return (state := hass.states.get(entity_id)) is not None and state.state != STATE_UNAVAILABLE
 
 
 def _track(record_id: str, channels: list[str], event: Event, phones: Sequence[str] = ()) -> None:

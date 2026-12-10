@@ -578,6 +578,11 @@ class NotificationStore:
         """
         self._submit(self._mark_failed, record_id, channel, error, unconfirmed, each)
 
+    def fail_member(self, record_id: str, call: Call) -> None:
+        """Submit the error of a member a group could not reach: on its call, or as a call of its own when it made
+        none, as when Home Assistant rejected it or does not know its action."""
+        self._submit(self._fail_member, record_id, call)
+
     def set_status(self, record_id: str, status: Status, time: datetime, by: Origin | None) -> None:
         """Submit a change of status, with when and by whom it happened."""
         self._submit(self._update_status, record_id, status, time, by)
@@ -823,13 +828,18 @@ class NotificationStore:
             before = self._get_by_rowid(db, row[0])
             if before is None:
                 return []
-            calls = [*before.inner_calls, call]
+            placeholder = next((c for c in before.inner_calls if c.channel == call.channel and not c.context_id), None)
+            if placeholder is None:
+                calls = [*before.inner_calls, call]
+            else:
+                # The call of a member a group logged first, which arrived late: it keeps the logged error.
+                merged = replace(call, error=placeholder.error, unconfirmed=placeholder.unconfirmed)
+                calls = [merged if c is placeholder else c for c in before.inner_calls]
             status = _next_status(before.status, before.error, before.unconfirmed, calls)
             record = replace(before, inner_calls=calls, status=status)
             db.execute(
-                "UPDATE notifications SET inner_calls = json_insert(inner_calls, '$[#]', json(?)), status = ?, "
-                "counts_as = ? WHERE rowid = ?",
-                (json.dumps(asdict(call)), record.status.value, record.counts_as, row[0]),
+                "UPDATE notifications SET inner_calls = ?, status = ?, counts_as = ? WHERE rowid = ?",
+                (json.dumps([asdict(c) for c in calls]), record.status.value, record.counts_as, row[0]),
             )
             self._index(db, row[0], record)
             self._recount(db, before, record)
@@ -886,6 +896,13 @@ class NotificationStore:
             after.status is Status.FAILED and record.status is not Status.FAILED
         )
         return {record_id: "failed" if newly and after.failed else "updated"}
+
+    def _fail_member(self, record_id: str, call: Call) -> dict[str, str]:
+        if (record := self._get(record_id)) is None:
+            return {}
+        if all(c.channel != call.channel for c in record.inner_calls):
+            self._append_call(record_id, replace(call, error=None, unconfirmed=False))
+        return self._mark_failed(record_id, call.channel, call.error or "", call.unconfirmed, False)
 
     def _update_status(self, record_id: str, status: Status, time: datetime, by: Origin | None) -> list[str]:
         db = self._db()
