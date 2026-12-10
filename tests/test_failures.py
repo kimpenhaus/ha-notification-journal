@@ -361,6 +361,36 @@ async def test_a_phone_the_group_could_not_reach_with_clear_notification_is_no_d
     assert dinner.status == Status.SENT
 
 
+async def test_a_group_of_phones_that_fails_with_clear_notification_is_no_device_of_it(hass: HomeAssistant) -> None:
+    for name in ("phone_anna", "phone_ben", "pager"):
+        _phone(hass, name)
+    hass.data.setdefault("notify_services", {}).setdefault("mobile_app", []).append(
+        SimpleNamespace(registered_targets={"phone_anna": "webhook-anna", "phone_ben": "webhook-ben"})
+    )
+    groups = [
+        {"platform": "group", "name": "family", "services": [{"action": "phone_anna"}, {"action": "phone_ben"}]},
+        {"platform": "group", "name": "house", "services": [{"action": "family"}, {"action": "pager"}]},
+    ]
+    assert await async_setup_component(hass, "notify", {"notify": groups})
+    await hass.async_block_till_done()
+    runtime = await _setup(hass)
+    tagged = {"message": "Dinner", "data": {"tag": "dinner"}}
+    await hass.services.async_call("notify", "house", tagged, blocking=True)
+
+    async def rejected(call: ServiceCall) -> None:
+        raise HomeAssistantError("The family group is not set up")
+
+    hass.services.async_register("notify", "family", rejected)
+    await hass.services.async_call("notify", "house", {**tagged, "message": "clear_notification"}, blocking=True)
+    await hass.async_block_till_done()
+    await runtime.store.async_flush()
+
+    # notify.family reaches only phones, which get it as a command: the pager's record does not hold it.
+    clear, _ = (await runtime.store.async_query(Query())).records
+    assert [(call.channel, call.state) for call in clear.inner_calls] == [("notify.pager", Status.SENT)]
+    assert clear.status == Status.SENT
+
+
 def test_a_failure_reopens_only_what_the_call_ended_on_that_device() -> None:
     close = TagClose("notify", "door", frozenset({"notify.phone_anna"}), Status.REPLACED, dt_util.utcnow(), ORIGIN)
     store = MagicMock()

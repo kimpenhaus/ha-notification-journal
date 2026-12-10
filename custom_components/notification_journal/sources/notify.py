@@ -8,7 +8,7 @@ from collections.abc import Sequence
 from contextvars import ContextVar
 from copy import deepcopy
 from dataclasses import dataclass
-from typing import Any, NamedTuple
+from typing import Any, NamedTuple, TypedDict, Unpack
 
 from homeassistant.components.group.notify import add_defaults
 from homeassistant.components.notify import ATTR_DATA
@@ -107,6 +107,13 @@ class _GroupReach(NamedTuple):
     not excluded."""
 
 
+class _Ends(TypedDict, total=False):
+    """What the tags of a tracked call did, as in `SentCall`."""
+
+    closes: tuple[TagClose, ...]
+    command_only: frozenset[str]
+
+
 @dataclass(frozen=True, slots=True)
 class SentCall:
     record_id: str | None
@@ -117,6 +124,9 @@ class SentCall:
     """The phones the Companion app's own notify action sends the call to, one after the other."""
     closes: tuple[TagClose, ...] = ()
     """What the call's tags ended, undone on a phone its push fails for."""
+    command_only: frozenset[str] = frozenset()
+    """For `clear_notification`, the channels that get it only as a command: what fails there is no device of its
+    record."""
 
 
 current_call: ContextVar[SentCall | None] = ContextVar("notification_journal_current_call", default=None)
@@ -190,13 +200,15 @@ class NotifySource:
         # The Companion app's own action sends to its phones itself, without calls of their own to attach.
         targets = companion_broadcast(self._hass, service, data)
         phone_channels = [f"{NOTIFY_DOMAIN}.{target}" for target in targets or ()]
-        phone_calls = None
-        if targets is not None:
-            phone_calls = [
+        phone_calls = (
+            [
                 self._member_call(event, target, channel)
                 for target, channel in zip(targets, phone_channels, strict=True)
                 if channel not in self._excluded and self._excluded.isdisjoint(channels)
             ]
+            if targets is not None
+            else None
+        )
         phones = None if phone_calls is None else [call.channel for call in phone_calls]
         group_calls = None if phones is not None else self._group_calls(service, channels, data)
         one_group = group_calls is not None and (service != SEND_MESSAGE or len(channels) == 1)
@@ -252,14 +264,15 @@ class NotifySource:
             self._store.add(record)
             self._fail_absent(record.id, devices)
         closes = self._close_tags(event, tags, withdraw=withdraw, record=record)
-        if record is not None or closes:
-            _track(record.id if record is not None else None, channels, event, phones or (), closes)
+        record_id = record.id if record is not None else None
+        attached, command_only = self._attached(group_calls, service, channels, data, companion if withdraw else None)
+        _track(record_id, channels, event, phones or (), closes=closes, command_only=command_only)
         if group_calls is not None:
             self._groups.append(
                 _GroupCall(
-                    record_id=record.id if record is not None else None,
+                    record_id=record_id,
                     members=group_calls.calls,
-                    attached=self._attached(group_calls, one_group, (service, channels, data) if withdraw else None),
+                    attached=attached if one_group else Counter(),
                     context_id=event.context.id,
                     message=message,
                     started=event.time_fired_timestamp,
@@ -275,17 +288,22 @@ class NotifySource:
         return unique_recipients(r for end in ends for r in self._resolver.for_service(end.removeprefix(NOTIFY_PREFIX)))
 
     def _attached(
-        self, reach: _GroupReach, one_group: bool, withdraw: tuple[str, list[str], dict[str, Any]] | None
-    ) -> Counter[str]:
-        """The member calls that become calls of the record: none where the groups were some of several targets, and
-        for `clear_notification` (`withdraw`: the call's action, channels and data) only those on a way to what gets it
-        as text, not as a command to the Companion app."""
-        if not one_group:
-            return Counter()
-        if withdraw is None:
-            return reach.recorded
-        text = self._group_calls(*withdraw, skip=companion_channels(self._hass))
-        return text.recorded if text is not None else Counter()
+        self,
+        reach: _GroupReach | None,
+        service: str,
+        channels: list[str],
+        data: dict[str, Any],
+        companion: frozenset[str] | None,
+    ) -> tuple[Counter[str], frozenset[str]]:
+        """The member calls the record holds when the call has one group, and the channels that get it only as a
+        command: for `clear_notification` (`companion` given) the phones and the groups that reach only phones."""
+        if reach is None:
+            return Counter(), frozenset()
+        if companion is None:
+            return reach.recorded, frozenset()
+        # The same groups walked again with the phones skipped; it finds them again, so `or` never applies.
+        text = (self._group_calls(service, channels, data, skip=companion) or reach).recorded
+        return text, companion | (reach.calls.keys() - text.keys())
 
     def _channels(self, service: str, data: dict[str, Any]) -> list[str]:
         """Return the legacy action, or the notify entities a send_message call targets as Home Assistant reads them:
@@ -355,8 +373,7 @@ class NotifySource:
         parent.members.subtract(channels)
         attached = [channel for channel in channels if parent.attached[channel] > 0]
         if parent.record_id is None or not attached:
-            if parent.closes:
-                _track(None, channels, event, self._companion_phones(service, event), parent.closes)
+            _track(None, channels, event, self._companion_phones(service, event), closes=parent.closes)
             return
         parent.attached.subtract(attached)
         for channel in attached:
@@ -369,7 +386,7 @@ class NotifySource:
             self._store.add_inner_call(
                 parent.record_id, self._member_call(event, phone.removeprefix(NOTIFY_PREFIX), phone)
             )
-        _track(parent.record_id, channels, event, phones, parent.closes)
+        _track(parent.record_id, channels, event, phones, closes=parent.closes)
 
     def _companion_phones(self, service: str, event: Event) -> list[str]:
         """The phones a member call of the Companion app's own action sends to, without the skipped ones."""
@@ -537,15 +554,16 @@ def _track(
     channels: list[str],
     event: Event,
     phones: Sequence[str] = (),
-    closes: tuple[TagClose, ...] = (),
+    **ends: Unpack[_Ends],
 ) -> None:
-    """Leave the call for what its action logs; a call of the Companion app's own notify action as one call to each
-    phone it reaches, for what is logged where `current_call` is not set."""
-    if len(channels) != 1:
+    """Leave a recorded call, or one whose tags ended notifications, for what its action logs; a call of the Companion
+    app's own notify action as one call to each phone it reaches, for what is logged where `current_call` is not
+    set."""
+    if len(channels) != 1 or (record_id is None and not ends.get("closes")):
         return
     sent = event.time_fired_timestamp
-    current_call.set(SentCall(record_id, channels[0], sent, tuple(phones), closes))
-    recent_calls.extend(SentCall(record_id, channel, sent, closes=closes) for channel in phones or channels)
+    current_call.set(SentCall(record_id, channels[0], sent, tuple(phones), **ends))
+    recent_calls.extend(SentCall(record_id, channel, sent, **ends) for channel in phones or channels)
 
 
 @callback

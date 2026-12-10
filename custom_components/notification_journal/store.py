@@ -1005,7 +1005,7 @@ class NotificationStore:
         changed = []
         with db:
             showing = (Status.SENT, Status.UNCONFIRMED, Status.MIXED)
-            for before in self._tagged(close, "status IN (?, ?, ?)", *showing):
+            for before in self._tagged(close, f"status IN ({', '.join('?' * len(showing))})", *showing):
                 if (after := _ended_by(before, close)) is not None:
                     self._write_state(db, before, after)
                     changed.append(before.id)
@@ -1020,7 +1020,7 @@ class NotificationStore:
         with db:
             # What the close ended on every phone carries its time or a later one's; a mixed one carries none.
             since = close.time.timestamp() - TIME_TOLERANCE
-            where = "(status = ? OR status = ? AND status_time >= ?)"
+            where = "(status = ? OR (status = ? AND status_time >= ?))"
             for before in self._tagged(close, where, Status.MIXED, close.status, since):
                 if (after := _reopened(before, close, phone)) is not None:
                     self._write_state(db, before, after)

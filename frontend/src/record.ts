@@ -643,7 +643,8 @@ export class NotificationJournalRecord extends LitElement {
 
   private _statusNote(statusText: string): TemplateResult | typeof nothing {
     const record = this.record;
-    if (!record.status_time) return nothing;
+    // A mixed notification changed on some of its devices only: the note would name the wrong status.
+    if (!record.status_time || record.status === "mixed") return nothing;
     const time = shortDateTimeText(this.clock, record.status_time);
     const name = record.status_by ? this._originName(record.status_by) : undefined;
     const values = { status: statusText, time, name: name ?? "" };
