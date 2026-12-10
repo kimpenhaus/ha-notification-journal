@@ -32,7 +32,7 @@ from pytest_homeassistant.common import (
 from custom_components.notification_journal import RuntimeData
 from custom_components.notification_journal.const import CONF_EXCLUDED_CHANNELS, DEFAULT_OPTIONS, DOMAIN
 from custom_components.notification_journal.failures import MOBILE_APP_LOGGER
-from custom_components.notification_journal.models import Call, NotificationRecord, Recipient, RecipientKind
+from custom_components.notification_journal.models import Call, NotificationRecord, Recipient, RecipientKind, Status
 from custom_components.notification_journal.store import Query
 
 PHONES = {"notify.mobile_app_alex": "Alex's phone", "notify.mobile_app_sam": "Sam's phone"}
@@ -245,7 +245,7 @@ async def async_records(hass: HomeAssistant, runtime: RuntimeData) -> list[Notif
 
 def ending(call: Call) -> str:
     """How a call under a group ended, as the page notes it."""
-    return " (unconfirmed)" if call.unconfirmed else " (failed)" if call.error else ""
+    return "" if call.state is Status.SENT else f" ({call.state})"
 
 
 def recipient_name(recipient: Recipient) -> str:

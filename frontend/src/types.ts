@@ -39,10 +39,16 @@ export interface Call {
   group?: boolean;
   /** The error is a push the push server did not confirm in time, which may have arrived. */
   unconfirmed?: boolean;
+  /** Replaced or withdrawn on its phone by a newer call with the same tag, when and by whom. */
+  ended?: "replaced" | "withdrawn" | null;
+  ended_time?: string | null;
+  ended_by?: Origin | null;
 }
 
 export interface NotificationRecord {
   resent_from?: string | null;
+  /** The earlier notifications it replaced or withdrew on a phone with its tag. */
+  replaces?: string[];
   id: string;
   time: string;
   source: string;

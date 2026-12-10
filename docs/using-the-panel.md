@@ -64,19 +64,19 @@ In detail:
 
 ## Status
 
-A card shows its status as an icon beside the time; pointing at it shows the status in words. The colour says how sure it is: grey for the usual case, orange when it is unsure, red when something failed, green when someone answered it, blue while it is open under the bell. The lines of the card say it in words too, as on a phone, where there is nothing to point at: the error, the note on an unconfirmed push, when and by what it was replaced, withdrawn or dismissed, and the answer.
+A card shows its status as an icon beside the time; pointing at it shows the status in words. The colour says how sure it is: grey for the usual case, orange when it is unsure, red when something failed, green when someone answered it, blue while it is open under the bell or when its devices differ without any failed or unconfirmed. The lines of the card say it in words too, as on a phone, where there is nothing to point at: the error, the note on an unconfirmed push, when and by what it was replaced, withdrawn or dismissed, and the answer.
 
 | Icon | Status | Meaning |
 |------|--------|---------|
 | grey check mark | *Sent* | Home Assistant sent the notification. The Companion app does not report delivery, so *sent* is as far as Home Assistant knows. |
 | bell, blue | *Open* | A notification under the bell that is still there. |
 | bell with a check mark, grey | *Dismissed* | Removed from the bell, with the time and who did it. |
-| two arrows, grey | *Replaced* | Home Assistant replaced it under the bell with a newer one of the same ID, or a newer notification with the same tag replaced it on the phones (see [Tags](how-it-records.md#tags)). |
-| cross in a circle, grey | *Withdrawn* | `clear_notification` with its tag removed it from the phones (see [Tags](how-it-records.md#tags)). |
+| two arrows, grey | *Replaced* | Home Assistant replaced it under the bell with a newer one of the same ID, or a newer notification with the same tag replaced it on each of its phones (see [Tags](how-it-records.md#tags)). |
+| cross in a circle, grey | *Withdrawn* | `clear_notification` with its tag removed it from each of its phones (see [Tags](how-it-records.md#tags)). |
 | exclamation mark in a circle, red | *Failed* | Sending failed, with Home Assistant's error; see [Failures](how-it-records.md#failures) for where the error comes from. |
 | question mark in a circle, orange | *Unconfirmed* | The Companion app's push server did not confirm a push within 10 seconds, for the notification or every device of its group. The push may have arrived anyway; see [Failures](how-it-records.md#failures). |
-| the icons of its devices' states, each with a count: red with a failed device, else orange | *Mixed* | Its devices are in different states, sent, unconfirmed or failed: those of its group, or the notify entities a call to several reached, one of them unavailable for example; for example ✓ 1 and the red exclamation mark 1. A device the group reached twice counts once, with the best of its calls. The error is shown at each failed member; with a failed device it counts as failed. |
-| speech bubble, green | *Answered* | Someone tapped one of its buttons in the Companion app. |
+| the icons of its devices' states, each with a count: red with a failed device, else orange with an unconfirmed one, else blue | *Mixed* | Its devices are in different states, sent, unconfirmed, failed, or replaced or withdrawn by a tag on some of its phones: those of its group, or the notify entities a call to several reached, one of them unavailable for example; for example ✓ 1 and the red exclamation mark 1. A device the group reached twice counts once, with the best of its calls. The error is shown at each failed member; with a failed device it counts as failed. |
+| speech bubble, green | *Answered* | Someone tapped one of its buttons in the Companion app, whatever has happened on its devices since. |
 
 The filter on *Unconfirmed*: a group whose push to one phone went unconfirmed, *Mixed* in orange, and a notification with the note in place of the error:
 

@@ -1,6 +1,7 @@
 """Tests of the SQLite store."""
 
 from collections.abc import AsyncIterator
+from dataclasses import replace
 from datetime import timedelta
 from pathlib import Path
 
@@ -255,31 +256,37 @@ def _tagged(record_id: str, channel: str, age: int, tag: str = "door", **kw) -> 
     )
 
 
-async def test_tag_close_changes_only_unanswered_sent_records_on_the_devices(store: NotificationStore) -> None:
-    store.add(_tagged("phone", "notify.phone_anna", 6))
-    store.add(_tagged("other_tag", "notify.phone_anna", 5, tag="window"))
-    store.add(_tagged("other_device", "notify.phone_ben", 5))
-    store.add(_tagged("failed", "notify.phone_anna", 4, status=Status.FAILED))
-    store.add(_tagged("unconfirmed", "notify.phone_anna", 4, status=Status.UNCONFIRMED))
-    store.add(_tagged("answered", "notify.phone_anna", 3, answers=[Answer(action="ok", time=dt_util.utcnow())]))
-    store.add(
-        _tagged(
-            "family",
-            "notify.family",
-            2,
-            group="notify.family",
-            inner_calls=[
-                Call("notify.phone_anna", [ANNA], "c1"),
-                Call("notify.kids", [], "c2", group=True),
-                Call("notify.phone_ben", [BEN], "c3"),
-            ],
-        )
-    )
-    by = Origin(kind=OriginKind.USER, user_id="user-anna")
-    when = dt_util.utcnow() - timedelta(minutes=1)
+def _tagged_family(record_id: str, age: int, **kw) -> NotificationRecord:
+    calls = [
+        Call("notify.phone_anna", [ANNA], "c1"),
+        Call("notify.kids", [], "c2", group=True),
+        Call("notify.phone_ben", [BEN], "c3"),
+    ]
+    return _tagged(record_id, "notify.family", age, group="notify.family", inner_calls=calls, **kw)
 
-    phones = frozenset({"notify.phone_anna", "notify.phone_ben"})
-    store.close_tagged(TagClose("notify", "door", frozenset({"notify.phone_anna"}), phones, Status.REPLACED, when, by))
+
+def _states(record: NotificationRecord | None) -> dict[str, Status]:
+    assert record is not None
+    return {call.channel: call.state for call in record.inner_calls if not call.group}
+
+
+ANNAS_PHONE = frozenset({"notify.phone_anna"})
+BOTH_PHONES = frozenset({"notify.phone_anna", "notify.phone_ben"})
+
+
+async def test_tag_close_ends_each_phone_that_still_shows_it(store: NotificationStore) -> None:
+    store.add(_tagged("phone", "notify.phone_anna", 7))
+    store.add(_tagged("other_tag", "notify.phone_anna", 6, tag="window"))
+    store.add(_tagged("other_device", "notify.phone_ben", 6))
+    store.add(_tagged("failed", "notify.phone_anna", 5, status=Status.FAILED))
+    store.add(_tagged("unconfirmed", "notify.phone_anna", 5, status=Status.UNCONFIRMED))
+    store.add(_tagged("answered", "notify.phone_anna", 4, answers=[Answer(action="ok", time=dt_util.utcnow())]))
+    store.add(_tagged_family("family", 3))
+    store.add(_tagged("newer", "notify.phone_anna", 2))
+    by = Origin(kind=OriginKind.USER, user_id="user-anna")
+    when = dt_util.utcnow() - timedelta(minutes=2)
+
+    store.close_tagged(TagClose("notify", "door", ANNAS_PHONE, Status.REPLACED, when, by, record_id="newer"))
     await store.async_flush()
 
     phone = await store.async_get("phone")
@@ -292,29 +299,92 @@ async def test_tag_close_changes_only_unanswered_sent_records_on_the_devices(sto
         "other_device": Status.SENT,
         "failed": Status.FAILED,
         "unconfirmed": Status.REPLACED,
-        "answered": Status.SENT,
-        "family": Status.SENT,
+        "answered": Status.REPLACED,
+        "family": Status.MIXED,
+        "newer": Status.SENT,
     }
+    family = await store.async_get("family")
+    assert _states(family) == {"notify.phone_anna": Status.REPLACED, "notify.phone_ben": Status.SENT}
+    assert family is not None
+    anna = family.inner_calls[0]
+    assert (anna.ended_time, anna.ended_by) == (when, by)
+    newer = await store.async_get("newer")
+    assert newer is not None
+    assert sorted(newer.replaces) == ["answered", "family", "phone", "unconfirmed"]
 
-    devices = frozenset({"notify.phone_anna", "notify.phone_ben"})
-    store.close_tagged(TagClose("notify", "door", devices, phones, Status.WITHDRAWN, dt_util.utcnow(), by))
+    store.close_tagged(TagClose("notify", "door", BOTH_PHONES, Status.WITHDRAWN, dt_util.utcnow(), by))
     await store.async_flush()
 
     statuses = {r.id: r.status for r in (await store.async_query(Query())).records}
-    assert statuses["family"] == statuses["other_device"] == Status.WITHDRAWN
+    assert statuses["other_device"] == statuses["newer"] == Status.WITHDRAWN
+    # Anna's phone shows the newer one only: what was replaced there stays replaced.
+    assert statuses["family"] == Status.MIXED
+    assert _states(await store.async_get("family")) == {
+        "notify.phone_anna": Status.REPLACED,
+        "notify.phone_ben": Status.WITHDRAWN,
+    }
 
 
 async def test_tag_close_leaves_newer_records_alone(store: NotificationStore) -> None:
     store.add(_tagged("live", "notify.phone_anna", 0))
-    phone = frozenset({"notify.phone_anna"})
     replayed = dt_util.utcnow() - timedelta(days=3)
 
-    store.close_tagged(TagClose("notify", "door", phone, phone, Status.REPLACED, replayed, GARAGE))
+    store.close_tagged(TagClose("notify", "door", ANNAS_PHONE, Status.REPLACED, replayed, GARAGE))
     await store.async_flush()
 
     live = await store.async_get("live")
     assert live is not None
     assert live.status == Status.SENT
+
+
+async def test_failed_push_of_the_newer_call_reopens_what_it_ended_there(store: NotificationStore) -> None:
+    store.add(_tagged("phone", "notify.phone_ben", 4, status=Status.UNCONFIRMED, error=TIMEOUT, unconfirmed=True))
+    store.add(_tagged_family("family", 3))
+    store.add(_tagged("newer", "notify.family", 1))
+    close = TagClose("notify", "door", BOTH_PHONES, Status.REPLACED, dt_util.utcnow(), GARAGE, record_id="newer")
+    store.close_tagged(close)
+
+    store.reopen_tagged(close, "notify.phone_ben")
+    await store.async_flush()
+
+    phone = await store.async_get("phone")
+    assert phone is not None
+    assert (phone.status, phone.status_time, phone.status_by) == (Status.UNCONFIRMED, None, None)
+    assert _states(await store.async_get("family")) == {
+        "notify.phone_anna": Status.REPLACED,
+        "notify.phone_ben": Status.SENT,
+    }
+    newer = await store.async_get("newer")
+    assert newer is not None
+    assert newer.replaces == ["family"]
+
+    store.reopen_tagged(close, "notify.phone_anna")
+    await store.async_flush()
+
+    family = await store.async_get("family")
+    assert family is not None
+    assert (family.status, family.status_time, family.status_by) == (Status.SENT, None, None)
+    newer = await store.async_get("newer")
+    assert newer is not None
+    assert newer.replaces == []
+
+
+async def test_reopen_leaves_what_another_call_ended(store: NotificationStore) -> None:
+    store.add(_tagged("phone", "notify.phone_anna", 3))
+    store.add(_tagged_family("family", 3))
+    earlier = TagClose("notify", "door", BOTH_PHONES, Status.REPLACED, dt_util.utcnow() - timedelta(minutes=2), GARAGE)
+    store.close_tagged(earlier)
+    later = replace(earlier, time=dt_util.utcnow() - timedelta(minutes=1))
+
+    store.reopen_tagged(later, "notify.phone_anna")
+    await store.async_flush()
+
+    phone = await store.async_get("phone")
+    assert phone is not None
+    assert (phone.status, phone.status_time) == (Status.REPLACED, earlier.time)
+    family = await store.async_get("family")
+    assert family is not None
+    assert (family.status, family.status_time) == (Status.REPLACED, earlier.time)
 
 
 TIMEOUT = "Timeout sending notification to Ben's phone"

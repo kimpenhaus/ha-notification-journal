@@ -536,12 +536,21 @@ async def test_tag_replaces_earlier_notification_on_the_same_device(hass: HomeAs
     assert (first.status_time, first.status_by) == (newer.time, newer.origin)
 
 
-async def test_tag_replaces_a_group_only_on_all_its_devices(hass: HomeAssistant, companion: list) -> None:
+def _device_states(record: NotificationRecord) -> dict[str, Status]:
+    return {call.channel: call.state for call in record.inner_calls}
+
+
+async def test_tag_replaces_a_group_on_each_phone(hass: HomeAssistant, companion: list) -> None:
     runtime = await _setup(hass)
 
     await _send(hass, "family", "Dinner")
     await _send(hass, "phone_anna", "Dinner soon")
-    assert await _statuses(runtime) == [("Dinner", Status.SENT), ("Dinner soon", Status.SENT)]
+    assert await _statuses(runtime) == [("Dinner", Status.MIXED), ("Dinner soon", Status.SENT)]
+    dinner, soon = reversed(await _records(runtime))
+    assert _device_states(dinner) == {"notify.phone_anna": Status.REPLACED, "notify.phone_ben": Status.SENT}
+    anna = next(call for call in dinner.inner_calls if call.channel == "notify.phone_anna")
+    assert (anna.ended_time, anna.ended_by) == (soon.time, soon.origin)
+    assert soon.replaces == [dinner.id]
 
     await _send(hass, "family", "Dinner now")
     assert await _statuses(runtime) == [
@@ -549,6 +558,8 @@ async def test_tag_replaces_a_group_only_on_all_its_devices(hass: HomeAssistant,
         ("Dinner soon", Status.REPLACED),
         ("Dinner now", Status.SENT),
     ]
+    now = (await _records(runtime))[0]
+    assert sorted(now.replaces) == sorted([dinner.id, soon.id])
 
 
 async def test_clear_notification_withdraws_and_is_no_record(hass: HomeAssistant, companion: list) -> None:
@@ -559,7 +570,10 @@ async def test_clear_notification_withdraws_and_is_no_record(hass: HomeAssistant
     await _send(hass, "family", "clear_notification")
 
     assert len(companion) == 5
-    assert await _statuses(runtime) == [("Dinner", Status.WITHDRAWN), ("Door open", Status.WITHDRAWN)]
+    # "Door open" replaced "Dinner" on Ben's phone before; each phone keeps what happened on it last.
+    assert await _statuses(runtime) == [("Dinner", Status.MIXED), ("Door open", Status.WITHDRAWN)]
+    dinner = (await _records(runtime))[-1]
+    assert _device_states(dinner) == {"notify.phone_anna": Status.WITHDRAWN, "notify.phone_ben": Status.REPLACED}
 
 
 @pytest.mark.usefixtures("companion", "level")
@@ -614,7 +628,13 @@ async def test_clear_notification_reaching_another_service_is_recorded(
     await _send(hass, "family", "Dinner")
     await _send(hass, "family", "clear_notification")
 
-    assert await _statuses(runtime) == [("Dinner", Status.WITHDRAWN), ("clear_notification", Status.SENT)]
+    # Ben's notify action is no Companion app: it keeps the text, and gets the command as text.
+    assert await _statuses(runtime) == [("Dinner", Status.MIXED), ("clear_notification", Status.SENT)]
+    clear, dinner = await _records(runtime)
+    assert _device_states(dinner) == {"notify.phone_anna": Status.WITHDRAWN, "notify.phone_ben": Status.SENT}
+    assert [call.channel for call in clear.inner_calls] == ["notify.phone_ben"]
+    assert all(r.user_id != anna for r in clear.all_recipients)
+    assert clear.replaces == [dinner.id]
 
 
 async def test_commands_to_the_companion_app_are_not_recorded(hass: HomeAssistant, companion: list) -> None:

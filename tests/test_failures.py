@@ -299,3 +299,32 @@ async def test_a_member_a_group_could_not_reach_fails(hass: HomeAssistant) -> No
         "notify.pager": True,
         "notify.gone": True,
     }
+
+
+async def test_a_member_the_group_could_not_reach_keeps_what_the_tag_would_end(hass: HomeAssistant) -> None:
+    _phone(hass, "phone_anna")
+    _phone(hass, "phone_ben")
+    hass.data.setdefault("notify_services", {}).setdefault("mobile_app", []).append(
+        SimpleNamespace(registered_targets={"phone_anna": "webhook-anna", "phone_ben": "webhook-ben"})
+    )
+    await _family(hass)
+    runtime = await _setup(hass)
+    tagged = {"message": "Dinner", "data": {"tag": "dinner"}}
+    await hass.services.async_call("notify", "family", tagged, blocking=True)
+
+    async def unreachable(call: ServiceCall) -> None:
+        raise HomeAssistantError("Ben's phone is not connected")
+
+    hass.services.async_register("notify", "phone_ben", unreachable)
+    clear = {**tagged, "message": "clear_notification"}
+    await hass.services.async_call("notify", "family", clear, blocking=True)
+    await hass.async_block_till_done()
+    await runtime.store.async_flush()
+
+    # clear_notification to phones only is no record: Ben's phone still shows the notification.
+    (record,) = (await runtime.store.async_query(Query())).records
+    assert record.status == Status.MIXED
+    assert {call.channel: call.state for call in record.inner_calls} == {
+        "notify.phone_anna": Status.WITHDRAWN,
+        "notify.phone_ben": Status.SENT,
+    }

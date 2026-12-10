@@ -60,7 +60,7 @@ from .statistics import (
 
 _LOGGER = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 10
+SCHEMA_VERSION = 11
 VISIBLE_TO_USER = f"rowid IN (SELECT notification FROM notification_users WHERE user_id IN (?, '{EVERYONE}'))"
 BACKUP_PAUSE_LIMIT = 1800
 MIGRATION_COPY_DAYS = 7
@@ -117,7 +117,8 @@ CREATE TABLE IF NOT EXISTS notifications (
     origin_key TEXT NOT NULL DEFAULT '',
     resent_from TEXT,
     unconfirmed INTEGER NOT NULL DEFAULT 0,
-    counts_as TEXT
+    counts_as TEXT,
+    replaces TEXT NOT NULL DEFAULT '[]'
 );
 CREATE INDEX IF NOT EXISTS notifications_time ON notifications (time);
 CREATE INDEX IF NOT EXISTS notifications_origin ON notifications (origin_entity_id);
@@ -213,7 +214,7 @@ def _restate(db: sqlite3.Connection, where: str, *, before_10: bool) -> None:
         if status != before or calls != stored:
             db.execute(
                 "UPDATE notifications SET status = ?, unconfirmed = ?, inner_calls = ? WHERE rowid = ?",
-                (status.value, unconfirmed, json.dumps([asdict(c) for c in calls]), rowid),
+                (status.value, unconfirmed, _calls_json(calls), rowid),
             )
         counted = status in (Status.FAILED, Status.MIXED) if before_10 else counts_as(status, calls) is Status.FAILED
         if before in (Status.FAILED, Status.MIXED, "partial") and not counted:
@@ -277,6 +278,7 @@ MIGRATIONS: dict[int, tuple[Migration, ...]] = {
     8: ("ALTER TABLE notifications ADD COLUMN unconfirmed INTEGER NOT NULL DEFAULT 0", _mark_unconfirmed),
     9: (f"UPDATE notifications SET status = '{Status.MIXED}' WHERE status = 'partial'",),
     10: ("ALTER TABLE notifications ADD COLUMN counts_as TEXT", _derive_from_devices),
+    11: ("ALTER TABLE notifications ADD COLUMN replaces TEXT NOT NULL DEFAULT '[]'",),
 }
 """The steps from the previous schema version to each version; a new version adds its step here."""
 
@@ -327,22 +329,22 @@ class StatusFilter(StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class TagClose:
-    """A notification with a tag that ends the earlier ones with that tag on the Companion app's devices it reaches.
+    """A call with a tag that ends the earlier notifications with that tag on the Companion app's phones it reaches.
 
-    A newer notification replaces them, `clear_notification` withdraws them; only records still sent and
-    unanswered, sent up to `time` (the recorder import replays older calls while recording runs), whose devices
-    among `companion` are all in `devices` change. Submitted before the newer record.
+    A newer notification replaces them, `clear_notification` withdraws them, on each of those phones that still shows
+    them: where they are sent or unconfirmed. Only records sent up to `time` change (the recorder import replays older
+    calls while recording runs). Submitted after the newer record, which links to each record it ended.
     """
 
     source: str
     tag: str
     devices: frozenset[str]
     """The Companion app's channels the call reaches."""
-    companion: frozenset[str]
-    """Every channel of the Companion app; a record's other channels do not count."""
     status: Status
     time: datetime
     by: Origin
+    record_id: str | None = None
+    """The newer record, None for a call not recorded, such as `clear_notification` to phones only."""
 
 
 class NewerSchemaError(RuntimeError):
@@ -442,6 +444,69 @@ def _where(query: Query) -> tuple[str, list[Any]]:
         where.append("time < ?")
         params.append(query.until.timestamp())
     return (f"WHERE {' AND '.join(where)}" if where else ""), params
+
+
+def _calls_json(calls: list[Call]) -> str:
+    return json.dumps([call.as_dict() for call in calls])
+
+
+TIME_TOLERANCE = 1e-3
+"""Seconds a time read back from the database may be off: a timestamp keeps it to about the microsecond."""
+
+
+def _same_time(stored: datetime | None, time: datetime) -> bool:
+    return stored is not None and abs(stored.timestamp() - time.timestamp()) < TIME_TOLERANCE
+
+
+def _showing(state: Status) -> bool:
+    """Whether a phone in this state still shows the notification, so a tag can end it there."""
+    return state in (Status.SENT, Status.UNCONFIRMED)
+
+
+def _ended_by(record: NotificationRecord, close: TagClose) -> NotificationRecord | None:
+    """The record after a tag ended it on the phones of `close` that still show it; None where it changed nothing."""
+    if devices := members(record.inner_calls):
+        hit = {id(c) for c in devices if c.channel in close.devices and _showing(c.state)}
+        if not hit:
+            return None
+        ended = {"ended": close.status, "ended_time": close.time, "ended_by": close.by}
+        calls = [replace(c, **ended) if id(c) in hit else c for c in record.inner_calls]
+        status = _status(record.error, record.unconfirmed, calls) or Status.SENT
+    elif record.channel in close.devices and _showing(record.status):
+        calls, status = record.inner_calls, close.status
+    else:
+        return None
+    return replace(record, inner_calls=calls, status=status, status_time=close.time, status_by=close.by)
+
+
+def _reopened(record: NotificationRecord, close: TagClose, phone: str) -> NotificationRecord | None:
+    """The record before `close` ended it on a phone, as the newer call failed there; None where it had not."""
+    if members(record.inner_calls):
+        hit = {
+            id(c)
+            for c in members(record.inner_calls)
+            if c.channel == phone and c.ended is close.status and _same_time(c.ended_time, close.time)
+        }
+        if not hit:
+            return None
+        cleared = {"ended": None, "ended_time": None, "ended_by": None}
+        calls = [replace(c, **cleared) if id(c) in hit else c for c in record.inner_calls]
+    elif record.channel == phone and record.status is close.status and _same_time(record.status_time, close.time):
+        calls = record.inner_calls
+    else:
+        return None
+    status = _status(record.error, record.unconfirmed, calls) or Status.SENT
+    # The status keeps when and by whom it last changed on a phone, if it still did anywhere.
+    latest = max((c for c in calls if c.ended_time), key=lambda c: c.ended_time or close.time, default=None)
+    time, by = (latest.ended_time, latest.ended_by) if latest else (None, None)
+    return replace(record, inner_calls=calls, status=status, status_time=time, status_by=by)
+
+
+def _ended_at(record: NotificationRecord, time: datetime) -> bool:
+    """Whether a tag ended the record on a phone at this time."""
+    if members(record.inner_calls):
+        return any(_same_time(c.ended_time, time) for c in members(record.inner_calls))
+    return record.status in (Status.REPLACED, Status.WITHDRAWN) and _same_time(record.status_time, time)
 
 
 def _failed_devices(record: NotificationRecord) -> set[str]:
@@ -590,6 +655,11 @@ class NotificationStore:
     def close_tagged(self, close: TagClose) -> None:
         """Submit the end of the earlier records with a tag."""
         self._submit(self._close_tagged, close)
+
+    def reopen_tagged(self, close: TagClose, phone: str) -> None:
+        """Submit that the call of `close` failed on a phone: the records it ended there show again, and it no longer
+        links to one it ended nowhere else."""
+        self._submit(self._reopen_tagged, close, phone)
 
     async def async_add_answer(self, source: str, answer: Answer) -> str | None:
         """Attach an answer to the latest record of a source sent before it that offered its button; return its id.
@@ -786,8 +856,8 @@ class NotificationStore:
             cursor = db.execute(
                 """INSERT INTO notifications (id, time, source, channel, title, message, data, recipients, origin,
                        origin_kind, origin_entity_id, context_id, status, error, grp, inner_calls, source_ref,
-                       status_time, status_by, answers, origin_key, resent_from, unconfirmed, counts_as)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                       status_time, status_by, answers, origin_key, resent_from, unconfirmed, counts_as, replaces)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
                     record.id,
                     record.time.timestamp(),
@@ -804,7 +874,7 @@ class NotificationStore:
                     record.status.value,
                     record.error,
                     record.group,
-                    json.dumps([asdict(c) for c in record.inner_calls]),
+                    _calls_json(record.inner_calls),
                     record.source_ref,
                     record.status_time.timestamp() if record.status_time else None,
                     json.dumps(asdict(record.status_by)) if record.status_by else None,
@@ -813,6 +883,7 @@ class NotificationStore:
                     record.resent_from,
                     record.unconfirmed,
                     record.counts_as,
+                    json.dumps(record.replaces),
                 ),
             )
             self._index(db, cursor.lastrowid, record)
@@ -839,7 +910,7 @@ class NotificationStore:
             record = replace(before, inner_calls=calls, status=status)
             db.execute(
                 "UPDATE notifications SET inner_calls = ?, status = ?, counts_as = ? WHERE rowid = ?",
-                (json.dumps([asdict(c) for c in calls]), record.status.value, record.counts_as, row[0]),
+                (_calls_json(calls), record.status.value, record.counts_as, row[0]),
             )
             self._index(db, row[0], record)
             self._recount(db, before, record)
@@ -885,7 +956,7 @@ class NotificationStore:
                 (
                     after.status.value,
                     record_error,
-                    json.dumps([asdict(c) for c in calls]),
+                    _calls_json(calls),
                     after.unconfirmed,
                     after.counts_as,
                     record_id,
@@ -912,28 +983,67 @@ class NotificationStore:
             self._write_status(db, before, status, time, by)
         return [record_id]
 
+    def _tagged(self, close: TagClose, statuses: tuple[Status, ...]) -> list[NotificationRecord]:
+        """The records with the tag of `close` sent up to its time, the newer record left out."""
+        marks = ", ".join("?" * len(statuses))
+        rows = (
+            self._db()
+            .execute(
+                f"SELECT * FROM notifications WHERE source = ? AND status IN ({marks}) AND time <= ? AND id != ? "
+                f"AND {TAG_OF_ROW} = ?",
+                (close.source, *statuses, close.time.timestamp(), close.record_id or "", close.tag),
+            )
+            .fetchall()
+        )
+        return list(map(self._from_row, rows))
+
     def _close_tagged(self, close: TagClose) -> list[str]:
         db = self._db()
-        rows = db.execute(
-            "SELECT * FROM notifications WHERE source = ? AND (status IN (?, ?) OR status = ? AND counts_as = ?) "
-            f"AND json_array_length(answers) = 0 AND time <= ? AND {TAG_OF_ROW} = ?",
-            (
-                close.source,
-                Status.SENT.value,
-                Status.UNCONFIRMED.value,
-                Status.MIXED.value,
-                Status.UNCONFIRMED.value,
-                close.time.timestamp(),
-                close.tag,
-            ),
-        ).fetchall()
-        closed = []
+        changed = []
         with db:
-            for before in map(self._from_row, rows):
-                if (reached := before.devices & close.companion) and reached <= close.devices:
-                    self._write_status(db, before, close.status, close.time, close.by)
-                    closed.append(before.id)
-        return closed
+            for before in self._tagged(close, (Status.SENT, Status.UNCONFIRMED, Status.MIXED)):
+                if (after := _ended_by(before, close)) is not None:
+                    self._write_tag_state(db, before, after)
+                    changed.append(before.id)
+            if changed and close.record_id is not None and (newer := self._get(close.record_id)) is not None:
+                self._write_replaces(db, newer.id, [*newer.replaces, *changed])
+                changed.append(newer.id)
+        return changed
+
+    def _reopen_tagged(self, close: TagClose, phone: str) -> list[str]:
+        db = self._db()
+        changed, unlinked = [], set()
+        with db:
+            for before in self._tagged(close, (close.status, Status.MIXED)):
+                if (after := _reopened(before, close, phone)) is not None:
+                    self._write_tag_state(db, before, after)
+                    changed.append(before.id)
+                    if not _ended_at(after, close.time):
+                        unlinked.add(before.id)
+            newer = self._get(close.record_id) if close.record_id is not None and unlinked else None
+            if newer is not None and unlinked & set(newer.replaces):
+                self._write_replaces(db, newer.id, [r for r in newer.replaces if r not in unlinked])
+                changed.append(newer.id)
+        return changed
+
+    def _write_tag_state(self, db: sqlite3.Connection, before: NotificationRecord, after: NotificationRecord) -> None:
+        db.execute(
+            "UPDATE notifications SET status = ?, status_time = ?, status_by = ?, inner_calls = ?, counts_as = ? "
+            "WHERE id = ?",
+            (
+                after.status.value,
+                after.status_time.timestamp() if after.status_time else None,
+                json.dumps(asdict(after.status_by)) if after.status_by else None,
+                _calls_json(after.inner_calls),
+                after.counts_as,
+                before.id,
+            ),
+        )
+        self._recount(db, before, after)
+
+    @staticmethod
+    def _write_replaces(db: sqlite3.Connection, record_id: str, replaces: list[str]) -> None:
+        db.execute("UPDATE notifications SET replaces = ? WHERE id = ?", (json.dumps(replaces), record_id))
 
     def _write_status(
         self, db: sqlite3.Connection, before: NotificationRecord, status: Status, time: datetime, by: Origin | None
@@ -1193,6 +1303,7 @@ class NotificationStore:
             resent_from,
             unconfirmed,
             _counts_as,
+            replaces,
         ) = row
         return NotificationRecord(
             id=record_id,
@@ -1215,4 +1326,5 @@ class NotificationStore:
             answers=[answer_from_dict(a) for a in json.loads(answers)],
             resent_from=resent_from,
             unconfirmed=bool(unconfirmed),
+            replaces=json.loads(replaces),
         )
