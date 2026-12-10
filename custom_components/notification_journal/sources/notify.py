@@ -259,7 +259,7 @@ class NotifySource:
                 _GroupCall(
                     record_id=record.id if record is not None else None,
                     members=group_calls.calls,
-                    attached=self._attached(group_calls, one_group=one_group, withdraw=withdraw, companion=companion),
+                    attached=self._attached(group_calls, one_group, (service, channels, data) if withdraw else None),
                     context_id=event.context.id,
                     message=message,
                     started=event.time_fired_timestamp,
@@ -271,23 +271,21 @@ class NotifySource:
     def _text_recipients(self, members: list[str], channels: list[str], companion: frozenset[str]) -> list[Recipient]:
         """The recipients of `clear_notification` through a group: what is no phone gets it as text, the phones as a
         command."""
-        ends = [end for end in self._ends(members, channels) if not self._reaches_phones(end, companion)]
+        ends = [end for end in self._ends(members, channels) if end not in companion]
         return unique_recipients(r for end in ends for r in self._resolver.for_service(end.removeprefix(NOTIFY_PREFIX)))
 
     def _attached(
-        self, reach: _GroupReach, *, one_group: bool, withdraw: bool, companion: frozenset[str]
+        self, reach: _GroupReach, one_group: bool, withdraw: tuple[str, list[str], dict[str, Any]] | None
     ) -> Counter[str]:
         """The member calls that become calls of the record: none where the groups were some of several targets, and
-        for `clear_notification` only those that get it as text, not as a command to the Companion app."""
+        for `clear_notification` (`withdraw`: the call's action, channels and data) only those on a way to what gets it
+        as text, not as a command to the Companion app."""
         if not one_group:
             return Counter()
-        if not withdraw:
+        if withdraw is None:
             return reach.recorded
-        return Counter({c: n for c, n in reach.recorded.items() if not self._reaches_phones(c, companion)})
-
-    def _reaches_phones(self, channel: str, companion: frozenset[str]) -> bool:
-        """Whether a channel is a phone of the Companion app or the Companion app's own action, which sends to them."""
-        return channel in companion or companion_phones(self._hass, channel.removeprefix(NOTIFY_PREFIX), {}) is not None
+        text = self._group_calls(*withdraw, skip=companion_channels(self._hass))
+        return text.recorded if text is not None else Counter()
 
     def _channels(self, service: str, data: dict[str, Any]) -> list[str]:
         """Return the legacy action, or the notify entities a send_message call targets as Home Assistant reads them:
@@ -451,9 +449,12 @@ class NotifySource:
             return channels
         return [m for m in members if legacy_group_members(self._hass, m.removeprefix(f"{NOTIFY_DOMAIN}.")) is None]
 
-    def _group_calls(self, service: str, channels: list[str], data: dict[str, Any]) -> _GroupReach | None:
+    def _group_calls(
+        self, service: str, channels: list[str], data: dict[str, Any], skip: frozenset[str] = frozenset()
+    ) -> _GroupReach | None:
         """Return how often the groups among a call's targets call each channel, nested groups included and counted
-        once for every way they reach it, or None for no group."""
+        once for every way they reach it, or None for no group; `skip` is left out of what is recorded like an excluded
+        channel."""
         starts = [f"{NOTIFY_PREFIX}{service}"] if service != SEND_MESSAGE else channels
         known: dict[str, list[str] | None] = {}
 
@@ -467,22 +468,24 @@ class NotifySource:
             return None
         reach = _GroupReach(Counter(), Counter())
 
+        excluded = self._excluded | skip
+
         def walk(group: str, path: frozenset[str], recorded: bool) -> bool:
             """Count the calls below a channel; whether a recorded way leads from it to a channel that is no group."""
             if (members := members_of(group)) is None:
                 # The Companion app's own action sends to its phones without calls of their own to count.
-                return recorded and not self._excluded.issuperset(self._with_phones([group], service, data))
+                return recorded and not excluded.issuperset(self._with_phones([group], service, data))
             reaches = False
             for member in members:
                 if member not in path:
                     reach.calls[member] += 1
-                    if walk(member, path | {member}, recorded and member not in self._excluded):
+                    if walk(member, path | {member}, recorded and member not in excluded):
                         reach.recorded[member] += 1
                         reaches = True
             return reaches
 
         for group in groups:
-            walk(group, frozenset({group}), group not in self._excluded)
+            walk(group, frozenset({group}), group not in excluded)
         return reach
 
     def _group_members(self, service: str, channel: str) -> list[str] | None:

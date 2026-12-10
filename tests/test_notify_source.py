@@ -919,3 +919,32 @@ async def test_a_replayed_call_fails_no_entity_absent_today(hass: HomeAssistant)
 
     record = await _only(runtime)
     assert (record.status, [call.failed for call in record.inner_calls]) == (Status.SENT, [False, False])
+
+
+async def test_clear_notification_through_a_group_leaves_out_a_group_of_phones_only(hass: HomeAssistant) -> None:
+    for name in ("phone_anna", "phone_ben", "pager"):
+        hass.services.async_register("notify", name, lambda call: None)
+    hass.data.setdefault("notify_services", {}).setdefault("mobile_app", []).append(
+        SimpleNamespace(registered_targets={"phone_anna": "webhook-anna", "phone_ben": "webhook-ben"})
+    )
+    groups = [
+        {"platform": "group", "name": "family", "services": [{"action": "phone_anna"}, {"action": "phone_ben"}]},
+        {"platform": "group", "name": "house", "services": [{"action": "family"}, {"action": "pager"}]},
+    ]
+    assert await async_setup_component(hass, "notify", {"notify": groups})
+    await hass.async_block_till_done()
+    runtime = await _setup(hass)
+
+    await _send(hass, "house", "Dinner")
+    await _send(hass, "house", "clear_notification")
+
+    clear, dinner = await _records(runtime)
+    # The phones get it as a command, so notify.family, which reaches only them, is no call of the record.
+    assert [(call.channel, call.group) for call in clear.inner_calls] == [("notify.pager", False)]
+    assert [r.id for r in clear.recipients] == ["notify.pager"]
+    assert _device_states(dinner) == {
+        "notify.family": Status.SENT,
+        "notify.pager": Status.SENT,
+        "notify.phone_anna": Status.WITHDRAWN,
+        "notify.phone_ben": Status.WITHDRAWN,
+    }
