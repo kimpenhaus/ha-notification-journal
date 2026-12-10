@@ -45,6 +45,7 @@ GROUPS: dict[str, list[dict]] = {
     "notify.family": [{"action": "mobile_app_alex"}, {"action": "mobile_app_sam"}],
     "notify.kids": [{"action": "mobile_app_sam"}],
     "notify.house": [{"action": "family"}, {"action": "kids"}],
+    "notify.together": [{"action": "family"}, {"action": "mobile_app_sam"}],
     "notify.everyone": [{"action": "notify"}],
     "notify.staff": [{"action": "pager"}, {"action": "mobile_app_alex"}],
     "notify.alarm": [{"action": "mobile_app_alex", "data": TAG}],

@@ -17,7 +17,7 @@
         "sections": {
           "sources": {
             "name": "Quellen",
-            "description": "Was aufgezeichnet wird. Eine abgewählte Quelle zeichnet nichts mehr auf; was schon im Verlauf steht, bleibt.",
+            "description": "Was aufgezeichnet wird. Eine abgewählte Quelle zeichnet nichts mehr auf; was schon im Journal steht, bleibt.",
             "data": {
               "record_notify": "Benachrichtigungen",
               "record_persistent_notifications": "Meldungen von Home Assistant",
@@ -63,7 +63,7 @@
               "panel_icon": "Symbol"
             },
             "data_description": {
-              "show_in_sidebar": "Ausgeblendet bleibt der Verlauf unter /notification-journal erreichbar.",
+              "show_in_sidebar": "Ausgeblendet bleibt das Journal unter /notification-journal erreichbar.",
               "panel_title": "Leer: der Name in der Sprache von Home Assistant.",
               "panel_icon": "Leer: das Symbol der Integration."
             }

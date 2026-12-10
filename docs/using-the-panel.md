@@ -47,24 +47,34 @@ Grouped by automation, folded or open:
 
 | Part | Shows |
 |------|-------|
-| Top | Where it came from and whom it reached, its status and the time. |
-| Middle | The title and the message, then what it carried: media, buttons and answers, errors. |
-| Bottom | Its tag, *Details* and, for administrators, the button to send it again (see [Sending again](sending-again.md)). |
+| Top | Where it came from, its status and the time. |
+| Middle | The title and the message, then what it carried: media, buttons and answers. |
+| *Details* | Closed at first, one card at a time; beside it, what went wrong on how many devices. Open, it shows *Delivery*, *Tag* and *Technical*. |
+| Bottom | The button to send it again (see [Sending again](sending-again.md)). Users who are no administrators see it greyed out, and so does everyone while selecting, so every card looks the same. |
 
 In detail:
 
 | What | How the card shows it |
 |------|-----------------------|
 | **Where it came from** | The automation or script that sent it, with a link to the exact trace of that run, the user who sent it by hand, or the custom integration that sent it from its own code. |
-| **Whom it reached** | Notify groups are resolved into the people and devices behind them; a person's current name and picture are shown, and automations, scripts and integrations appear under their current name. |
+| **Delivery** | Where it went, under *Details*: a notify group as a tree, each group a level with the calls it made and the people they reached, down to the devices; without a group the devices or recipients. A device shows the people it reached, else its name; pointing at it shows its action or entity ID. When its devices are in different states, each shows its own, and the error or note at the device it belongs to: see [Status](#status). |
 | **The answers** | The buttons of an actionable notification in the Companion app, which one was tapped, by whom and when, and the text typed into a reply button. Everyone sees their own answers; administrators see all. |
 | **The media** | An image as a preview that opens in an overlay; a video with its image or first frame as a preview that plays in the card; audio as a link. Images that are gone fall back to a link. |
-| **The tag** | The Companion app's tag as a chip; a click shows all notifications with that tag, so you can follow what replaced what. A newer notification with the same tag marks the one it replaced on the phone, `clear_notification` the one it withdrew; see [Tags](how-it-records.md#tags). |
-| **What failed** | Home Assistant's error for a notification whose sending failed, and for a group, or a call to several notify entities, that failed in part how many of its devices failed, with the error at each member of a group. A push the push server did not confirm in time shows a note in place of the error. Administrators send it again; see [Sending again](sending-again.md). |
+| **The tag** | Under *Details*, the Companion app's tag as a chip; a click shows all notifications with that tag, so you can follow what replaced what. Beside it, when a newer notification with the same tag replaced it on all its phones or `clear_notification` withdrew it; on some of them only, the devices say so. See [Tags](how-it-records.md#tags). |
+| **What replaced what** | Under the tag, a newer notification lists the earlier ones it replaced or withdrew, and an earlier one names what replaced or withdrew it, each by its title and time. A click scrolls to that card, opens its details and highlights it for a moment; when it is not in the list, the filters are cleared and it is loaded. You see only the ones you may see, and only within the list you are in: in *Archive* the archived ones, else the others. |
+| **What failed** | Beside *Details* while they are closed, how many of its devices failed or are unconfirmed, for example *1 of 2 devices failed*; open, Home Assistant's error at each device that failed. A push the push server did not confirm in time shows a note in place of the error, grey once a newer notification replaced it. Administrators send it again; see [Sending again](sending-again.md). |
+| **Technical** | Under *Details*: when it was sent, the source, the IDs, and the data it was sent with, which *Show data* opens with its parts in colour. |
+
+A click on *Car outside* under *Replaced 1 earlier notification* opened yesterday, opened the details of the card it replaced and highlights it; under its tag it names what replaced it:
+
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="screenshots/replaced-default-light.png">
+  <img src="screenshots/replaced-default-dark.png" alt="A card highlighted after a jump from the notification that replaced it" width="720">
+</picture>
 
 ## Status
 
-A card shows its status as an icon beside the time; pointing at it shows the status in words. The colour says how sure it is: grey for the usual case, orange when it is unsure, red when something failed, green when someone answered it, blue while it is open under the bell or when its devices differ without any failed or unconfirmed. The lines of the card say it in words too, as on a phone, where there is nothing to point at: the error, the note on an unconfirmed push, when and by what it was replaced, withdrawn or dismissed, and the answer.
+A card shows its status as an icon beside the time; pointing at it shows the status in words. The colour says how sure it is: grey for the usual case, orange when it is unsure, red when something failed, green when someone answered it, blue while it is open under the bell. The card says it in words too, as on a phone, where there is nothing to point at: the line beside *Details*, and in the details the error, the note on an unconfirmed push, when and by what it was replaced or withdrawn; when it was dismissed and the answer show below the message.
 
 | Icon | Status | Meaning |
 |------|--------|---------|
@@ -75,14 +85,14 @@ A card shows its status as an icon beside the time; pointing at it shows the sta
 | cross in a circle, grey | *Withdrawn* | `clear_notification` with its tag removed it from each of its phones (see [Tags](how-it-records.md#tags)). |
 | exclamation mark in a circle, red | *Failed* | Sending failed, with Home Assistant's error; see [Failures](how-it-records.md#failures) for where the error comes from. |
 | question mark in a circle, orange | *Unconfirmed* | The Companion app's push server did not confirm a push within 10 seconds, for the notification or every device of its group. The push may have arrived anyway; see [Failures](how-it-records.md#failures). |
-| the icons of its devices' states, each with a count: red with a failed device, else orange with an unconfirmed one, else blue | *Mixed* | Its devices are in different states, sent, unconfirmed, failed, or replaced or withdrawn by a tag on some of its phones: those of its group, or the notify entities a call to several reached, one of them unavailable for example; for example ✓ 1 and the red exclamation mark 1. A device the group reached twice counts once, with the best of its calls. The error is shown at each failed member; with a failed device it counts as failed. |
-| speech bubble, green | *Answered* | Someone tapped one of its buttons in the Companion app, whatever has happened on its devices since. |
+| branching arrow: red with a failed device, else orange with an unconfirmed one, else grey | *By device* | Its devices are in different states, sent, unconfirmed, failed, answered, or replaced or withdrawn by a tag on some of its phones: those of its group, or the notify entities a call to several reached, one of them unavailable for example. Each device then shows its own state under *Delivery*, and only then, as an icon whose state pointing at it says. Pointing at the arrow says how many devices are in each state. A call that ended other than its device, as one of two calls to a phone that failed, shows its own icon too. A device the group reached twice counts once, with the best of its calls. The error is shown at each failed member; with a failed device it counts as failed. |
+| speech bubble, green | *Answered* | Someone tapped one of its buttons in the Companion app, and none of its devices failed or is unconfirmed. Their devices are *answered*; with a failed or unconfirmed device it is *By device*, see [Failures](how-it-records.md#failures). |
 
-The filter on *Unconfirmed*: a group whose push to one phone went unconfirmed, *Mixed* in orange, and a notification with the note in place of the error:
+The filter on *Unconfirmed*: a group whose push to one phone went unconfirmed, *By device* in orange with the count beside *Details*, and a notification with its details open and the note in place of the error:
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="screenshots/unconfirmed-default-light.png">
-  <img src="screenshots/unconfirmed-default-dark.png" alt="A mixed group with an unconfirmed phone and an unconfirmed notification with its note" width="720">
+  <img src="screenshots/unconfirmed-default-dark.png" alt="A group by device with an unconfirmed phone and an unconfirmed notification with its note" width="720">
 </picture>
 
 ## Search and filters

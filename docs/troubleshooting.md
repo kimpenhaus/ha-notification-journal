@@ -34,7 +34,7 @@ The phone removes a notification by itself, after its `timeout`, when it is tapp
 
 ## A notification is still *Sent* although a newer one replaced it on the phone
 
-The journal follows a tag only on the Companion app's phones, and only where the newer notification arrived: a phone the newer call failed for still shows the earlier one. Other notify services show no tags and keep their state, so a notification that also reached one is *Mixed* once its phones are replaced. See [Tags](how-it-records.md#tags) for every rule.
+The journal follows a tag only on the Companion app's phones, and only where the newer notification arrived: a phone the newer call failed for still shows the earlier one. Other notify services show no tags and keep their state, so a notification that also reached one is *By device* once its phones are replaced. See [Tags](how-it-records.md#tags) for every rule.
 
 ## The origin shows as unknown
 

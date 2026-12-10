@@ -87,9 +87,10 @@ class _GroupCall:
     """None when the call is not recorded, as when the group is excluded: its member calls are dropped too."""
     members: Counter[str]
     """How many calls of each member are still to come, one for every way the groups reach it."""
-    attached: Counter[str]
-    """How many of them become calls of the record: those on a way through no excluded action or entity, none where
-    the groups were some of several targets."""
+    attached: dict[str, deque[str]]
+    """The calls of each member that become calls of the record, as the group that makes each, in the order Home
+    Assistant makes them: those on a way through no excluded action or entity, none where the groups were some of
+    several targets."""
     context_id: str
     message: str
     started: float
@@ -104,9 +105,14 @@ class _GroupCall:
 class _GroupReach(NamedTuple):
     calls: Counter[str]
     """How often the groups call each channel, once for every way they reach it."""
-    recorded: Counter[str]
-    """How many of those ways pass no excluded action or entity, the groups' own included, and lead on to one that is
-    not excluded."""
+    recorded: dict[str, deque[str]]
+    """For each channel, the ways that pass no excluded action or entity, the groups' own included, and lead on to one
+    that is not excluded, as the group at the end of each, level by level as Home Assistant calls them: a group's
+    member calls run after the calls already queued."""
+
+    @classmethod
+    def empty(cls) -> _GroupReach:
+        return cls(Counter(), {})
 
 
 class _Ends(TypedDict, total=False):
@@ -204,7 +210,7 @@ class NotifySource:
         phone_channels = [f"{NOTIFY_DOMAIN}.{target}" for target in targets or ()]
         phone_calls = (
             [
-                self._member_call(event, target, channel)
+                self._member_call(event, target, channel, channels[0])
                 for target, channel in zip(targets, phone_channels, strict=True)
                 if channel not in self._excluded and self._excluded.isdisjoint(channels)
             ]
@@ -280,7 +286,7 @@ class NotifySource:
                 _GroupCall(
                     record_id=record_id,
                     members=group_calls.calls,
-                    attached=attached,
+                    attached=attached.recorded,
                     context_id=event.context.id,
                     message=message,
                     started=event.time_fired_timestamp,
@@ -303,17 +309,16 @@ class NotifySource:
         channels: list[str],
         data: dict[str, Any],
         companion: frozenset[str] | None,
-    ) -> tuple[Counter[str], frozenset[str]]:
+    ) -> tuple[_GroupReach, frozenset[str]]:
         """The member calls of the record (`reach` only for a recorded call with one group), and the channels that get
         it only as a command: for `clear_notification` (`companion` given) the phones and the groups that reach only
         phones."""
         if reach is None:
-            return Counter(), frozenset()
+            return _GroupReach.empty(), frozenset()
         if companion is None:
-            return reach.recorded, frozenset()
-        text = self._group_calls(service, channels, data, skip=companion)
-        recorded = text.recorded if text is not None else Counter()
-        return recorded, companion | (reach.calls.keys() - recorded.keys())
+            return reach, frozenset()
+        text = self._group_calls(service, channels, data, skip=companion) or _GroupReach.empty()
+        return text, companion | (reach.calls.keys() - text.recorded.keys())
 
     def _channels(self, service: str, data: dict[str, Any]) -> list[str]:
         """Return the legacy action, or the notify entities a send_message call targets as Home Assistant reads them:
@@ -381,21 +386,21 @@ class NotifySource:
     def _attach(self, parent: _GroupCall, event: Event, service: str, channels: list[str]) -> None:
         """Attach a group's calls to its members to the group's record."""
         parent.members.subtract(channels)
-        attached = [channel for channel in channels if parent.attached[channel] > 0]
+        attached = [channel for channel in channels if parent.attached.get(channel)]
         if parent.record_id is None or not attached:
             if parent.closes:
                 _track(None, channels, event, self._companion_phones(service, event), closes=parent.closes)
             return
-        parent.attached.subtract(attached)
         for channel in attached:
-            self._store.add_inner_call(parent.record_id, self._member_call(event, service, channel))
+            call = self._member_call(event, service, channel, parent.attached[channel].popleft())
+            self._store.add_inner_call(parent.record_id, call)
         if service == SEND_MESSAGE:
             self._fail_absent(parent.record_id, attached)
         # The Companion app's own action as a member sends to its phones itself: their calls go under the group too.
         phones = self._companion_phones(service, event)
         for phone in phones:
             self._store.add_inner_call(
-                parent.record_id, self._member_call(event, phone.removeprefix(NOTIFY_PREFIX), phone)
+                parent.record_id, self._member_call(event, phone.removeprefix(NOTIFY_PREFIX), phone, channels[0])
             )
         _track(parent.record_id, channels, event, phones, closes=parent.closes, command_only=parent.command_only)
 
@@ -413,13 +418,15 @@ class NotifySource:
                 error = f"{ABSENT}{device} are missing or not currently available"
                 self._store.mark_failed(record_id, device, error)
 
-    def _member_call(self, event: Event, service: str, channel: str) -> Call:
-        """A call to a member of a group, made by the group or, for the Companion app's own action, in its stead."""
+    def _member_call(self, event: Event, service: str, channel: str, parent: str | None) -> Call:
+        """A call to a member of a group, made by the group `parent` or, for the Companion app's own action, in its
+        stead."""
         return Call(
             channel=channel,
             recipients=self._recipients(service, [channel]),
             context_id=event.context.id,
             group=self._is_group(service, channel),
+            parent=parent,
         )
 
     def _record(
@@ -494,8 +501,8 @@ class NotifySource:
         groups = [start for start in starts if members_of(start) is not None]
         if not groups:
             return None
-        reach = _GroupReach(Counter(), Counter())
-
+        reach = _GroupReach.empty()
+        ways: list[tuple[int, str, str]] = []
         excluded = self._excluded | skip
 
         def walk(group: str, path: frozenset[str], recorded: bool) -> bool:
@@ -508,12 +515,15 @@ class NotifySource:
                 if member not in path:
                     reach.calls[member] += 1
                     if walk(member, path | {member}, recorded and member not in excluded):
-                        reach.recorded[member] += 1
+                        ways.append((len(path), member, group))
                         reaches = True
             return reaches
 
         for group in groups:
             walk(group, frozenset({group}), group not in excluded)
+        # The walk is depth first; ordered by depth, the ways of one level keep the order Home Assistant calls them in.
+        for _, member, group in sorted(ways, key=lambda way: way[0]):
+            reach.recorded.setdefault(member, deque()).append(group)
         return reach
 
     def _group_members(self, service: str, channel: str) -> list[str] | None:

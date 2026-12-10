@@ -17,7 +17,7 @@
         "sections": {
           "sources": {
             "name": "Sources",
-            "description": "What is recorded. A source turned off records nothing more; what is already in the history stays.",
+            "description": "What is recorded. A source turned off records nothing more; what is already in the journal stays.",
             "data": {
               "record_notify": "Notifications",
               "record_persistent_notifications": "Home Assistant's notifications",
@@ -63,7 +63,7 @@
               "panel_icon": "Icon"
             },
             "data_description": {
-              "show_in_sidebar": "When hidden, the history stays reachable under /notification-journal.",
+              "show_in_sidebar": "When hidden, the journal stays reachable under /notification-journal.",
               "panel_title": "Empty: the name in the language of Home Assistant.",
               "panel_icon": "Empty: the icon of the integration."
             }

@@ -1,6 +1,6 @@
 import type { Localize } from "./localize";
 import { notificationTag, spokenText } from "./media";
-import { callFailed, originLabel } from "./record";
+import { originLabel } from "./record";
 import type { NotificationRecord } from "./types";
 
 export type ExportFormat = "csv" | "json";
@@ -83,7 +83,7 @@ function row(record: NotificationRecord, userNames: Map<string, string>, localiz
     notificationTag(record) ?? "",
     record.error ?? "",
     record.inner_calls
-      .filter(callFailed)
+      .filter((call) => call.state === "failed")
       .map((call) => `${call.channel}: ${call.error}`)
       .join("; "),
     record.answers

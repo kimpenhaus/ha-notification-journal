@@ -22,20 +22,20 @@ Every notify call is recorded by the same five rules, whatever kind of call it i
 | [Recipients](#recipients) | The recipients are who and what the call went to. A notify entity it names that is unavailable counts too. |
 | [Groups](#groups) | Under a group are all the calls it made, down to the devices, also those of a group in it, `notify.notify` included. |
 | [Skipped channels](#skipped-channels) | What *Do not record* skips is left out. A call is recorded unless no device of it is left. |
-| [Failures](#failures) | Each device shows how its call ended: *sent*, *failed* when an error was reported for it, or *unconfirmed* when its push server answered too late, so it probably got it. |
+| [Failures](#failures) | Each device shows how its call ended: *sent*, *failed* when an error was reported for it, or *unconfirmed* when its push server answered too late, so it probably got it. A device of whoever tapped a button of the notification is *answered*, unless it failed there. |
 | [Tags](#tags) | A newer notification or `clear_notification` with the same tag replaces or withdraws the earlier ones on each phone it reached. It acts only where it arrived, and only on what the phone still shows: an earlier push that failed stays *failed*. |
 
 A call makes one notification, on the card with its **channel** (the action, or the notify entities the call lists, an old-style group's notify entities, or those its area, label or other target selects), its **group** when it went to one notify group, `notify.notify` or a notify group entity alone, the **calls under the group**, its **recipients**, and its **status**.
 
-Each **device** of the notification (a phone, a notify entity, or another notify service such as a pager) has its own state: how its call ended, or what a tag did on it later. It is marked at the device's call under the group, *(failed)* for example, and without a group at the recipient; a device reached twice has the best of its calls' states, *sent* before *unconfirmed* before *failed*, and each call keeps its own mark. A tag acts on the device by that state. The status is the state the devices share:
+Each **device** of the notification (a phone, a notify entity, or another notify service such as a pager) has its own state: how its call ended, what a tag did on it later, or *answered* when it belongs to whoever tapped a button of the notification and did not fail. It is marked at the device's call under the group, *(failed)* for example, and without a group at the recipient; a device reached twice has the best of its calls' states, *sent* before *unconfirmed* before *failed*, and each call keeps its own mark. A tag acts on the device by that state. The status is the state the devices share:
 
 | The devices | Status |
 |-------------|--------|
 | all in the same state | That state: *Sent*, *Unconfirmed*, *Failed*, *Replaced* or *Withdrawn*. |
-| in different states | *Mixed*; each device shows its own. |
-| a button was tapped | *Answered*, whatever the devices' states. |
+| in different states | *By device*; each device shows its own. |
+| a button was tapped | *Answered* when no device is *failed* or *unconfirmed*, else *By device*; the devices of whoever tapped it are *answered*, unless they failed. |
 
-A notification with a *failed* device counts as failed, also when its status is *Mixed*: see [Failures](#failures).
+A notification with a *failed* device counts as failed, also when its status is *By device*: see [Failures](#failures).
 
 The examples below assume this made-up home:
 
@@ -58,7 +58,7 @@ A notify entity the call names that is unavailable or does not exist did not get
 | `notify.send_message` to `notify.kitchen_display` and `notify.tv` | the kitchen display, the TV | `notify.kitchen_display, notify.tv` | – | `notify.kitchen_display`, `notify.tv` | *Sent* |
 | `notify.send_message` to `notify.alex_phone` and `notify.sam_phone` | Alex's phone, Sam's phone | `notify.alex_phone, notify.sam_phone` | – | Alex, Sam | *Sent* |
 | `notify.send_message` to the area *Downstairs*, `exclude` `notify.tv` | the kitchen display, the hall display | `notify.hall_display, notify.kitchen_display` | – | `notify.hall_display`, `notify.kitchen_display` | *Sent* |
-| `notify.send_message` to `notify.kitchen_display` and `notify.tv`, the TV unavailable | the kitchen display | `notify.kitchen_display, notify.tv` | – | `notify.kitchen_display`, `notify.tv` (failed) | *Mixed* |
+| `notify.send_message` to `notify.kitchen_display` and `notify.tv`, the TV unavailable | the kitchen display | `notify.kitchen_display, notify.tv` | – | `notify.kitchen_display`, `notify.tv` (failed) | *By device* |
 | `notify.send_message` to `notify.tv`, the TV unavailable | nothing | `notify.tv` | – | `notify.tv` (failed) | *Failed* |
 | `notify.send_message` to the area *Downstairs*, the TV unavailable | the kitchen display, the hall display | `notify.hall_display, notify.kitchen_display` | – | `notify.hall_display`, `notify.kitchen_display` | *Sent* |
 
@@ -97,7 +97,7 @@ A command to the Companion app, such as `clear_notification` with a tag, is no n
 
 ## Failures
 
-Each device shows how its call ended, and the notification's status follows from them as under [Notify calls](#notify-calls). A notification with a *failed* device counts as failed: it fires `notification_journal_failed` and counts in *Failed today* and the statistics' *Failed*. An *unconfirmed* device does not. A button tapped on the notification makes its card *Answered*; its devices keep their own states, so a *failed* one still counts. Where the error comes from:
+Each device shows how its call ended, and the notification's status follows from them as under [Notify calls](#notify-calls). A notification with a *failed* device counts as failed: it fires `notification_journal_failed` and counts in *Failed today* and the statistics' *Failed*. An *unconfirmed* device does not. A button tapped on the notification makes the devices of whoever tapped it *answered*, unless it failed there; the others keep their own states. Its card is *Answered*, or *By device* while another device is *failed* or *unconfirmed*, and a *failed* one still counts. Where the error comes from:
 
 | Where it fails | The error comes from |
 |----------------|----------------------|
@@ -120,19 +120,31 @@ In these examples, each call fails as its second column says; an error a call ra
 | Call | What fails | Channel | Under the group | Recipients | Status |
 |------|------------|---------|-----------------|------------|--------|
 | `notify.mobile_app_sam` | an error | `notify.mobile_app_sam` | – | Sam (failed) | *Failed* |
-| `notify.family` | an error for Sam's phone | `notify.family` | `notify.mobile_app_alex`, `notify.mobile_app_sam` (failed) | Alex, Sam | *Mixed* |
+| `notify.family` | an error for Sam's phone | `notify.family` | `notify.mobile_app_alex`, `notify.mobile_app_sam` (failed) | Alex, Sam | *By device* |
 | `notify.family` | an error for both phones | `notify.family` | `notify.mobile_app_alex` (failed), `notify.mobile_app_sam` (failed) | Alex, Sam | *Failed* |
-| `notify.notify` | an error for Sam's phone | `notify.notify` | `notify.mobile_app_alex`, `notify.mobile_app_sam` (failed) | Alex, Sam | *Mixed* |
-| `notify.everyone` | an error for Sam's phone | `notify.everyone` | `notify.mobile_app_alex`, `notify.mobile_app_sam` (failed), `notify.notify` | Alex, Sam | *Mixed* |
+| `notify.notify` | an error for Sam's phone | `notify.notify` | `notify.mobile_app_alex`, `notify.mobile_app_sam` (failed) | Alex, Sam | *By device* |
+| `notify.everyone` | an error for Sam's phone | `notify.everyone` | `notify.mobile_app_alex`, `notify.mobile_app_sam` (failed), `notify.notify` | Alex, Sam | *By device* |
 | `notify.house` | an error for Sam's phone through `notify.kids` | `notify.house` | `notify.family`, `notify.kids`, `notify.mobile_app_alex`, `notify.mobile_app_sam`, `notify.mobile_app_sam` (failed) | Alex, Sam | *Sent* |
-| `notify.family` | a timeout for Sam's phone | `notify.family` | `notify.mobile_app_alex`, `notify.mobile_app_sam` (unconfirmed) | Alex, Sam | *Mixed* |
+| `notify.family` | a timeout for Sam's phone | `notify.family` | `notify.mobile_app_alex`, `notify.mobile_app_sam` (unconfirmed) | Alex, Sam | *By device* |
 | `notify.family` | a timeout for both phones | `notify.family` | `notify.mobile_app_alex` (unconfirmed), `notify.mobile_app_sam` (unconfirmed) | Alex, Sam | *Unconfirmed* |
-| `notify.family` | an error for Alex's phone, a timeout for Sam's | `notify.family` | `notify.mobile_app_alex` (failed), `notify.mobile_app_sam` (unconfirmed) | Alex, Sam | *Mixed* |
+| `notify.family` | an error for Alex's phone, a timeout for Sam's | `notify.family` | `notify.mobile_app_alex` (failed), `notify.mobile_app_sam` (unconfirmed) | Alex, Sam | *By device* |
 | `notify.send_message` to `notify.sam_phone` | a timeout | `notify.sam_phone` | – | Sam (unconfirmed) | *Unconfirmed* |
 | `notify.send_message` to `notify.alex_phone` and `notify.sam_phone` | a timeout for Sam's phone | `notify.alex_phone, notify.sam_phone` | – | Alex (unconfirmed), Sam (unconfirmed) | *Unconfirmed* |
 | `notify.send_message` to `notify.kitchen_display` and `notify.tv` | an error for the TV | `notify.kitchen_display, notify.tv` | – | `notify.kitchen_display` (failed), `notify.tv` (failed) | *Failed* |
 | `notify.send_message` to `notify.displays` | an error for the kitchen display | `notify.displays` | `notify.hall_display` (failed), `notify.kitchen_display` (failed) | `notify.hall_display`, `notify.kitchen_display` | *Failed* |
-| `notify.send_message` to `notify.displays` | the kitchen display unavailable | `notify.displays` | `notify.hall_display`, `notify.kitchen_display` (failed) | `notify.hall_display`, `notify.kitchen_display` | *Mixed* |
+| `notify.send_message` to `notify.displays` | the kitchen display unavailable | `notify.displays` | `notify.hall_display`, `notify.kitchen_display` (failed) | `notify.hall_display`, `notify.kitchen_display` | *By device* |
+
+In these examples, the notification has a button, and Alex taps it after the call; the second column says what else happens to the call:
+
+| Call | What happens | Channel | Under the group | Recipients | Status |
+|------|--------------|---------|-----------------|------------|--------|
+| `notify.mobile_app_alex` | Alex taps the button | `notify.mobile_app_alex` | – | Alex (answered) | *Answered* |
+| `notify.family` | Alex taps the button | `notify.family` | `notify.mobile_app_alex` (answered), `notify.mobile_app_sam` | Alex, Sam | *Answered* |
+| `notify.family` | a timeout for Alex's phone, Alex taps the button | `notify.family` | `notify.mobile_app_alex` (answered), `notify.mobile_app_sam` | Alex, Sam | *Answered* |
+| `notify.family` | an error for Alex's phone, Alex taps the button | `notify.family` | `notify.mobile_app_alex` (failed), `notify.mobile_app_sam` | Alex, Sam | *By device* |
+| `notify.family` | an error for Sam's phone, Alex taps the button | `notify.family` | `notify.mobile_app_alex` (answered), `notify.mobile_app_sam` (failed) | Alex, Sam | *By device* |
+| `notify.family` | a timeout for Sam's phone, Alex taps the button | `notify.family` | `notify.mobile_app_alex` (answered), `notify.mobile_app_sam` (unconfirmed) | Alex, Sam | *By device* |
+| `notify.notify` | an error for Sam's phone, Alex taps the button | `notify.notify` | `notify.mobile_app_alex` (answered), `notify.mobile_app_sam` (failed) | Alex, Sam | *By device* |
 
 ## Tags
 
@@ -149,7 +161,7 @@ A click on the tag of a card shows every notification with that tag, so you can 
 - On each of them it replaces or withdraws every earlier notification with that tag the phone still shows: one that is *sent* or *unconfirmed* there. One that is *failed* there was never shown and stays *failed*, so the notification still counts as failed.
 - It does not act on a phone the newer notification or the command failed for, as that phone still shows the earlier one. A push that timed out counts, as it probably arrived.
 - Each call counts for what happened when it was made, also when its error is reported later: a newer call that failed replaced nothing, and a phone the earlier call failed for stays *failed*.
-- Other notify services, such as the pager, show no tags: they keep their state, so a notification that also reached one is *Mixed* once its phones are replaced.
+- Other notify services, such as the pager, show no tags: they keep their state, so a notification that also reached one is *By device* once its phones are replaced.
 - An answered notification stays *Answered*; a tag still acts on its phones like on any other, and the newer notification links to it.
 - While the first setup imports from the recorder, a notification sent live with a tag cannot replace the older ones the import has not reached yet; those stay *sent*. When the import then replaces on another phone a notification the live one already replaced, a push of the live one that fails later may leave it replaced on its own phone.
 

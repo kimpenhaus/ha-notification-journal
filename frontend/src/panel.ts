@@ -65,6 +65,7 @@ const ARCHIVE_BATCH = 200;
 const EXPORT_PAGE = 200;
 const SEARCH_DELAY = 300;
 const SUBSCRIBE_RETRY = 5000;
+const HIGHLIGHT_TIME = 2000;
 const PERIODS: Record<Exclude<Period, "">, number> = { day: 1, week: 7, month: 30, quarter: 90 };
 /** The user docs, opened by *Help* in the menu; `documentation` in manifest.json names the same address. */
 const DOCS_URL = "https://github.com/kimpenhaus/ha-notification-journal/blob/main/docs/README.md";
@@ -79,6 +80,26 @@ const DEFAULT_FILTERS: Filters = {
 };
 const VIEW_KEY = "notification_journal.view";
 const ORDER_KEY = "notification_journal.newest_first";
+
+/** A message in the toolbar: what an action did, or why it could not. */
+interface Notice {
+  text: string;
+  tone: "success" | "error" | "info";
+}
+
+/** What its links follow from: what it replaced, and what a tag did to it. */
+function linkKey(record: NotificationRecord): string {
+  return JSON.stringify([record.status, record.replaces, record.inner_calls.map((call) => call.ended)]);
+}
+
+/** Whether a notification links to others: it ended some with its tag, or a tag ended it on a device. */
+function linking(record: NotificationRecord): boolean {
+  return (
+    Boolean(record.replaces?.length) ||
+    record.inner_calls.some((call) => call.ended) ||
+    ["replaced", "withdrawn"].includes(record.status)
+  );
+}
 
 type Item =
   | { day: string; collapsed: boolean; count?: number; ids?: string[] }
@@ -128,6 +149,7 @@ export class NotificationJournalPanel extends LitElement {
     _days: { state: true },
     _dayLoads: { state: true },
     _notice: { state: true },
+    _highlighted: { state: true },
     _archived: { state: true },
     _selecting: { state: true },
     _exporting: { state: true },
@@ -157,7 +179,10 @@ export class NotificationJournalPanel extends LitElement {
   private _grouped?: { records: NotificationRecord[]; days: Map<string, NotificationRecord[]> };
   private _open: "all" | "none" | "later" | `day-${string}` = "later";
   private _foldedFor = "";
-  declare _notice: string | undefined;
+  declare _notice: Notice | undefined;
+  declare _highlighted: string | undefined;
+  private _dayLoading = new Set<Promise<void>>();
+  private _highlightTimer?: number;
   declare _archived: boolean;
   declare _selecting: boolean;
   declare _exporting: boolean;
@@ -320,6 +345,7 @@ export class NotificationJournalPanel extends LitElement {
     window.clearTimeout(this._facetsTimer);
     window.clearTimeout(this._statisticsTimer);
     window.clearTimeout(this._daysTimer);
+    window.clearTimeout(this._highlightTimer);
   }
 
   private _query(): Record<string, unknown> {
@@ -380,6 +406,61 @@ export class NotificationJournalPanel extends LitElement {
     }
   }
 
+  /**
+   * Looks a notification up again for its links, which the events do not carry; it keeps those it had until then. One
+   * gone in the meantime stays as it is, and its removal follows.
+   */
+  private async _relink(recordId: string): Promise<void> {
+    try {
+      const record = await this._hass!.connection.sendMessagePromise<NotificationRecord>({
+        type: "notification_journal/get",
+        record_id: recordId,
+        archived: this._archived,
+      });
+      this._records = this._records.map((known) => (known.id === record.id ? record : known));
+    } catch {
+      // The card keeps the links it had.
+    }
+  }
+
+  /**
+   * Scrolls to the card of a notification another one links to and highlights it; one not in the list clears the
+   * filters and loads until it is there. Links stay in the archive or out of it, as the list does.
+   */
+  private async _jump(id: string, time: string): Promise<void> {
+    this._notice = undefined;
+    if (await this._reveal(id, time)) return;
+    if (!this._unfiltered) {
+      this._endSelection();
+      await this._reset();
+      if (await this._reveal(id, time)) return;
+    }
+    while (!this._days && !this._complete && !this._error) {
+      await this._load(true);
+      if (await this._reveal(id, time)) return;
+    }
+    this._notice = { text: this._localize("jump_missing"), tone: "info" };
+  }
+
+  /** Opens the section of a notification, loads its day if needed, scrolls to its card and highlights it. */
+  private async _reveal(id: string, time: string): Promise<boolean> {
+    const record = this._records.find((known) => known.id === id);
+    const section = record ? this._sectionKey(record) : this._days ? `day-${dayKey(this._clock, time)}` : undefined;
+    if (section && this._isCollapsed(section)) this._folded = new Map(this._folded).set(section, false);
+    if (this._days) {
+      await this._loadOpenDays();
+      await Promise.all(this._dayLoading);
+    }
+    await this.updateComplete;
+    const card = this.renderRoot.querySelector(`notification-journal-record[data-id="${CSS.escape(id)}"]`);
+    if (!card) return false;
+    card.scrollIntoView({ block: "center", behavior: "smooth" });
+    this._highlighted = id;
+    window.clearTimeout(this._highlightTimer);
+    this._highlightTimer = window.setTimeout(() => (this._highlighted = undefined), HIGHLIGHT_TIME);
+    return true;
+  }
+
   private async _loadFacets(): Promise<void> {
     try {
       this._facets = await this._hass!.connection.sendMessagePromise<Facets>({ type: "notification_journal/facets" });
@@ -394,22 +475,36 @@ export class NotificationJournalPanel extends LitElement {
       this._statisticsTimer = window.setTimeout(() => void this._statistics?.refresh(), 2000);
     }
     if (event.change === "removed") {
-      this._removed(event.record_id);
+      this._removed([event.record_id]);
       return;
     }
     if (event.change === "reload") {
       this._refresh();
       return;
     }
-    const { change, record } = event;
-    const index = this._records.findIndex((known) => known.id === record.id);
-    if (index >= 0) {
+    const index = this._records.findIndex((known) => known.id === event.record.id);
+    const change = event.change;
+    const known = this._records[index];
+    const record = { ...event.record, links: known?.links };
+    const listed = this._place(record, index, change);
+    // A changed one also when it no longer links, e.g. a replaced push reported failed afterwards; a new one only when
+    // it ended others, as nothing can have replaced it yet.
+    const relink = known ? linkKey(known) !== linkKey(record) && (linking(known) || linking(record)) : linking(record);
+    if (listed && relink) void this._relink(record.id);
+  }
+
+  /** Puts a new or changed notification of an event into the list, or counts it as pending; whether it is listed. */
+  private _place(record: NotificationRecord, index: number, change: string): boolean {
+    let listed = index >= 0;
+    if (listed) {
       this._records = this._records.map((known, position) => (position === index ? record : known));
     } else if (change === "added" && !this._archived) {
       if (this._days) {
         this._count([record], 1);
         this._append([record]);
+        listed = this._records.includes(record);
       } else if (this._unfiltered && this._complete) {
+        listed = true;
         const first = this._records[0];
         this._records = [record, ...this._records];
         this._total += 1;
@@ -421,6 +516,7 @@ export class NotificationJournalPanel extends LitElement {
       window.clearTimeout(this._facetsTimer);
       this._facetsTimer = window.setTimeout(() => void this._loadFacets(), 2000);
     }
+    return listed;
   }
 
   private get _statistics(): NotificationJournalStatistics | null {
@@ -444,8 +540,17 @@ export class NotificationJournalPanel extends LitElement {
     this._set({ ...DEFAULT_FILTERS, newestFirst: this._filters.newestFirst, origin: origin?.key ?? "", period: range });
   }
 
-  private _removed(recordId: string): void {
-    this._drop([recordId]);
+  /** Drops notifications that left this list and looks up again the links of the cards that named them. */
+  private _removed(recordIds: string[]): void {
+    this._drop(recordIds);
+    const ids = new Set(recordIds);
+    const links = (record: NotificationRecord) => [
+      ...(record.links?.replaces ?? []),
+      ...(record.links?.replaced_by ?? []),
+    ];
+    for (const record of this._records) {
+      if (links(record).some((link) => ids.has(link.id))) void this._relink(record.id);
+    }
   }
 
   private _drop(recordIds: string[]): void {
@@ -477,10 +582,10 @@ export class NotificationJournalPanel extends LitElement {
           archived: !this._archived,
         });
       }
-      this._drop(ids);
+      this._removed(ids);
       this._endSelection();
     } catch (error) {
-      this._notice = this._localize("archive_failed", { message: errorMessage(error) });
+      this._notice = { text: this._localize("archive_failed", { message: errorMessage(error) }), tone: "error" };
     }
   }
 
@@ -676,8 +781,19 @@ export class NotificationJournalPanel extends LitElement {
     this._total = Math.max(0, this._total + change * records.length);
   }
 
-  /** Loads the notifications of the open days not loaded yet, in one span from the oldest to the newest of them. */
+  /** Loads the open days not loaded yet; the promises of those loading are kept, so a jump can wait for them. */
   private async _loadOpenDays(): Promise<void> {
+    const load = this._loadDays();
+    this._dayLoading.add(load);
+    try {
+      await load;
+    } finally {
+      this._dayLoading.delete(load);
+    }
+  }
+
+  /** Loads the notifications of the open days not loaded yet, in one span from the oldest to the newest of them. */
+  private async _loadDays(): Promise<void> {
     const days = this._days ?? [];
     const wanted = days.filter(
       (day) => !this._dayLoads.has(day.day) && !this._isCollapsed(`day-${day.day}`) && !this._loaded(day),
@@ -721,26 +837,27 @@ export class NotificationJournalPanel extends LitElement {
     );
   }
 
-  private _set(changes: Partial<Filters>): void {
+  /** Sets filters and rearranges or loads the list; the promise ends when it is loaded. */
+  private _set(changes: Partial<Filters>): Promise<void> {
     this._filters = { ...this._filters, ...changes };
     if ("newestFirst" in changes) store(ORDER_KEY, String(this._filters.newestFirst));
     // A selection is made among what the list shows; another filter shows something else.
     if (!Object.keys(changes).every((key) => key === "newestFirst")) this._selected = new Set();
     this.renderRoot.querySelector(".content")?.scrollTo({ top: 0 });
-    this._rearrange(Object.keys(changes).every((key) => key === "newestFirst"));
+    return this._rearrange(Object.keys(changes).every((key) => key === "newestFirst"));
   }
 
-  private _rearrange(local: boolean): void {
+  private _rearrange(local: boolean): Promise<void> {
     const whole = this._byDay ? !!this._days : !this._days && this._complete;
     if (local && whole && !this._loading) {
       this._arrange();
       const days = this._days;
       if (days && days[0]!.day < days.at(-1)!.day === this._filters.newestFirst) this._days = [...days].reverse();
       this._refold();
-    } else {
-      if (!this._byDay) this._days = undefined;
-      void this._load();
+      return Promise.resolve();
     }
+    if (!this._byDay) this._days = undefined;
+    return this._load();
   }
 
   private _searchInput(event: InputEvent): void {
@@ -755,10 +872,10 @@ export class NotificationJournalPanel extends LitElement {
     this._set({ text: "" });
   }
 
-  private _reset(): void {
+  private _reset(): Promise<void> {
     this._search = "";
     window.clearTimeout(this._searchTimer);
-    this._set({ ...DEFAULT_FILTERS, newestFirst: this._filters.newestFirst });
+    return this._set({ ...DEFAULT_FILTERS, newestFirst: this._filters.newestFirst });
   }
 
   private _setView(view: View): void {
@@ -935,7 +1052,7 @@ export class NotificationJournalPanel extends LitElement {
               .localize=${localize}
               @send-done=${(event: CustomEvent<{ notice?: string }>) => {
                 this._sending = undefined;
-                if (event.detail.notice) this._notice = event.detail.notice;
+                if (event.detail.notice) this._notice = { text: event.detail.notice, tone: "success" };
               }}
             ></notification-journal-send>`
           : nothing
@@ -1077,7 +1194,7 @@ export class NotificationJournalPanel extends LitElement {
         <div class="summary">
           <span>${this._error ? nothing : countText(localize, this._total, "count_one", "count")}</span>
           ${this._exporting ? html`<span class="progress">${localize("exporting")}</span>` : nothing}
-          ${this._notice ? html`<span class="notice">${this._notice}</span>` : nothing}
+          ${this._notice ? html`<span class="notice ${this._notice.tone}">${this._notice.text}</span>` : nothing}
           <span class="spacer"></span>
           ${
             this._unfiltered
@@ -1168,9 +1285,9 @@ export class NotificationJournalPanel extends LitElement {
       const locale = this._hass!.locale;
       const separator = decimalComma(locale?.language ?? this._hass!.language, locale?.number_format) ? ";" : ",";
       download(exportFile(format, [...records.values()], this._lookups().userNames, localize, new Date(), separator));
-      this._notice = countText(localize, records.size, "export_done_one", "export_done");
+      this._notice = { text: countText(localize, records.size, "export_done_one", "export_done"), tone: "success" };
     } catch (error) {
-      this._notice = localize("export_failed", { message: errorMessage(error) });
+      this._notice = { text: localize("export_failed", { message: errorMessage(error) }), tone: "error" };
     } finally {
       this._exporting = false;
     }
@@ -1254,6 +1371,8 @@ export class NotificationJournalPanel extends LitElement {
         class="list ${this._loading ? "busy" : ""}"
         @notification-select=${(event: CustomEvent<{ id: string }>) => this._select(event.detail.id)}
         @notification-tag=${(event: CustomEvent<{ tag: string }>) => this._set({ tag: event.detail.tag })}
+        @notification-jump=${(event: CustomEvent<{ id: string; time: string }>) =>
+          void this._jump(event.detail.id, event.detail.time)}
       >
         ${repeat(
           items,
@@ -1283,7 +1402,9 @@ export class NotificationJournalPanel extends LitElement {
                 : "group" in item
                   ? this._groupHeader(localize, item.group, item.record, originIcons)
                   : html`<notification-journal-record
+                      data-id=${item.record.id}
                       .record=${item.record}
+                      ?highlighted=${this._highlighted === item.record.id}
                       .localize=${localize}
                       .clock=${clock}
                       .userNames=${userNames}
@@ -1615,7 +1736,15 @@ export class NotificationJournalPanel extends LitElement {
     }
     .notice {
       margin-left: 12px;
+    }
+    .notice.success {
+      color: var(--success-color);
+    }
+    .notice.error {
       color: var(--error-color);
+    }
+    .notice.info {
+      color: var(--secondary-text-color);
     }
     .kept {
       margin: 0;
