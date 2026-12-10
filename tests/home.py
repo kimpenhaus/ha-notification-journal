@@ -286,3 +286,25 @@ async def async_run_automation(hass: HomeAssistant, *calls: tuple[str, dict[str,
     assert await async_setup_component(hass, "automation", {"automation": [automation]})
     hass.bus.async_fire("go")
     await hass.async_block_till_done()
+
+
+async def async_start_automations(
+    hass: HomeAssistant, *automations: dict[str, Any], late: bool = False, start: bool = True
+) -> None:
+    """Set up the automations and, `start`, start them at once, by the event `go`, or, `late`, by a state change, whose
+    calls reach the listeners only after the automations made them; each gets its trigger from here."""
+    trigger = (
+        {"trigger": "state", "entity_id": "binary_sensor.door", "to": "on"}
+        if late
+        else {"trigger": "event", "event_type": "go"}
+    )
+    hass.states.async_set("binary_sensor.door", "off")
+    configs = [{**automation, "triggers": trigger} for automation in automations]
+    assert await async_setup_component(hass, "automation", {"automation": configs})
+    await hass.async_block_till_done()
+    if not start:
+        return
+    if late:
+        hass.states.async_set("binary_sensor.door", "on")
+    else:
+        hass.bus.async_fire("go")

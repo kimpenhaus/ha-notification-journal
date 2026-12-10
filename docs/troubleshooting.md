@@ -26,7 +26,11 @@ The Companion app's push server answered later than the 10 seconds the Companion
 
 ## An action failed, but the card shows no error
 
-An action called from the developer tools, a dashboard or the REST API that raises gives its error only back to whoever called it and leaves no trace to read, so the journal cannot see it. Inside an automation or script, the error comes from the trace; see [Failures](how-it-records.md#failures).
+An action called from the developer tools, a dashboard or the REST API that raises gives its error only back to whoever called it and leaves no trace to read, so the journal cannot see it. Inside an automation or script, the error comes from the trace; an automation without `id` keeps none, so an error its run goes on after (`continue_on_error: true`) is not seen either. See [Failures](how-it-records.md#failures).
+
+## The automation has no link to its trace
+
+Home Assistant keeps traces only of automations with an `id`. Automations made in the editor have one; a YAML automation gets one with a line `id:` and a value unique among your automations, such as `id: front_door_open`. Without it, the card still names the automation, and an error that ends its run still fails the notification; see [Failures](how-it-records.md#failures).
 
 ## The notification is gone from the phone, but the card still says *Sent*
 

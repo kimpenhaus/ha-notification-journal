@@ -31,7 +31,7 @@ from ..models import (
     app_data,
     tag_of,
 )
-from ..origin import resolve_origin
+from ..origin import replayed_origins, resolve_origin
 from ..recipients import (
     NOTIFY_DOMAIN,
     NOTIFY_PREFIX,
@@ -50,10 +50,14 @@ from ..recipients import (
     notify_entity_targets,
     unique_recipients,
 )
+from ..runs import context_runs, run_context_id
 from ..store import NotificationStore, TagClose
 from . import ATTR_MESSAGE, ATTR_TITLE, TARGET_KEYS, Listener, is_resend, new_record
 
 GROUP_CALL_WINDOW = 5.0
+"""Seconds after a group's call that its member calls are awaited: a group makes them right away."""
+MAX_GROUP_CALLS = 100
+"""Group calls whose member calls are awaited at most; beyond them the oldest is given up."""
 EVENT_NOTIFICATION_ACTION = "mobile_app_notification_action"
 """Fired by the Companion app when someone taps a button of a notification; its context carries their user."""
 ATTR_ACTION = "action"
@@ -96,6 +100,8 @@ class _GroupCall:
     started: float
     entity_group: bool
     """A notify group entity calls its members in its own context, a legacy group in a new one."""
+    by_run: bool = False
+    """Made in the context of an automation's or script's run, whose variables a legacy group's member calls keep."""
     closes: tuple[TagClose, ...] = ()
     """What the call's tags ended, undone on a member's phone its push fails for."""
     command_only: frozenset[str] = frozenset()
@@ -142,16 +148,23 @@ current_call: ContextVar[SentCall | None] = ContextVar("notification_journal_cur
 so what it logs belongs to the call."""
 recent_calls: deque[SentCall] = deque(maxlen=100)
 """The latest such calls, for what an action logs where `current_call` is not set (see `NotifySource`)."""
+current_group: ContextVar[_GroupCall | None] = ContextVar("notification_journal_current_group", default=None)
+"""Set where a group's call reached the listeners as it was made: a legacy group calls its members in tasks of its own,
+which keep it."""
 
 
 class NotifySource:
     """Record every call of a notify action, legacy actions and notify entities alike.
 
     A group calls the action of each member itself, right after its own call; those calls are attached to the
-    group's record instead of becoming records. They are matched by member, message and time, not by the asyncio
-    context: since Home Assistant 2026.7, the call_service event of an action called while another event is being
-    dispatched reaches the listeners only afterwards, in the context of whoever fired the outer event, while the group
-    calls its members from the context of the call.
+    group's record instead of becoming records, matched by member and message. A notify group entity calls its members
+    in the context of its call. A legacy notify group calls them each in a context of its own, which no run, user or
+    other call has, in tasks that keep the asyncio context of the group's call: they belong to the call `current_group`
+    names, else to the call made in the context of the automation's or script's run they are made in, else to the
+    latest call made by no run. Member calls are awaited for a few seconds after the group's call.
+    Since Home Assistant 2026.7, the call_service event of an action called while another event is being dispatched
+    reaches the listeners only afterwards, in the asyncio context of whoever fired the outer event, so `current_group`
+    is not set where the group's call was made then; its member calls still run in the run's asyncio context.
     A button someone taps in the Companion app is attached to the record that offered it. A notification
     with a tag replaces the earlier ones with that tag on the Companion app's devices it reaches;
     `clear_notification` with a tag withdraws them there; like the commands to the Companion app, it is no
@@ -282,7 +295,7 @@ class NotifySource:
         )
         _track(record_id, channels, event, phones or (), closes=closes, command_only=command_only)
         if group_calls is not None:
-            self._groups.append(
+            self._await_members(
                 _GroupCall(
                     record_id=record_id,
                     members=group_calls.calls,
@@ -291,10 +304,17 @@ class NotifySource:
                     message=message,
                     started=event.time_fired_timestamp,
                     entity_group=service == SEND_MESSAGE,
+                    by_run=bool(context_runs(self._hass, event.context.id)),
                     closes=closes,
                     command_only=command_only,
                 )
             )
+
+    def _await_members(self, group: _GroupCall) -> None:
+        """Await the member calls of a group's call."""
+        self._groups.append(group)
+        del self._groups[:-MAX_GROUP_CALLS]
+        current_group.set(group)
 
     def _text_recipients(self, members: list[str], channels: list[str], companion: frozenset[str]) -> list[Recipient]:
         """The recipients of `clear_notification` through a group: what is no phone gets it as text, the phones as a
@@ -339,7 +359,7 @@ class NotifySource:
         """End the earlier notifications with each tag on the phones that got it; return what was ended."""
         if not tags:
             return ()
-        by = record.origin if record is not None else resolve_origin(self._hass, event.context)
+        by = record.origin if record is not None else resolve_origin(self._hass, event.context, event.time_fired)
         status = Status.WITHDRAWN if withdraw else Status.REPLACED
         closes = tuple(
             TagClose(
@@ -545,22 +565,51 @@ class NotifySource:
         ]
 
     def _parent(self, event: Event, channels: list[str], message: str) -> _GroupCall | None:
-        """Return the latest group call this call is one of the member calls of; a call sending again is none."""
+        """Return the group call this call is one of the member calls of; a call sending again is none."""
         now = event.time_fired_timestamp
-        self._groups = [group for group in self._groups if now - group.started < GROUP_CALL_WINDOW]
+        self._groups = [
+            group
+            for group in self._groups
+            if now - group.started < GROUP_CALL_WINDOW and any(count > 0 for count in group.members.values())
+        ]
         if is_resend(event.context.id):
             return None
-        return next(
-            (
-                group
-                for group in reversed(self._groups)
-                if (event.context.id != group.context_id or group.entity_group)
-                and all(group.members[channel] > 0 for channel in channels)
-                and message == group.message
-                and now >= group.started
-            ),
-            None,
-        )
+        candidates = [
+            group
+            for group in reversed(self._groups)
+            if now >= group.started
+            and all(group.members[channel] > 0 for channel in channels)
+            and message == group.message
+        ]
+        if not candidates:
+            return None
+        if group := next((g for g in candidates if g.entity_group and g.context_id == event.context.id), None):
+            return group
+        if not self._of_legacy_group(event):
+            return None
+        return _legacy_parent([g for g in candidates if not g.entity_group and g.context_id != event.context.id])
+
+    def _of_legacy_group(self, event: Event) -> bool:
+        """Whether a call can be a legacy notify group's call to a member: its context is new, of no run or user."""
+        if event.context.user_id is not None:
+            return False
+        if (replayed := replayed_origins.get()) is not None:
+            return event.context.id not in replayed
+        return not context_runs(self._hass, event.context.id)
+
+
+def _legacy_parent(legacy: list[_GroupCall]) -> _GroupCall | None:
+    """Of the legacy notify groups' calls a member call can belong to, newest first: the one `current_group` names, else
+    the one made in the context of the automation's or script's run the member call is made in, else the latest one
+    made by no run, whose member calls keep no run's variables; while the recorder is replayed, which runs nothing,
+    the latest."""
+    if replayed_origins.get() is not None:
+        return next(iter(legacy), None)
+    own = run_context_id()
+    # A group call a run made names only member calls of that run: the variable outlives the call where it was set.
+    if (named := current_group.get()) in legacy and (not named.by_run or named.context_id == own):
+        return named
+    return next((g for g in legacy if g.context_id == own), None) or next((g for g in legacy if not g.by_run), None)
 
 
 def _with_group_tag(data: dict[str, Any], tags: dict[str, frozenset[str]], reached: frozenset[str]) -> dict[str, Any]:

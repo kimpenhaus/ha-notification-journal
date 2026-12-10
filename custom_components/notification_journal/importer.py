@@ -9,6 +9,7 @@ the recorded contexts, as the call stack and the traces of that time are gone.
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import inspect
 import logging
 from collections.abc import Iterable
@@ -23,16 +24,15 @@ from homeassistant.util.json import json_loads_object
 from homeassistant.util.ulid import bytes_to_ulid_or_none
 from sqlalchemy import text
 
-from .models import Origin, OriginKind
+from .models import Origin
 from .origin import replayed_origins
-from .sources import EventSource
+from .runs import STARTED
+from .sources import CALL_DOMAINS, EventSource
 from .sources.notify import EVENT_NOTIFICATION_ACTION
 
 _LOGGER = logging.getLogger(__name__)
 
 RECORDER = "recorder"
-ORIGIN_EVENTS = {"automation_triggered": OriginKind.AUTOMATION, "script_started": OriginKind.SCRIPT}
-CALL_DOMAINS = ("notify", "tts", "assist_satellite", "telegram_bot")
 YIELD_EVERY = 100
 """Replaying gives the event loop a turn after this many events."""
 
@@ -41,7 +41,7 @@ YIELD_EVERY = 100
 # only those are read whose context made one of the calls. Two selects joined by UNION ALL, so each can use an
 # index in SQLite, MariaDB and PostgreSQL alike.
 _CALLS = " OR ".join(f"""d.shared_data LIKE '%"domain":"{domain}"%'""" for domain in CALL_DOMAINS)
-_ORIGINS = ", ".join(f"'{kind}'" for kind in ORIGIN_EVENTS)
+_ORIGINS = ", ".join(f"'{kind}'" for kind in STARTED)
 _COLUMNS = """t.event_type, d.shared_data, e.time_fired_ts, e.context_id_bin, e.context_user_id_bin,
               e.context_parent_id_bin, e.event_id"""
 EVENTS = text(
@@ -89,13 +89,13 @@ async def async_import(hass: HomeAssistant, sources: Iterable[EventSource], befo
     token = replayed_origins.set(
         {
             event.context.id: Origin(
-                kind=ORIGIN_EVENTS[event.event_type],
+                kind=STARTED[event.event_type],
                 entity_id=event.data.get(ATTR_ENTITY_ID),
                 name=event.data.get(ATTR_NAME),
                 imported=True,
             )
             for event in events
-            if event.event_type in ORIGIN_EVENTS
+            if event.event_type in STARTED
         }
     )
     failed = 0
@@ -107,8 +107,10 @@ async def async_import(hass: HomeAssistant, sources: Iterable[EventSource], befo
                 if kind != event.event_type or (check is not None and not check(event.data)):
                     continue
                 try:
-                    if inspect.isawaitable(result := handler(event)):
-                        await result
+                    # Each event in a context of its own, as live: what a handler leaves there is not the next one's.
+                    context = contextvars.copy_context()
+                    if inspect.iscoroutine(result := context.run(handler, event)):
+                        await asyncio.create_task(result, context=context)
                 except Exception as err:
                     failed += 1
                     _LOGGER.debug("Skipped a %s event from the recorder: %s", event.event_type, err)

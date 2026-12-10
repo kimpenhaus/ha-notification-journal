@@ -17,6 +17,8 @@ from ..origin import resolve_origin
 
 ATTR_MESSAGE = "message"
 ATTR_TITLE = "title"
+CALL_DOMAINS = ("notify", "tts", "assist_satellite", "telegram_bot")
+"""The domains of the actions the sources record."""
 TARGET_KEYS = (ATTR_ENTITY_ID, ATTR_DEVICE_ID, ATTR_AREA_ID, ATTR_FLOOR_ID, ATTR_LABEL_ID)
 """The keys of a service call's target."""
 
@@ -82,7 +84,7 @@ def new_record(
         id=ulid_now(),
         time=event.time_fired,
         data=plain(data) if data else None,
-        origin=resolve_origin(hass, event.context),
+        origin=resolve_origin(hass, event.context, event.time_fired),
         context_id=event.context.id,
         **fields,
     )

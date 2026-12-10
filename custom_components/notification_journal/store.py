@@ -666,10 +666,10 @@ class NotificationStore:
             await asyncio.wait([asyncio.wrap_future(f) for f in list(self._pending)])
 
     def add(self, record: NotificationRecord) -> None:
-        """Submit a new record; tell those who asked for new records right away, also inside a batch."""
+        """Submit a new record; tell those who asked for new records right after, also inside a batch."""
+        self._submit(self._insert, record, change="added")
         for listener in self._on_add:
             listener(record)
-        self._submit(self._insert, record, change="added")
 
     def on_add(self, listener: Callable[[NotificationRecord], None]) -> Callable[[], None]:
         """Call listener(record) for every record submitted from now on; return the remover."""
