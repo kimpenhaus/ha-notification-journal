@@ -115,9 +115,14 @@ def _action(service: str, **data: Any) -> Step:
 
 
 def _send_message(
-    *entity_ids: str, area: str | None = None, exclude: Sequence[str] = (), automation: bool = False
+    *entity_ids: str,
+    area: str | None = None,
+    exclude: Sequence[str] = (),
+    automation: bool = False,
+    with_id: bool = True,
 ) -> Step:
-    """notify.send_message; in an automation for an error a notify entity raises, which only its trace holds."""
+    """notify.send_message; in an automation, `with_id` or without `id`, for an error a notify entity raises, which
+    only its run holds."""
     target: dict[str, Any] = {}
     if entity_ids:
         target["entity_id"] = list(entity_ids)
@@ -128,7 +133,7 @@ def _send_message(
     if automation:
 
         async def run(hass: HomeAssistant) -> None:
-            await async_run_automation(hass, ("notify.send_message", target))
+            await async_run_automation(hass, ("notify.send_message", target), with_id=with_id)
 
         return run
     return partial(async_action, action="notify.send_message", **target)
@@ -217,6 +222,9 @@ CASES = {
     ),
     "`notify.send_message` to `notify.sam_phone` · a timeout": Case(
         _send_message("notify.sam_phone", automation=True), failing={"notify.sam_phone": TIMEOUT}
+    ),
+    "`notify.send_message` to `notify.sam_phone` in an automation without `id` · an error": Case(
+        _send_message("notify.sam_phone", automation=True, with_id=False), failing={"notify.sam_phone": FAILED}
     ),
     "`notify.send_message` to `notify.alex_phone` and `notify.sam_phone` · a timeout for Sam's phone": Case(
         _send_message("notify.alex_phone", "notify.sam_phone", automation=True),

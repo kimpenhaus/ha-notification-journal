@@ -84,8 +84,7 @@ def _ended_before(hass: HomeAssistant, run: Run, fired: datetime | None) -> bool
     """Whether the stored trace of a run ended before this time."""
     if fired is None or run.trace_key is None or run.run_id is None:
         return False
-    bucket = (hass.data.get(DATA_TRACE) or {}).get(run.trace_key)
-    trace = bucket.runs.get(run.run_id) if bucket is not None else None
+    trace = _stored_trace(hass, run.trace_key, run.run_id)
     finish = trace.as_short_dict()["timestamp"].get("finish") if trace is not None else None
     return finish is not None and finish < fired
 
@@ -113,6 +112,12 @@ def _traced_run(hass: HomeAssistant, context: Context, current: tuple[str, str] 
     return _untraced_run()
 
 
+def _stored_trace(hass: HomeAssistant, key: str, run_id: str) -> BaseTrace | None:
+    """The trace Home Assistant keeps of a run, by its key and run."""
+    bucket = (hass.data.get(DATA_TRACE) or {}).get(key)
+    return bucket.runs.get(run_id) if bucket is not None else None
+
+
 def _untraced_run() -> Run | None:
     """The run of an automation without `id` this call is made in: the automation's state as the run started
     (`this`), which a trigger that does not fire leaves out."""
@@ -131,9 +136,7 @@ def _untraced_automation(runs: list[Run]) -> Run | None:
 
 def _named_run(hass: HomeAssistant, context: Context, current: tuple[str, str] | None) -> Run | None:
     """The run the context variable of the running trace names, if its stored trace has this context."""
-    if current is None or (bucket := (hass.data.get(DATA_TRACE) or {}).get(current[0])) is None:
-        return None
-    trace = bucket.runs.get(current[1])
+    trace = _stored_trace(hass, *current) if current is not None else None
     return _of_trace(hass, *current) if trace is not None and trace.context.id == context.id else None
 
 

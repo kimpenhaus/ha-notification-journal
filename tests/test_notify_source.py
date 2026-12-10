@@ -368,11 +368,8 @@ async def test_call_after_a_script_still_running_for_another_automation_is_the_a
 
     origin = (await _only(runtime)).origin
     if with_id:
-        assert (origin.kind, origin.entity_id, origin.trace_key) == (
-            OriginKind.AUTOMATION,
-            "automation.low_level",
-            "automation.low_level",
-        )
+        assert origin.kind is OriginKind.AUTOMATION
+        _assert_last_run(hass, origin, "automation.low_level")
     else:
         _assert_automation_without_trace(origin)
 

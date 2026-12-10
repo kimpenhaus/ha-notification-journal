@@ -279,10 +279,16 @@ async def async_action(hass: HomeAssistant, action: str, message: str = "Dinner"
     await hass.async_block_till_done()
 
 
-async def async_run_automation(hass: HomeAssistant, *calls: tuple[str, dict[str, Any]]) -> None:
-    """An automation that makes the calls (action, data as `target_of` takes it) one after the other."""
+async def async_run_automation(hass: HomeAssistant, *calls: tuple[str, dict[str, Any]], with_id: bool = True) -> None:
+    """An automation, `with_id` or without `id`, that makes the calls (action, data as `target_of` takes it) one after
+    the other."""
     steps = [{"action": action, "data": {"message": "Dinner", **target_of(hass, data)}} for action, data in calls]
-    automation = {"id": "dinner", "triggers": {"trigger": "event", "event_type": "go"}, "actions": steps}
+    automation = {
+        **({"id": "dinner"} if with_id else {}),
+        "alias": "Dinner",
+        "triggers": {"trigger": "event", "event_type": "go"},
+        "actions": steps,
+    }
     assert await async_setup_component(hass, "automation", {"automation": [automation]})
     hass.bus.async_fire("go")
     await hass.async_block_till_done()
