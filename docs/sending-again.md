@@ -1,6 +1,6 @@
 # Sending again
 
-Administrators send a notification again from its card with one button. Each send is recorded as a new notification that points to the one it repeats.
+Administrators send a notification again from its card with one button; other users see it greyed out. Each send is recorded as a new notification that points to the one it repeats.
 
 | On the card | Shown for | Sends it |
 |-------------|-----------|----------|
@@ -43,7 +43,7 @@ It calls the same action with the same text and data, buttons and tag included:
 
 The new notification is recorded as one sent by hand that says it was sent again from an earlier one; when the action fails again, that one is marked failed, or *unconfirmed* when the push server did not confirm it in time.
 
-The status filter on *Failed*: a group notification that reached one phone and not the other, with the error at the member that failed and the red *Send again*.
+The status filter on *Failed*: a group notification that reached one phone and not the other, its details open with the error at the phone that failed, and the red *Send again*; below it a notification that failed as a whole, its details closed.
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="screenshots/failed-default-light.png">

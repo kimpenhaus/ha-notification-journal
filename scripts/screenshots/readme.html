@@ -41,6 +41,22 @@
       // What each record counts as, which the integration sends with it.
       for (const r of records)
         r.counts_as = r.status === "mixed" ? (r.inner_calls.some((c) => c.error && !c.unconfirmed) ? "failed" : "unconfirmed") : ["failed", "unconfirmed"].includes(r.status) ? r.status : null;
+      // The state of each call and device, which the integration sends with it too.
+      const callState = (c) => (c.error && !c.unconfirmed ? "failed" : (c.ended ?? (c.unconfirmed ? "unconfirmed" : "sent")));
+      const rank = ["answered", "sent", "unconfirmed", "replaced", "withdrawn", "failed"];
+      for (const r of records) {
+        r.replaces ??= [];
+        r.device_states = {};
+        const users = new Set(r.answers.map((a) => a.user_id).filter(Boolean));
+        for (const c of r.inner_calls) {
+          c.state = callState(c);
+          if (!c.group && c.state !== "failed" && c.recipients.some((p) => users.has(p.user_id))) c.state = "answered";
+          const best = r.device_states[c.channel];
+          if (!c.group) r.device_states[c.channel] = best && rank.indexOf(best) < rank.indexOf(c.state) ? best : c.state;
+        }
+        const unsure = Object.values(r.device_states).some((s) => s === "failed" || s === "unconfirmed");
+        r.shown = r.answers.length ? (unsure ? "mixed" : "answered") : r.status;
+      }
       const originKey = (o) => o.entity_id ?? (o.integration ? `integration.${o.integration}` : o.kind);
       const archive = new Set();
       const matches = (r, m) =>
@@ -94,7 +110,9 @@
               days = Object.keys(counts).sort().map((day) => ({ day, since: `${day}T00:00:00+00:00`, until: `${next(day)}T00:00:00+00:00`, count: counts[day] }));
               if (m.newest_first !== false) days.reverse();
             }
-            return { records: list.slice(m.offset, m.offset + m.limit), total: list.length, groups, days };
+            const link = (r) => ({ id: r.id, title: r.title, message: r.message, time: r.time });
+            const linked = (record) => ({ ...record, links: { replaces: records.filter((r) => record.replaces.includes(r.id)).map(link), replaced_by: records.filter((r) => r.replaces.includes(record.id)).map(link) } });
+            return { records: list.slice(m.offset, m.offset + m.limit).map(linked), total: list.length, groups, days };
           },
           async subscribeMessage() { return async () => {}; },
           addEventListener() {},

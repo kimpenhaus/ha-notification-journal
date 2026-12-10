@@ -36,7 +36,7 @@ Home Assistant forgets a notification the moment it is sent. Notification Journa
     <td width="50%"><h3>See everything your home sends</h3>Notify actions and the Companion app, Home Assistant's notifications under the bell, spoken announcements and Telegram, without changing a single automation and starting with what the recorder still holds. In a timeline or by automation, with pictures and videos, whom each one reached and the automation or script that sent it.<br><br><a href="https://github.com/kimpenhaus/ha-notification-journal/blob/main/docs/how-it-records.md">How it records →</a></td>
   </tr>
   <tr>
-    <td width="50%"><h3>Know what happened next</h3>Which button was tapped and by whom, what failed and why, and which notification replaced another by its tag.<br><br><a href="https://github.com/kimpenhaus/ha-notification-journal/blob/main/docs/using-the-panel.md#what-a-card-shows">What a card shows →</a></td>
+    <td width="50%"><h3>Know what happened next</h3>Which button was tapped and by whom, what failed on which device and why, and which notification replaced another by its tag, one click away.<br><br><a href="https://github.com/kimpenhaus/ha-notification-journal/blob/main/docs/using-the-panel.md#what-a-card-shows">What a card shows →</a></td>
     <td width="50%"><picture><source media="(prefers-color-scheme: light)" srcset="docs/screenshots/failed-default-light.png"><img src="docs/screenshots/failed-default-dark.png" alt="A notification that failed for one member of a group" width="400"></picture></td>
   </tr>
   <tr>

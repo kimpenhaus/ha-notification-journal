@@ -42,7 +42,7 @@
     {
       ...base, ...toAlex, id: "r2", time: at(0, 13, 24), source: "notify",
       title: "Car outside", message: "A car stopped in front of the house.", origin: street,
-      data: { data: { tag: "street_vehicle", image: "/street-car.jpg", video: "/street-car.mp4" } },
+      data: { data: { tag: "street_vehicle", image: "/street-car.jpg", video: "/street-car.mp4" } }, replaces: ["r11"],
     },
     { ...base, ...family, id: "r3", time: at(0, 12, 58), source: "notify", channel: "notify.family", status: "mixed", inner_calls: [family.inner_calls[0], { ...family.inner_calls[1], error: "Error sending notification to Sam's phone" }], title: "Laundry", message: "The washing machine is done – time to hang it up.", origin: automation("laundry_done", "Laundry: done"), data: { data: { tag: "laundry" } } },
     { ...base, id: "r4", time: at(0, 12, 30), source: "speech", channel: "tts.speak", title: null, message: "Lunch is ready!", recipients: [speaker("kitchen", "Kitchen speaker"), speaker("living_room", "Living room speaker")], origin: automation("lunch_announcement", "Kitchen: lunch is ready"), data: { language: "en-US" } },

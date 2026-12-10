@@ -10,15 +10,15 @@ import sqlite3
 import threading
 import time
 from collections import Counter, defaultdict
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Callable, Collection
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from contextvars import ContextVar
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass, field, replace
 from datetime import date, datetime, timedelta, tzinfo
 from enum import StrEnum
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from homeassistant.util import dt as dt_util
 
@@ -85,6 +85,11 @@ on databases from before version 9, which renamed `partial`."""
 
 _batched: ContextVar[bool] = ContextVar("notification_journal_batched", default=False)
 """Read where a change is submitted or reported: a write finishes in the worker thread, whose context never has it."""
+
+
+def archived_by(archived: bool) -> str:
+    """Return the SQL condition for the rows a user archived, or for the others."""
+    return f"rowid {'IN' if archived else 'NOT IN'} (SELECT notification FROM notification_archive WHERE user_id = ?)"
 
 
 def _users_of(value: str | None) -> list[str]:
@@ -394,6 +399,45 @@ class CountedRows:
     """The name stored with the newest notification of each origin in rows, where one is kept."""
 
 
+@dataclass(frozen=True, slots=True)
+class Link:
+    """A notification another one links to, as the panel names it."""
+
+    id: str
+    title: str | None
+    message: str
+    time: datetime
+
+    def as_dict(self) -> dict[str, Any]:
+        """Return the link as plain data."""
+        return {"id": self.id, "title": self.title, "message": self.message, "time": self.time.isoformat()}
+
+
+class _Failure(NamedTuple):
+    """An error of a call, as `mark_failed` takes it; `parent` the group that made the failed call, when known."""
+
+    channel: str | None
+    error: str
+    unconfirmed: bool
+    each: bool = False
+    parent: str | None = None
+
+
+@dataclass(slots=True)
+class Links:
+    """The notifications one replaced or withdrew with its tag, and those that replaced or withdrew it."""
+
+    replaces: list[Link] = field(default_factory=list)
+    replaced_by: list[Link] = field(default_factory=list)
+
+    def as_dict(self) -> dict[str, Any]:
+        """Return the links as plain data."""
+        return {
+            "replaces": [link.as_dict() for link in self.replaces],
+            "replaced_by": [link.as_dict() for link in self.replaced_by],
+        }
+
+
 @dataclass(slots=True)
 class Page:
     """One page of records and the number of all that match."""
@@ -403,6 +447,8 @@ class Page:
     groups: dict[str, int] | None = None
     days: list[tuple[date, int]] | None = None
     """The days that hold matches and how many each, in the order of the list."""
+    links: dict[str, Links] = field(default_factory=dict)
+    """For each record, the notifications it replaced or withdrew with its tag and those that did so to it."""
 
 
 def _where(query: Query) -> tuple[str, list[Any]]:
@@ -413,8 +459,7 @@ def _where(query: Query) -> tuple[str, list[Any]]:
         where.append(VISIBLE_TO_USER)
         params.append(query.user_id)
     if query.archive_user_id is not None:
-        archived = "IN" if query.archived else "NOT IN"
-        where.append(f"rowid {archived} (SELECT notification FROM notification_archive WHERE user_id = ?)")
+        where.append(archived_by(query.archived))
         params.append(query.archive_user_id)
     if query.text and (match := _fts_query(query.text)):
         where.append("rowid IN (SELECT rowid FROM notifications_fts WHERE notifications_fts MATCH ?)")
@@ -444,6 +489,19 @@ def _where(query: Query) -> tuple[str, list[Any]]:
         where.append("time < ?")
         params.append(query.until.timestamp())
     return (f"WHERE {' AND '.join(where)}" if where else ""), params
+
+
+LINK_COLUMNS = "id, title, message, time"
+
+
+def _link(row: tuple[Any, ...]) -> Link:
+    """A link from the first columns of a row, LINK_COLUMNS."""
+    return Link(row[0], row[1], row[2], dt_util.utc_from_timestamp(row[3]))
+
+
+def _marks(values: Collection[Any]) -> str:
+    """The placeholders of an SQL list with these values."""
+    return ", ".join("?" * len(values))
 
 
 def _calls_json(calls: list[Call]) -> str:
@@ -645,7 +703,7 @@ class NotificationStore:
         An unconfirmed error, a push the push server did not confirm in time, makes the device unconfirmed. A change is
         reported as a failure when a device newly failed and the notification counts as failed, else as an update.
         """
-        self._submit(self._mark_failed, record_id, channel, error, unconfirmed, each)
+        self._submit(self._mark_failed, record_id, _Failure(channel, error, unconfirmed, each))
 
     def fail_member(self, record_id: str, call: Call) -> None:
         """Submit the error of a member a group could not reach: on its call, or as a call of its own when it made
@@ -711,6 +769,14 @@ class NotificationStore:
     async def async_query(self, query: Query) -> Page:
         """Return the records that match a query."""
         return await self._run(self._query, query)
+
+    async def async_links(
+        self, records: list[NotificationRecord], user_id: str | None, archive_user_id: str | None, archived: bool
+    ) -> dict[str, Links]:
+        """Return for each record that can have some the notifications it replaced or withdrew and those that did so to
+        it, newest first; for a user limited to their own notifications only those they see, and only those in the
+        view of `archive_user_id` the records are in: the archive (`archived`) or the active ones."""
+        return await self._run(self._links, records, user_id, archive_user_id, archived)
 
     async def async_purge(self, retention_days: int, max_entries: int, statistics_years: int) -> int:
         """Delete records older than the retention and beyond the maximum number; return how many.
@@ -920,18 +986,17 @@ class NotificationStore:
             self._recount(db, before, record)
         return [record_id]
 
-    def _mark_failed(
-        self, record_id: str, channel: str | None, error: str, unconfirmed: bool, each: bool
-    ) -> dict[str, str]:
+    def _mark_failed(self, record_id: str, failure: _Failure) -> dict[str, str]:
+        channel, error, unconfirmed, each, parent = failure
         db = self._db()
         if (record := self._get(record_id)) is None:
             return {}
         calls, record_error, record_unconfirmed = record.inner_calls, record.error, record.unconfirmed
         devices = members(calls)
         if channel is not None and devices:
-            found = next(
-                (c for c in devices if c.channel == channel and can_replace(c.error, c.unconfirmed, unconfirmed)), None
-            )
+            # The call the failing group made, else the latest call to the device: a call logs its failure when made.
+            mine = [c for c in devices if c.channel == channel and can_replace(c.error, c.unconfirmed, unconfirmed)]
+            found = next((c for c in reversed(mine) if c.parent == parent), mine[-1] if mine else None)
             if found is None:
                 return {}
             marked = [found]
@@ -977,7 +1042,8 @@ class NotificationStore:
             return {}
         if all(c.channel != call.channel for c in record.inner_calls):
             self._append_call(record_id, replace(call, error=None, unconfirmed=False))
-        return self._mark_failed(record_id, call.channel, call.error or "", call.unconfirmed, False)
+        failure = _Failure(call.channel, call.error or "", call.unconfirmed, parent=call.parent)
+        return self._mark_failed(record_id, failure)
 
     def _update_status(self, record_id: str, status: Status, time: datetime, by: Origin | None) -> list[str]:
         db = self._db()
@@ -1005,7 +1071,7 @@ class NotificationStore:
         changed = []
         with db:
             showing = (Status.SENT, Status.UNCONFIRMED, Status.MIXED)
-            for before in self._tagged(close, f"status IN ({', '.join('?' * len(showing))})", *showing):
+            for before in self._tagged(close, f"status IN ({_marks(showing)})", *showing):
                 if (after := _ended_by(before, close)) is not None:
                     self._write_state(db, before, after)
                     changed.append(before.id)
@@ -1123,7 +1189,7 @@ class NotificationStore:
 
     def _set_archived(self, record_ids: list[str], user_id: str, archived: bool, visible_to: str | None) -> int:
         db = self._db()
-        marks = ", ".join("?" * len(record_ids))
+        marks = _marks(record_ids)
         scope = f" AND {VISIBLE_TO_USER}" if visible_to else ""
         rows = db.execute(
             f"SELECT rowid FROM notifications WHERE id IN ({marks}){scope}",
@@ -1147,6 +1213,41 @@ class NotificationStore:
         db = self._db()
         with db:
             return db.execute("DELETE FROM notifications WHERE id = ?", (record_id,)).rowcount > 0
+
+    def _links(
+        self, records: list[NotificationRecord], user_id: str | None, archive_user_id: str | None, archived: bool
+    ) -> dict[str, Links]:
+        """The links of the records that can have some, to the notifications `user_id` sees (all for None) in the
+        view the records are in: those `archive_user_id` archived, or did not."""
+        db = self._db()
+        links = {record.id: Links() for record in records if record.may_link}
+        if not links:
+            return {}
+        marks = _marks(links)
+        scope, params = "", []
+        if user_id is not None:
+            # VISIBLE_TO_USER and archived_by start with the rowid, which the prefix ties to the table they are about.
+            scope, params = f" AND n.{VISIBLE_TO_USER}", [user_id]
+        if archive_user_id is not None:
+            scope += " AND n." + archived_by(archived)
+            params.append(archive_user_id)
+        since = min(record.time for record in records if record.id in links).timestamp()
+        columns = ", ".join(f"n.{column}" for column in LINK_COLUMNS.split(", "))
+        replaces = db.execute(
+            f"SELECT o.id, {columns} FROM notifications o, json_each(o.replaces) r "
+            f"JOIN notifications n ON n.id = r.value WHERE o.id IN ({marks}){scope} ORDER BY n.time DESC",
+            [*links, *params],
+        )
+        # What replaced one is newer than it, which the index on the time finds; its tag may differ by phone.
+        replaced_by = db.execute(
+            f"SELECT r.value, {columns} FROM notifications n, json_each(n.replaces) r "
+            f"WHERE n.time >= ? AND n.replaces != '[]' AND r.value IN ({marks}){scope} ORDER BY n.time DESC",
+            [since, *links, *params],
+        )
+        for rows, kind in ((replaces, "replaces"), (replaced_by, "replaced_by")):
+            for record_id, *link in rows:
+                getattr(links[record_id], kind).append(_link(link))
+        return links
 
     def _get(self, record_id: str) -> NotificationRecord | None:
         row = self._db().execute("SELECT * FROM notifications WHERE id = ?", (record_id,)).fetchone()
@@ -1180,7 +1281,9 @@ class NotificationStore:
             f"SELECT * FROM notifications {clause} ORDER BY {sort} LIMIT ? OFFSET ?",
             [*params, query.limit, query.offset],
         ).fetchall()
-        return Page(records=[self._from_row(row) for row in rows], total=total, groups=groups, days=days)
+        records = [self._from_row(row) for row in rows]
+        links = self._links(records, query.user_id, query.archive_user_id, query.archived)
+        return Page(records=records, total=total, groups=groups, days=days, links=links)
 
     def _days(self, clause: str, params: list[Any], zone: tzinfo, newest_first: bool) -> list[tuple[date, int]]:
         """Count the matches per local day; every time zone is a whole number of quarter hours from UTC, so the
@@ -1225,7 +1328,7 @@ class NotificationStore:
     ) -> CountedRows:
         db = self._db()
         users = [ALL] if user_id is None else [user_id, EVERYONE]
-        view = f"user_id IN ({', '.join('?' * len(users))})"
+        view = f"user_id IN ({_marks(users)})"
         within = f"FROM notification_counts WHERE {view} AND slot >= ? AND slot < ?"
         rows = db.execute(
             f"SELECT slot, origin, {', '.join(f'sum({column})' for column in COUNT_COLUMNS)} {within} "

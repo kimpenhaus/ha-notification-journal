@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Callable
 from copy import deepcopy
+from dataclasses import replace
 from datetime import date, datetime, time, timedelta, tzinfo
 from typing import Any
 
@@ -28,7 +29,7 @@ from .send import TARGET, SendCall, calls, targets, titled
 from .sources import sending_again
 from .sources.notify import is_command
 from .statistics import PERIOD_KINDS, period, summarize
-from .store import NotificationStore, Query, StatusFilter
+from .store import Links, NotificationStore, Query, StatusFilter
 
 MAX_LIMIT = 200
 ERR_NOT_LOADED = "not_loaded"
@@ -110,7 +111,7 @@ def _store_and_scope(
     try:
         user_id = scope_of(entry, connection.user)
     except Unauthorized:
-        connection.send_error(msg["id"], websocket_api.ERR_UNAUTHORIZED, "Only administrators see the history")
+        connection.send_error(msg["id"], websocket_api.ERR_UNAUTHORIZED, "Only administrators see the journal")
         return None
     return entry.runtime_data.store, msg.get("user_id") if user_id is None else user_id
 
@@ -151,14 +152,15 @@ def serialize(
     phone it cannot reach too, and a webhook ID lets its holder act as that phone's user. Pass `people` and `names`
     when serializing several records, so each person and origin is looked up once.
     """
-    result = record.as_dict()
     if user_id is not None:
-        result["answers"] = [answer for answer in result["answers"] if answer["user_id"] == user_id]
-        if hidden := webhook_ids(hass):
-            result["data"] = _without(result["data"], hidden)
-            result["error"] = _without(result["error"], hidden)
-            for call in result["inner_calls"]:
-                call["error"] = _without(call["error"], hidden)
+        # What is answered follows from the answers the caller sees.
+        record = replace(record, answers=[answer for answer in record.answers if answer.user_id == user_id])
+    result = record.as_dict()
+    if user_id is not None and (hidden := webhook_ids(hass)):
+        result["data"] = _without(result["data"], hidden)
+        result["error"] = _without(result["error"], hidden)
+        for call in result["inner_calls"]:
+            call["error"] = _without(call["error"], hidden)
     if people is None:
         people = current_people(hass)
     for recipient in [*result["recipients"], *(r for call in result["inner_calls"] for r in call["recipients"])]:
@@ -212,7 +214,11 @@ async def ws_list(hass: HomeAssistant, connection: websocket_api.ActiveConnectio
     )
     people = current_people(hass)
     names = OriginNames(hass)
-    result: dict[str, Any] = {"records": [serialize(hass, r, people, names, user_id=user_id) for r in page.records]}
+    result: dict[str, Any] = {
+        "records": [
+            _with_links(serialize(hass, r, people, names, user_id=user_id), page.links.get(r.id)) for r in page.records
+        ]
+    }
     if page.total is not None:
         result["total"] = page.total
     if page.groups is not None:
@@ -232,7 +238,13 @@ def _day(day: date, count: int, zone: tzinfo) -> dict[str, Any]:
     }
 
 
-@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/get", vol.Required("record_id"): str})
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/get",
+        vol.Required("record_id"): str,
+        vol.Optional("archived", default=False): bool,
+    }
+)
 @websocket_api.async_response
 async def ws_get(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
     """Return one notification with everything recorded about it."""
@@ -243,7 +255,15 @@ async def ws_get(hass: HomeAssistant, connection: websocket_api.ActiveConnection
     if record is None or (user_id is not None and not record.visible_to(user_id)):
         connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "Notification not found")
         return
-    connection.send_result(msg["id"], serialize(hass, record, user_id=user_id))
+    links = (await store.async_links([record], user_id, connection.user.id, msg["archived"])).get(record.id)
+    connection.send_result(msg["id"], _with_links(serialize(hass, record, user_id=user_id), links))
+
+
+def _with_links(result: dict[str, Any], links: Links | None) -> dict[str, Any]:
+    """A serialized record with the notifications it replaced or withdrew and those that did so to it, as far as the
+    caller sees them; the events send a record without them."""
+    result["links"] = (links or Links()).as_dict()
+    return result
 
 
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/facets", vol.Optional("user_id"): str})

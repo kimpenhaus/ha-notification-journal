@@ -108,6 +108,7 @@ class _GroupFailureLog(logging.Handler):
         if call is None:
             return
         resolver = self._resolver
+        made_by = group
         if member == f"{NOTIFY_PREFIX}{SEND_MESSAGE}":
             # A member notify.send_message failed for each notify entity its data targets; the log does not say which
             # of several such members it was.
@@ -122,13 +123,16 @@ class _GroupFailureLog(logging.Handler):
         elif (phones := companion_phones(self._hass, member.removeprefix(NOTIFY_PREFIX), {})) is not None:
             # The Companion app's own action as a member failed for each of its phones.
             found = [(phone, resolver.for_service(phone.removeprefix(NOTIFY_PREFIX))) for phone in phones]
+            made_by = member
         else:
             found = [(member, resolver.for_service(member.removeprefix(NOTIFY_PREFIX)))]
         for channel, recipients in found:
             if channel not in self._excluded:
                 if call.record_id is not None and channel not in call.command_only:
                     # A member that made no call has no context of its own.
-                    failed = Call(channel, recipients, context_id="", error=error, unconfirmed=timed_out(error))
+                    failed = Call(
+                        channel, recipients, context_id="", error=error, unconfirmed=timed_out(error), parent=made_by
+                    )
                     self._store.fail_member(call.record_id, failed)
                 _reopen(self._store, call, channel, error)
 

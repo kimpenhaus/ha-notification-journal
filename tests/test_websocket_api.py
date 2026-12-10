@@ -2,6 +2,7 @@
 
 from dataclasses import replace
 from datetime import UTC, datetime, time, timedelta
+from typing import Any
 from unittest.mock import patch
 from zoneinfo import ZoneInfo
 
@@ -399,6 +400,88 @@ async def test_user_sees_only_own_answers(
     assert await answered(await hass_ws_client(hass, hass_read_only_access_token)) == [hass_read_only_user.id]
 
 
+async def test_links_need_no_tag_on_the_newer_one_and_leave_out_what_the_user_archived(
+    hass: HomeAssistant, hass_ws_client: WebSocketGenerator, hass_admin_user: User
+) -> None:
+    runtime = await _setup(hass)
+    anna = [_person(hass_admin_user, "Anna")]
+    tag = {"data": {"tag": "door"}}
+    runtime.store.add(_record("first", "Door open", anna, data=tag, status=Status.REPLACED, age=timedelta(minutes=3)))
+    runtime.store.add(_record("second", "Door open", anna, data=tag, status=Status.REPLACED, age=timedelta(minutes=2)))
+    # A group that tags only some phones stores no tag of its own.
+    runtime.store.add(_record("newer", "Door closed", anna, replaces=["first", "second"]))
+    await runtime.store.async_flush()
+    client = await hass_ws_client(hass)
+    await _call(client, type=f"{DOMAIN}/archive", record_ids=["second"])
+
+    async def links(archived: bool) -> dict[str, Any]:
+        listed = (await _call(client, type=f"{DOMAIN}/list", archived=archived))["result"]["records"]
+        return {record["id"]: record["links"] for record in listed}
+
+    active = await links(False)
+    assert [link["id"] for link in active["newer"]["replaces"]] == ["first"]
+    assert [link["id"] for link in active["first"]["replaced_by"]] == ["newer"]
+    # The archive links only to what is archived too, as a jump stays in it.
+    assert (await links(True))["second"]["replaced_by"] == []
+    got = (await _call(client, type=f"{DOMAIN}/get", record_id="second", archived=True))["result"]
+    assert got["links"]["replaced_by"] == []
+    await _call(client, type=f"{DOMAIN}/archive", record_ids=["newer"])
+    assert [link["id"] for link in (await links(True))["second"]["replaced_by"]] == ["newer"]
+
+
+async def test_a_replaced_push_that_failed_afterwards_still_names_what_replaced_it(
+    hass: HomeAssistant, hass_ws_client: WebSocketGenerator, hass_admin_user: User
+) -> None:
+    runtime = await _setup(hass)
+    anna = [_person(hass_admin_user, "Anna")]
+    tag = {"data": {"tag": "door"}}
+    runtime.store.add(_record("first", "Door open", anna, data=tag, status=Status.FAILED, age=timedelta(minutes=3)))
+    runtime.store.add(_record("newer", "Door closed", anna, data=tag, replaces=["first"]))
+    await runtime.store.async_flush()
+
+    got = (await _call(await hass_ws_client(hass), type=f"{DOMAIN}/get", record_id="first"))["result"]
+
+    assert [link["id"] for link in got["links"]["replaced_by"]] == ["newer"]
+
+
+async def test_a_user_sees_answered_only_by_their_own_answers(
+    hass: HomeAssistant,
+    hass_ws_client: WebSocketGenerator,
+    hass_admin_user: User,
+    hass_read_only_user: User,
+    hass_read_only_access_token: str,
+) -> None:
+    runtime = await _setup(hass)
+    anna, ben = _person(hass_admin_user, "Anna"), _person(hass_read_only_user, "Ben")
+    runtime.store.add(
+        _record(
+            "family",
+            "Dinner",
+            [],
+            group="notify.family",
+            channel="notify.family",
+            data={"data": {"actions": [{"action": "DONE"}]}},
+            inner_calls=[Call("notify.phone_anna", [anna], "c1"), Call("notify.phone_ben", [ben], "c2")],
+        )
+    )
+    await runtime.store.async_add_answer("notify", Answer(action="DONE", time=dt_util.utcnow(), user_id=anna.user_id))
+
+    async def seen(client) -> tuple[str, dict[str, str], list[str]]:
+        record = (await _call(client, type=f"{DOMAIN}/get", record_id="family"))["result"]
+        return record["shown"], record["device_states"], [call["state"] for call in record["inner_calls"]]
+
+    assert await seen(await hass_ws_client(hass)) == (
+        "answered",
+        {"notify.phone_anna": "answered", "notify.phone_ben": "sent"},
+        ["answered", "sent"],
+    )
+    assert await seen(await hass_ws_client(hass, hass_read_only_access_token)) == (
+        "sent",
+        {"notify.phone_anna": "sent", "notify.phone_ben": "sent"},
+        ["sent", "sent"],
+    )
+
+
 def _automation(entity_id: str, name: str) -> Origin:
     return Origin(kind=OriginKind.AUTOMATION, entity_id=entity_id, name=name)
 
@@ -498,3 +581,73 @@ async def test_user_sees_no_webhook_id_of_a_phone(
         {"target": ["someone@example.com"], "data": {"tag": "door", "url": "/api/webhook/…"}},
         "Device(s) with webhook id(s) … not connected to local push notifications",
     )
+
+
+async def test_each_device_carries_its_state(
+    hass: HomeAssistant, hass_ws_client: WebSocketGenerator, hass_admin_user: User, hass_read_only_user: User
+) -> None:
+    runtime = await _setup(hass)
+    anna, ben = _person(hass_admin_user, "Anna"), _person(hass_read_only_user, "Ben")
+    runtime.store.add(
+        _record(
+            "family",
+            "Dinner",
+            [],
+            group="notify.family",
+            channel="notify.family",
+            status=Status.MIXED,
+            inner_calls=[
+                Call("notify.phone_anna", [anna], "c1"),
+                Call("notify.phone_ben", [ben], "c2", error="Unreachable"),
+                Call("notify.phone_ben", [ben], "c3", ended=Status.REPLACED),
+            ],
+        )
+    )
+    await runtime.store.async_flush()
+
+    record = (await _call(await hass_ws_client(hass), type=f"{DOMAIN}/get", record_id="family"))["result"]
+
+    assert [call["state"] for call in record["inner_calls"]] == ["sent", "failed", "replaced"]
+    assert record["device_states"] == {"notify.phone_anna": "sent", "notify.phone_ben": "replaced"}
+
+
+async def test_links_name_what_a_notification_replaced_and_what_replaced_it(
+    hass: HomeAssistant,
+    hass_ws_client: WebSocketGenerator,
+    hass_admin_user: User,
+    hass_read_only_user: User,
+    hass_read_only_access_token: str,
+) -> None:
+    runtime = await _setup(hass)
+    anna, ben = [_person(hass_admin_user, "Anna")], [_person(hass_read_only_user, "Ben")]
+    tag = {"data": {"tag": "door"}}
+    runtime.store.add(_record("first", "Door open", anna, data=tag, status=Status.REPLACED, age=timedelta(minutes=3)))
+    runtime.store.add(_record("second", "Door open", ben, data=tag, status=Status.REPLACED, age=timedelta(minutes=2)))
+    newer = replace(
+        _record("newer", "Door closed", [*anna, *ben], data=tag, replaces=["first", "second"]), title="Door"
+    )
+    runtime.store.add(newer)
+    runtime.store.add(_record("other", "Laundry", anna, data={"data": {"tag": "laundry"}}))
+    await runtime.store.async_flush()
+
+    listed = (await _call(await hass_ws_client(hass), type=f"{DOMAIN}/list"))["result"]["records"]
+    result = {record["id"]: record["links"] for record in listed}
+
+    assert [link["id"] for link in result["newer"]["replaces"]] == ["second", "first"]
+    assert result["newer"]["replaced_by"] == []
+    assert result["first"] == {
+        "replaces": [],
+        "replaced_by": [{"id": "newer", "title": "Door", "message": "Door closed", "time": newer.time.isoformat()}],
+    }
+    assert result["other"] == {"replaces": [], "replaced_by": []}
+    got = (await _call(await hass_ws_client(hass), type=f"{DOMAIN}/get", record_id="first"))["result"]
+    assert got["links"] == result["first"]
+
+    reader = await hass_ws_client(hass, hass_read_only_access_token)
+    listed = (await _call(reader, type=f"{DOMAIN}/list"))["result"]["records"]
+    seen = {record["id"]: record["links"] for record in listed}
+    assert [link["id"] for link in seen["newer"]["replaces"]] == ["second"]
+    assert [link["id"] for link in seen["second"]["replaced_by"]] == ["newer"]
+    assert "first" not in seen
+    got = (await _call(reader, type=f"{DOMAIN}/get", record_id="newer"))["result"]
+    assert [link["id"] for link in got["links"]["replaces"]] == ["second"]

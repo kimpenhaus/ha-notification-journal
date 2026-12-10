@@ -31,6 +31,10 @@ export interface Answer {
   reply_text: string | null;
 }
 
+/** The state of one device: failed, else answered by whoever tapped a button there, else what a tag did there, else
+ * unconfirmed or sent. */
+export type DeviceState = "answered" | "sent" | "unconfirmed" | "replaced" | "withdrawn" | "failed";
+
 export interface Call {
   channel: string;
   recipients: Recipient[];
@@ -43,6 +47,10 @@ export interface Call {
   ended?: "replaced" | "withdrawn" | null;
   ended_time?: string | null;
   ended_by?: Origin | null;
+  /** How the call ended on its device. */
+  state: DeviceState;
+  /** The group that made it; missing when not known, as for a record from an earlier version. */
+  parent?: string | null;
 }
 
 export interface NotificationRecord {
@@ -67,11 +75,32 @@ export interface NotificationRecord {
   counts_as?: "failed" | "unconfirmed" | null;
   group: string | null;
   inner_calls: Call[];
+  /** The state of each device the calls reached, by channel: one reached by several calls has the best of theirs. */
+  device_states: Record<string, DeviceState>;
+  /** The status the card shows: answered once a button was tapped, mixed while a device failed or is unconfirmed. */
+  shown: Status | "answered";
+  /** The notifications it replaced or withdrew and those that did so to it, as far as the user sees them; the events
+   * send none. */
+  links?: Links;
   trace_path: string | null;
   source_ref: string | null;
   status_time: string | null;
   status_by: Origin | null;
   answers: Answer[];
+}
+
+/** A notification another one links to. */
+export interface Link {
+  id: string;
+  title: string | null;
+  message: string;
+  time: string;
+}
+
+/** The notifications one replaced or withdrew with its tag, and those that replaced or withdrew it, newest first. */
+export interface Links {
+  replaces: Link[];
+  replaced_by: Link[];
 }
 
 export interface Page {

@@ -62,6 +62,8 @@ class Status(StrEnum):
     """Replaced under the bell by one of the same ID, or on each of its phones by one of the same tag."""
     WITHDRAWN = "withdrawn"
     """Removed from each of its phones by `clear_notification` with its tag."""
+    ANSWERED = "answered"
+    """Shown, never stored: a button of it was tapped, and the device of whoever tapped it, unless it failed there."""
 
 
 class RecipientKind(StrEnum):
@@ -129,6 +131,9 @@ class Call:
     """Replaced or withdrawn on its device by a newer call with the same tag, when and by whom."""
     ended_time: datetime | None = None
     ended_by: Origin | None = None
+    parent: str | None = None
+    """The group that made the call: the notification's group or one in it; None when not known, as for a record
+    from an earlier version."""
 
     @property
     def failed(self) -> bool:
@@ -154,7 +159,7 @@ def _iso_ended(call: Call, data: dict[str, Any]) -> None:
     data["ended_time"] = call.ended_time.isoformat() if call.ended_time else None
 
 
-DEVICE_RANK = (Status.SENT, Status.UNCONFIRMED, Status.REPLACED, Status.WITHDRAWN, Status.FAILED)
+DEVICE_RANK = (Status.ANSWERED, Status.SENT, Status.UNCONFIRMED, Status.REPLACED, Status.WITHDRAWN, Status.FAILED)
 """The states of a device, best first: one reached by several calls has the best of theirs."""
 
 
@@ -163,14 +168,13 @@ def members(calls: list[Call]) -> list[Call]:
     return [call for call in calls if not call.group]
 
 
-def device_states(calls: list[Call]) -> dict[str, Status]:
-    """The state of each device a group reached, by channel."""
-    states: dict[str, Status] = {}
-    for call in members(calls):
-        state = call.state
-        best = states.get(call.channel, state)
-        states[call.channel] = min(best, state, key=DEVICE_RANK.index)
-    return states
+def device_states(calls: list[Call], states: list[Status] | None = None) -> dict[str, Status]:
+    """The state of each device a group reached, by channel: the best of its calls' `states`, their own by default."""
+    found: dict[str, Status] = {}
+    for call, state in zip(calls, states or [call.state for call in calls], strict=True):
+        if not call.group:
+            found[call.channel] = min(found.get(call.channel, state), state, key=DEVICE_RANK.index)
+    return found
 
 
 def counts_as(status: Status, calls: list[Call]) -> Status | None:
@@ -236,6 +240,49 @@ class NotificationRecord:
         return self.counts_as is Status.FAILED
 
     @property
+    def device_states(self) -> dict[str, Status]:
+        """The state of each device a group reached (`device_states`); one of a user who tapped a button is answered,
+        unless its call failed."""
+        return device_states(self.inner_calls, self.call_states)
+
+    @property
+    def call_states(self) -> list[Status]:
+        """How each call under the group ended (`Call.state`), answered for one to whoever tapped a button of the
+        notification unless it failed."""
+        users = {answer.user_id for answer in self.answers if answer.user_id}
+        return [
+            Status.ANSWERED
+            if not call.group
+            and call.state is not Status.FAILED
+            and any(recipient.user_id in users for recipient in call.recipients)
+            else call.state
+            for call in self.inner_calls
+        ]
+
+    @property
+    def shown(self) -> Status:
+        """The status the card shows: once a button was tapped answered, or mixed while a device failed or is
+        unconfirmed; else the stored one."""
+        return self._shown(self.device_states)
+
+    def _shown(self, states: dict[str, Status]) -> Status:
+        if not self.answers:
+            return self.status
+        unsure = {Status.FAILED, Status.UNCONFIRMED} & {*states.values()}
+        return Status.MIXED if unsure else Status.ANSWERED
+
+    @property
+    def may_link(self) -> bool:
+        """Whether it can link to other notifications: it replaced or withdrew some with its tag, or it has a tag, or a
+        tag of a group ended it on a device; also once a push that failed afterwards took that mark away."""
+        return (
+            bool(self.replaces)
+            or tag_of(self.data) is not None
+            or self.status in (Status.REPLACED, Status.WITHDRAWN)
+            or any(call.ended for call in self.inner_calls)
+        )
+
+    @property
     def spoken_text(self) -> str | None:
         """What the Companion app spoke for `message: TTS`."""
         text = app_data(self.data).get(ATTR_TTS_TEXT) if self.message == SPOKEN_MESSAGE else None
@@ -276,9 +323,13 @@ class NotificationRecord:
         result["time"] = self.time.isoformat()
         result["status_time"] = self.status_time.isoformat() if self.status_time else None
         result["answers"] = [answer.as_dict() for answer in self.answers]
-        for call, data in zip(self.inner_calls, result["inner_calls"], strict=True):
+        call_states = self.call_states
+        for call, data, state in zip(self.inner_calls, result["inner_calls"], call_states, strict=True):
             _iso_ended(call, data)
+            data["state"] = state
         result["counts_as"] = self.counts_as
+        result["device_states"] = states = device_states(self.inner_calls, call_states)
+        result["shown"] = self._shown(states)
         return result
 
 
@@ -309,4 +360,5 @@ def call_from_dict(data: dict[str, Any]) -> Call:
         ended=Status(ended) if (ended := data.get("ended")) else None,
         ended_time=datetime.fromisoformat(time) if (time := data.get("ended_time")) else None,
         ended_by=origin_from_dict(by) if (by := data.get("ended_by")) else None,
+        parent=data.get("parent"),
     )

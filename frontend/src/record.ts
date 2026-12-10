@@ -11,6 +11,7 @@ import {
   mdiBellCheckOutline,
   mdiBellOutline,
   mdiBullhornOutline,
+  mdiCallSplit,
   mdiCellphone,
   mdiChatOutline,
   mdiCheck,
@@ -18,12 +19,14 @@ import {
   mdiCheckboxBlankCircleOutline,
   mdiCheckCircle,
   mdiChevronDown,
+  mdiChevronRight,
   mdiClose,
   mdiCloseCircleOutline,
   mdiHelpCircleOutline,
   mdiHomeAssistant,
   mdiImageOffOutline,
   mdiMessageReplyTextOutline,
+  mdiMonitor,
   mdiOpenInNew,
   mdiPlay,
   mdiPuzzleOutline,
@@ -52,7 +55,17 @@ import {
 import { focusMenu, menu } from "./menu";
 import { controlStyles, menuStyles, surface } from "./styles";
 import { errorMessage, showWhenReady } from "./util";
-import type { Answer, Call, NotificationRecord, Origin, OriginKind, Recipient, Status } from "./types";
+import type {
+  Answer,
+  Call,
+  DeviceState,
+  Link,
+  NotificationRecord,
+  Origin,
+  OriginKind,
+  Recipient,
+  Status,
+} from "./types";
 
 const BELL = "persistent_notification";
 const SPEECH = "speech";
@@ -114,9 +127,11 @@ export function originGlyph(origin: Origin, originIcons: Map<string, string>): T
 }
 
 const DEVICE_ICONS: Partial<Record<Recipient["kind"], string>> = {
+  person: mdiCellphone,
   channel: mdiCellphone,
   speaker: mdiSpeaker,
   chat: mdiChatOutline,
+  entity: mdiMonitor,
 };
 
 interface Button {
@@ -167,32 +182,18 @@ function members(record: NotificationRecord): Call[] {
   return record.inner_calls.filter((call) => !call.group);
 }
 
-/** The states of a device, best first: one reached by several calls has the best of theirs. */
-const DEVICE_RANK = ["sent", "unconfirmed", "replaced", "withdrawn", "failed"] as const;
+/** The states of a device, in the order they are counted. */
+const DEVICE_RANK: readonly DeviceState[] = ["answered", "sent", "unconfirmed", "replaced", "withdrawn", "failed"];
 
-/** How a call ended on its device: failed, else what a tag did there, else unconfirmed or sent. */
-function callState(call: Call): (typeof DEVICE_RANK)[number] {
-  if (callFailed(call)) return "failed";
-  return call.ended ?? (call.unconfirmed ? "unconfirmed" : "sent");
-}
+/** The states the line beside *Details* counts, in its order; replaced and withdrawn only by device. */
+const SUMMARY = ["failed", "unconfirmed", "replaced", "withdrawn"] as const;
 
-/** The state of each device a group reached, by channel: one reached by several calls has the best of theirs. */
-function deviceStates(record: NotificationRecord): (typeof DEVICE_RANK)[number][] {
-  const states = new Map<string, (typeof DEVICE_RANK)[number]>();
-  for (const call of members(record)) {
-    const state = callState(call);
-    const best = states.get(call.channel) ?? state;
-    states.set(call.channel, DEVICE_RANK.indexOf(best) < DEVICE_RANK.indexOf(state) ? best : state);
-  }
-  return [...states.values()];
-}
-
-/** The states the devices of a mixed group are in, each with how many devices are in it. */
-function memberStates(record: NotificationRecord): [State, number][] {
-  const states = deviceStates(record);
-  return DEVICE_RANK.map((state): [State, number] => [state, states.filter((other) => other === state).length]).filter(
-    ([, count]) => count,
-  );
+/** The states the given devices are in, each with how many are in it. */
+function stateCounts(states: DeviceState[]): [DeviceState, number][] {
+  return DEVICE_RANK.map((state): [DeviceState, number] => [
+    state,
+    states.filter((other) => other === state).length,
+  ]).filter(([, count]) => count);
 }
 
 /** A status as icons, with its words for the tooltip and screen readers. */
@@ -200,11 +201,9 @@ function statusPill(label: string, icons: TemplateResult | TemplateResult[]): Te
   return html`<span class="status" role="img" aria-label=${label} title=${label}>${icons}</span>`;
 }
 
-function stateIcon(state: State, count?: number): TemplateResult {
+function stateIcon(state: State): TemplateResult {
   // A status that a newer version sends to a panel still open has no icon here.
-  return html`<span class="state ${state}"
-    >${icon(STATUS_ICONS[state] ?? mdiHelpCircleOutline)}${count ?? nothing}</span
-  >`;
+  return html`<span class="state ${state}">${icon(STATUS_ICONS[state] ?? mdiHelpCircleOutline)}</span>`;
 }
 
 /** Whether it counts as failed: it failed, or a device of its mixed group did. */
@@ -212,13 +211,13 @@ function failed(record: NotificationRecord): boolean {
   return record.counts_as === "failed";
 }
 
-function errorLine(text: string, extra = ""): TemplateResult {
-  return html`<p class="error ${extra}">${icon(STATUS_ICONS.failed)}${text}</p>`;
+function errorLine(text: string): TemplateResult {
+  return html`<p class="error">${icon(STATUS_ICONS.failed)}${text}</p>`;
 }
 
 /** In place of the error of a push the push server did not confirm in time; the error itself shows on hover. */
-function unconfirmedLine(text: string, error: string, extra = ""): TemplateResult {
-  return html`<p class="error unconfirmed ${extra}" title=${error}>${icon(STATUS_ICONS.unconfirmed)}${text}</p>`;
+function unconfirmedLine(text: string, error: string): TemplateResult {
+  return html`<p class="error unconfirmed" title=${error}>${icon(STATUS_ICONS.unconfirmed)}${text}</p>`;
 }
 
 /** The line for an error: the error itself, or the note for a push the push server did not confirm in time. */
@@ -226,25 +225,59 @@ function errorOf(
   error: string | null | undefined,
   unconfirmed: boolean | undefined,
   note: string,
-  extra = "",
 ): TemplateResult | typeof nothing {
   if (!error) return nothing;
-  return unconfirmed ? unconfirmedLine(note, error, extra) : errorLine(error, extra);
+  return unconfirmed ? unconfirmedLine(note, error) : errorLine(error);
 }
 
-/** Whether a call failed for sure: an error that is no unconfirmed push. */
-export function callFailed(call: Call): boolean {
-  return Boolean(call.error) && !call.unconfirmed;
+const CLEAR = "clear_notification";
+
+/** A call under a group, with the calls it made in its turn. */
+interface Node {
+  call: Call;
+  children: Node[];
 }
 
-export function recipientChip(recipient: Recipient): TemplateResult {
-  let avatar: TemplateResult;
-  if (recipient.kind === "person") {
-    avatar = personAvatar(recipient.name, recipient.picture);
-  } else {
-    avatar = html`<span class="avatar device">${icon(DEVICE_ICONS[recipient.kind] ?? mdiBellOutline)}</span>`;
+/**
+ * The calls of a group as a tree: each under the group that made it, those whose group is not known, from an earlier
+ * version, under the notification's group.
+ */
+function tree(record: NotificationRecord): Node[] {
+  const calls = record.inner_calls;
+  const placed = new Set<Call>();
+  const under = (group: string, root: boolean): Node[] => {
+    const made = calls.filter((call) => !placed.has(call) && (call.parent === group || (root && !call.parent)));
+    for (const call of made) placed.add(call);
+    return made.map((call) => ({ call, children: call.group ? under(call.channel, false) : [] }));
+  };
+  const nodes = under(record.group!, true);
+  return [...nodes, ...calls.filter((call) => !placed.has(call)).map((call) => ({ call, children: [] }))];
+}
+
+function deviceIcon(recipient: Recipient | undefined): string {
+  return (recipient && DEVICE_ICONS[recipient.kind]) ?? mdiCellphone;
+}
+
+const JSON_TOKEN = /("(?:\\.|[^"\\])*")(\s*:)?|(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)|\b(true|false|null)\b|([{}[\],])/g;
+
+/** Data as indented JSON, its keys, texts, numbers and other values and its punctuation each in a colour. */
+function highlightJson(value: unknown): (string | TemplateResult)[] {
+  const text = JSON.stringify(value, null, 2);
+  const parts: (string | TemplateResult)[] = [];
+  let last = 0;
+  for (const match of text.matchAll(JSON_TOKEN)) {
+    parts.push(text.slice(last, match.index));
+    const [, quoted, colon, number, literal, punctuation] = match;
+    if (quoted !== undefined) {
+      parts.push(html`<span class=${colon ? "json-key" : "json-string"}>${quoted}</span>`);
+      if (colon) parts.push(html`<span class="json-punctuation">${colon}</span>`);
+    } else if (number !== undefined) parts.push(html`<span class="json-number">${number}</span>`);
+    else if (literal !== undefined) parts.push(html`<span class="json-literal">${literal}</span>`);
+    else parts.push(html`<span class="json-punctuation">${punctuation}</span>`);
+    last = match.index + match[0].length;
   }
-  return html`<span class="chip recipient ${recipient.kind}" title=${recipient.id}>${avatar}${recipient.name}</span>`;
+  parts.push(text.slice(last));
+  return parts;
 }
 
 /** Loads the first frame of a video only once its card is on the screen. */
@@ -267,7 +300,7 @@ export class NotificationJournalRecord extends LitElement {
     originIcons: { attribute: false },
     showDate: { type: Boolean },
     _details: { state: true },
-    _calls: { state: true },
+    _data: { state: true },
     _playing: { state: true },
     _viewing: { state: true },
     _failed: { state: true },
@@ -280,6 +313,7 @@ export class NotificationJournalRecord extends LitElement {
     _confirming: { state: true },
     selectable: { type: Boolean },
     selected: { type: Boolean },
+    highlighted: { type: Boolean },
   };
 
   declare record: NotificationRecord;
@@ -290,7 +324,7 @@ export class NotificationJournalRecord extends LitElement {
   declare originIcons: Map<string, string>;
   declare showDate: boolean;
   declare _details: boolean;
-  declare _calls: boolean;
+  declare _data: boolean;
   declare _playing: boolean;
   declare _viewing: boolean;
   private _pressedOutside = false;
@@ -308,6 +342,8 @@ export class NotificationJournalRecord extends LitElement {
   private _frame: Element | undefined;
   declare selectable: boolean;
   declare selected: boolean;
+  /** Picked from a link on another card: shown highlighted for a moment. */
+  declare highlighted: boolean;
 
   constructor() {
     super();
@@ -316,13 +352,14 @@ export class NotificationJournalRecord extends LitElement {
     this.originIcons = new Map();
     this.showDate = false;
     this._details = false;
-    this._calls = false;
+    this._data = false;
     this._playing = false;
     this._viewing = false;
     this._failed = new Set();
     this._sources = new Map();
     this.selectable = false;
     this.selected = false;
+    this.highlighted = false;
     this._sendMenu = false;
     this._confirming = false;
   }
@@ -334,13 +371,12 @@ export class NotificationJournalRecord extends LitElement {
     const spoken = record.source === SPEECH || spokenText(record) !== undefined;
     const statusText = open ? localize("status_open") : localize(`status_${record.status}`);
     const title = record.title || localize(spoken ? "untitled_speech" : "untitled");
-    // A button tapped makes it answered, whatever its devices' states; a failed device still counts.
-    const answered = record.answers.length > 0;
-    const shown: Shown = open ? "open" : answered ? "answered" : record.status;
-    // An answer shows it arrived, so the notes that it may not have are left out.
+    const shown: Shown = open ? "open" : record.shown;
+    const tagged = notificationTag(record) !== undefined;
+    const delivered = record.source !== BELL;
     return html`
       <article
-        class="card ${shown} ${shown === "mixed" ? (record.counts_as ?? "") : ""} ${this.selectable ? "selectable" : ""} ${this.selected ? "selected" : ""}"
+        class="card ${shown} ${shown === "mixed" ? (record.counts_as ?? "") : ""} ${this.selectable ? "selectable" : ""} ${this.selected ? "selected" : ""} ${this.highlighted ? "highlighted" : ""}"
         @click=${this._clicked}
       >
         ${
@@ -348,8 +384,10 @@ export class NotificationJournalRecord extends LitElement {
             ? html`<div
                 class="check"
                 role="checkbox"
+                tabindex="0"
                 aria-checked=${this.selected ? "true" : "false"}
                 aria-label=${title}
+                @keydown=${this._checkKey}
               >
                 ${icon(this.selected ? mdiCheckCircle : mdiCheckboxBlankCircleOutline)}
               </div>`
@@ -358,7 +396,7 @@ export class NotificationJournalRecord extends LitElement {
         <div class="body">
           <div class="meta">
             <span class="who">
-              ${this._origin()} ${this._route()}
+              ${this._origin()}
               ${
                 spoken
                   ? html`<span class="spoken" title=${localize("untitled_speech")}
@@ -376,30 +414,37 @@ export class NotificationJournalRecord extends LitElement {
           </div>
           <div class="content">
             <h3 class=${record.title ? "" : "untitled"}>${title}</h3>
-            ${this._message()} ${this._statusNote(statusText)}
-            ${record.unconfirmed && answered ? nothing : errorOf(record.error, record.unconfirmed, localize("unconfirmed_note"))}
-            ${!record.error || record.unconfirmed ? this._failedCalls(answered) : nothing}
+            ${this._message()} ${tagged ? nothing : this._statusNote(statusText)}
+            ${delivered ? nothing : errorOf(record.error, record.unconfirmed, localize("unconfirmed_note"))}
             ${record.resent_from ? statusNote(this.localize("resent_note")) : nothing} ${this._sentAgain()}
-            ${this._media()} ${this._buttons()} ${this._calls ? this._innerCalls() : nothing}
-            ${this._details ? this._detailList() : nothing}
+            ${this._media()} ${this._buttons()}
           </div>
-          <div class="footer">
-            ${this._tag()}
-            <button
-              class="more details ${this._details ? "open" : ""}"
-              aria-expanded=${this._details ? "true" : "false"}
-              @click=${() => (this._details = !this._details)}
-            >
-              ${localize(this._details ? "hide_details" : "show_details")}${icon(mdiChevronDown)}
-            </button>
-            ${this._send()}
+          <div class="details-area">
+            <div class="details-row">
+              <button
+                class="more details"
+                aria-expanded=${this._details ? "true" : "false"}
+                aria-controls="details"
+                @click=${() => (this._details = !this._details)}
+              >
+                ${icon(this._details ? mdiChevronDown : mdiChevronRight)}${localize("show_details")}
+              </button>
+              ${this._details ? nothing : this._summary()}
+            </div>
+            ${
+              this._details
+                ? html`<div class="details" id="details">
+                    ${delivered ? this._delivery() : nothing} ${this._tagSection(statusText)} ${this._technical()}
+                  </div>`
+                : nothing
+            }
           </div>
+          <div class="footer">${this._send()}</div>
         </div>
       </article>
       ${this._viewing ? this._viewer() : nothing}
     `;
   }
-
   protected override updated(changed: PropertyValues): void {
     super.updated(changed);
     focusMenu(this.renderRoot, changed, "_sendMenu", this._sendMenu, ".more-targets");
@@ -411,6 +456,7 @@ export class NotificationJournalRecord extends LitElement {
 
   protected override willUpdate(changed: PropertyValues): void {
     super.willUpdate(changed);
+    if (changed.has("highlighted") && this.highlighted) this._details = true;
     if (this.selectable) this._sendMenu = false;
     if (this.selectable || !this.resend || changed.has("record")) this._confirming = false;
     if (!changed.has("record") && !changed.has("sign")) return;
@@ -600,19 +646,38 @@ export class NotificationJournalRecord extends LitElement {
     </button>`;
   }
 
-  private _tag(): TemplateResult | typeof nothing {
+  /** The tag, whether it replaced or withdrew this notification on all its devices, and the links both ways. */
+  private _tagSection(statusText: string): TemplateResult | typeof nothing {
     const tag = notificationTag(this.record);
     if (!tag) return nothing;
     // While selecting, a tap anywhere on the card selects it; the tag does not filter then.
-    if (this.selectable) return html`<span class="chip tag">${icon(mdiTagOutline)}${tag}</span>`;
-    return html`<button
-      class="chip tag"
-      title=${this.localize("filter_by_tag")}
-      @click=${() =>
-        this.dispatchEvent(new CustomEvent("notification-tag", { detail: { tag }, bubbles: true, composed: true }))}
-    >
-      ${icon(mdiTagOutline)}${tag}
-    </button>`;
+    const chip = this.selectable
+      ? html`<span class="chip tag">${icon(mdiTagOutline)}${tag}</span>`
+      : html`<button
+          class="chip tag"
+          title=${this.localize("filter_by_tag")}
+          @click=${() =>
+            this.dispatchEvent(new CustomEvent("notification-tag", { detail: { tag }, bubbles: true, composed: true }))}
+        >
+          ${icon(mdiTagOutline)}${tag}
+        </button>`;
+    return html`<section>
+      <h4>${this.localize("tag")}</h4>
+      <div class="tag-row">${chip}${this._statusNote(statusText)}</div>
+      ${this._replacedBy()} ${this._replaces()}
+    </section>`;
+  }
+
+  private readonly _checkKey = (event: KeyboardEvent): void => {
+    if (event.key !== " " && event.key !== "Enter") return;
+    event.preventDefault();
+    this._select();
+  };
+
+  private _select(): void {
+    this.dispatchEvent(
+      new CustomEvent("notification-select", { detail: { id: this.record.id }, bubbles: true, composed: true }),
+    );
   }
 
   private _clicked(event: MouseEvent): void {
@@ -621,35 +686,104 @@ export class NotificationJournalRecord extends LitElement {
       .composedPath()
       .some((target) => target instanceof Element && target.matches("a, button, video, input, select, textarea"));
     if (interactive) return;
-    this.dispatchEvent(
-      new CustomEvent("notification-select", { detail: { id: this.record.id }, bubbles: true, composed: true }),
-    );
+    this._select();
   }
 
-  /** The status as icons: one, or for a mixed group one for each state its members are in, with how many are. */
+  /**
+   * The status as one icon; for devices in different states the mark *By device* in the colour of the worst of them,
+   * each device showing its own, with how many are in each state in its words.
+   */
   private _status(shown: Shown): TemplateResult {
     const localize = this.localize;
     if (shown !== "mixed") return statusPill(localize(`status_${shown}`), stateIcon(shown));
-    const states = memberStates(this.record);
-    if (!states.length) return statusPill(localize("status_mixed"), stateIcon("failed"));
-    const counts = states.map(([state, count]) =>
+    const counts = stateCounts(Object.values(this.record.device_states)).map(([state, count]) =>
       localize("status_count", { status: localize(`status_${state}`), count }),
     );
-    return statusPill(
-      `${localize("status_mixed")} (${counts.join(", ")})`,
-      states.map(([state, count]) => stateIcon(state, count)),
-    );
+    const label = counts.length ? `${localize("status_mixed")} (${counts.join(", ")})` : localize("status_mixed");
+    return statusPill(label, html`<span class="state by-device">${icon(mdiCallSplit)}</span>`);
+  }
+
+  /** Whether each device shows its own state: they are in different ones. */
+  private get _byDevice(): boolean {
+    return this.record.shown === "mixed";
+  }
+
+  /**
+   * The state of a device as its icon, the state in words on hover: for each device when they are in different states,
+   * else for a call that ended other than its device (one of two calls to it failed); with the time a tag ended it.
+   */
+  private _mark(call: Call): TemplateResult | typeof nothing {
+    const device = this.record.device_states[call.channel];
+    const { state } = call;
+    if (!this._byDevice && (!device || state === device)) return nothing;
+    const label = this.localize(`status_${state}`);
+    const ended = call.ended && call.ended_time && state === call.ended;
+    return html`<span class="device-state" role="img" aria-label=${label} title=${label}
+      >${stateIcon(state)}${ended ? html`<time>${this._timeOf(call.ended_time!)}</time>` : nothing}</span
+    >`;
+  }
+
+  /** A time of the same day as the notification as the time, else with its date. */
+  private _timeOf(time: string): string {
+    const sameDay = dayKey(this.clock, time) === dayKey(this.clock, this.record.time);
+    return sameDay ? timeText(this.clock, time) : shortDateTimeText(this.clock, time);
   }
 
   private _statusNote(statusText: string): TemplateResult | typeof nothing {
     const record = this.record;
     // A mixed notification changed on some of its devices only: the note would name the wrong status.
     if (!record.status_time || record.status === "mixed") return nothing;
-    const time = shortDateTimeText(this.clock, record.status_time);
+    const time = this._timeOf(record.status_time);
     const name = record.status_by ? this._originName(record.status_by) : undefined;
     const values = { status: statusText, time, name: name ?? "" };
     const text = this.localize(name ? "status_note_by" : "status_note", values);
     return statusNote(text);
+  }
+
+  /** The newer notifications that replaced or withdrew this one, each a link to its card. */
+  private _replacedBy(): TemplateResult | typeof nothing {
+    const newer = this.record.links?.replaced_by ?? [];
+    const withdrew = newer.filter((link) => link.message === CLEAR);
+    const replaced = newer.filter((link) => link.message !== CLEAR);
+    return html`${replaced.length ? this._links("replaced-by", this.localize("replaced_by"), replaced) : nothing}
+    ${withdrew.length ? this._links("replaced-by", this.localize("withdrawn_by"), withdrew) : nothing}`;
+  }
+
+  /** The earlier notifications this one replaced or withdrew with its tag, each a link to its card. */
+  private _replaces(): TemplateResult | typeof nothing {
+    const earlier = this.record.links?.replaces ?? [];
+    if (!earlier.length) return nothing;
+    const withdraws = this.record.message === CLEAR;
+    const head = countText(
+      this.localize,
+      earlier.length,
+      withdraws ? "withdraws_one" : "replaces_one",
+      withdraws ? "withdraws" : "replaces",
+    );
+    return this._links("replaces", head, earlier);
+  }
+
+  private _links(kind: string, head: string, links: Link[]): TemplateResult {
+    return html`<p class="status-note links ${kind}">${head} ${links.map((link) => this._link(link))}</p>`;
+  }
+
+  /** A link to another notification's card by its title, or its text, and when it was sent. */
+  private _link(link: Link): TemplateResult {
+    const time = this._timeOf(link.time);
+    const name = link.title || link.message || this.localize("untitled");
+    return html`<button
+      class="link"
+      @click=${() =>
+        this.dispatchEvent(
+          new CustomEvent("notification-jump", {
+            detail: { id: link.id, time: link.time },
+            bubbles: true,
+            composed: true,
+          }),
+        )}
+    >
+      <span class="link-name">${name}</span><span class="by">· ${time}</span>
+    </button>`;
   }
 
   private _message(): TemplateResult | typeof nothing {
@@ -670,7 +804,7 @@ export class NotificationJournalRecord extends LitElement {
         ${buttons.map((button) => {
           const chosen = answers.filter((answer) => answer.action === button.action);
           if (!chosen.length) return html`<span class="button">${button.title}</span>`;
-          const by = single ? `${this._answerer(single).name}, ${this._answerTime(single)}` : String(chosen.length);
+          const by = single ? `${this._answerer(single).name}, ${this._timeOf(single.time)}` : String(chosen.length);
           return html`<span class="button chosen"
             >${icon(mdiCheck)}${button.title}<span class="by">· ${by}</span></span
           >`;
@@ -703,16 +837,11 @@ export class NotificationJournalRecord extends LitElement {
     };
   }
 
-  private _answerTime(answer: Answer): string {
-    const sameDay = dayKey(this.clock, answer.time) === dayKey(this.clock, this.record.time);
-    return sameDay ? timeText(this.clock, answer.time) : shortDateTimeText(this.clock, answer.time);
-  }
-
   private _reply(answer: Answer): TemplateResult {
     const who = this._answerer(answer);
     return html`<div class="reply">
       ${personAvatar(who.name, who.picture)}
-      <p>${answer.reply_text}<span class="by">${who.name}, ${this._answerTime(answer)}</span></p>
+      <p>${answer.reply_text}<span class="by">${who.name}, ${this._timeOf(answer.time)}</span></p>
     </div>`;
   }
 
@@ -721,8 +850,11 @@ export class NotificationJournalRecord extends LitElement {
     const title = buttons.find((button) => button.action === answer.action)?.title ?? answer.action;
     return html`<li>
       ${personAvatar(who.name, who.picture)}
-      <span>${who.name}: <b>${title}</b>${answer.reply_text ? html` „${answer.reply_text}“` : nothing}</span>
-      <span class="by">${this._answerTime(answer)}</span>
+      <span
+        >${who.name}:
+        <b>${title}</b>${answer.reply_text ? ` ${this.localize("quoted", { text: answer.reply_text })}` : nothing}</span
+      >
+      <span class="by">${this._timeOf(answer.time)}</span>
     </li>`;
   }
 
@@ -769,34 +901,95 @@ export class NotificationJournalRecord extends LitElement {
     >`;
   }
 
-  private _route(): TemplateResult {
+  /** The error of the whole call, or the note on its unconfirmed push unless an answer showed it arrived. */
+  private _recordError(): TemplateResult | typeof nothing {
     const record = this.record;
-    if (!record.group) {
-      if (record.recipients.length) {
-        return html`${record.recipients.map((recipient) =>
-          recipient.kind === "everyone"
-            ? html`<span class="chip recipient everyone" title=${this.localize("everyone_hint")}
-                ><span class="avatar device">${icon(mdiAccountMultipleOutline)}</span>${this.localize("everyone")}</span
-              >`
-            : recipientChip(recipient),
-        )}`;
-      }
-      return html`<span class="chip route" title=${this.localize("channel")}
-        >${icon(mdiBellOutline)}${channelLabel(record.channel)}</span
-      >`;
+    if (record.unconfirmed && record.shown === "answered") return nothing;
+    return errorOf(record.error, record.unconfirmed, this.localize("unconfirmed_note"));
+  }
+
+  /** Where it went: the group as a tree of the calls it made, each group a level, or the devices or recipients. */
+  private _delivery(): TemplateResult {
+    const record = this.record;
+    let body: TemplateResult;
+    if (record.group) {
+      const root: Call = { channel: record.group, recipients: [], context_id: "", group: true, state: "sent" };
+      const carried = record.inner_calls.some((call) => call.error);
+      body = html`<ul class="tree">
+        <li>${this._node({ call: root, children: tree(record) })}</li>
+      </ul>`;
+      if (!carried) body = html`${body}${this._recordError()}`;
+    } else {
+      const calls = members(record);
+      const carried = calls.some((call) => call.error);
+      const single = calls.length <= 1 && record.recipients.length <= 1;
+      const rows = calls.length
+        ? calls.map((call) => this._node({ call, children: [] }))
+        : record.recipients.length
+          ? record.recipients.map((recipient) => this._recipientNode(recipient))
+          : [this._channelNode()];
+      body = html`<ul class="tree flat">
+          ${rows.map((row) => html`<li>${row}</li>`)}
+        </ul>
+        ${carried ? nothing : html`<div class=${single ? "under" : ""}>${this._recordError()}</div>`}`;
     }
-    const count = record.inner_calls.length;
-    return html`<button
-      class="chip route group ${this._calls ? "open" : ""}"
-      aria-expanded=${this._calls ? "true" : "false"}
-      aria-controls="calls"
-      title=${countText(this.localize, count, "inner_calls_one", "inner_calls")}
-      @click=${() => (this._calls = !this._calls)}
-    >
-      ${icon(mdiAccountGroupOutline)}${channelLabel(record.group)}<span class="count">${count}</span>${icon(
-        mdiChevronDown,
-      )}
-    </button>`;
+    return html`<section>
+      <h4>${this.localize("delivery")}</h4>
+      ${body}
+    </section>`;
+  }
+
+  /** A call: its device or group by name, the people it reached, its state, its error, and below it the calls it made. */
+  private _node(node: Node): TemplateResult {
+    const call = node.call;
+    const own = call.recipients.find((recipient) => recipient.id === call.channel && recipient.kind !== "person");
+    const people = call.recipients.filter((recipient) => recipient.id !== call.channel);
+    const ended = Boolean(call.ended);
+    // A device is named by the people it reached, a group by its own name with its people beside it.
+    const named = !call.group && people.length;
+    const name = named
+      ? people.map((recipient) => recipient.name).join(", ")
+      : (own?.name ?? channelLabel(call.channel));
+    return html`<div class="node">
+        ${icon(call.group ? mdiAccountGroupOutline : deviceIcon(call.recipients[0]))}
+        <span class="device" title=${call.channel}>${name}</span>
+        ${named ? nothing : people.map((recipient) => html`<span class="person">${recipient.name}</span>`)}
+        ${call.group ? nothing : this._mark(call)}
+      </div>
+      <div class=${ended ? "ended" : ""}>
+        ${call.state === "answered" ? nothing : errorOf(call.error, call.unconfirmed, this.localize("unconfirmed_note"))}
+      </div>
+      ${
+        node.children.length
+          ? html`<ul>
+              ${node.children.map((child) => html`<li>${this._node(child)}</li>`)}
+            </ul>`
+          : nothing
+      }`;
+  }
+
+  /** A recipient of a notification without calls of its own, such as a chat or a speaker. */
+  private _recipientNode(recipient: Recipient): TemplateResult {
+    if (recipient.kind === "everyone") {
+      return html`<div class="node" title=${this.localize("everyone_hint")}>
+        ${icon(mdiAccountMultipleOutline)}<span class="device">${this.localize("everyone")}</span>
+      </div>`;
+    }
+    return html`<div class="node">
+      ${icon(deviceIcon(recipient))}<span
+        class="device"
+        title=${recipient.kind === "person" ? this.record.channel : recipient.id}
+        >${recipient.name}</span
+      >
+    </div>`;
+  }
+
+  /** The channel of a notification that names no recipient. */
+  private _channelNode(): TemplateResult {
+    const channel = this.record.channel;
+    return html`<div class="node" title=${this.localize("channel")}>
+      ${icon(mdiBellOutline)}<span class="device">${channelLabel(channel)}</span>
+    </div>`;
   }
 
   /** What sending again from this card did: a note once sent, the error when it failed. */
@@ -813,20 +1006,17 @@ export class NotificationJournalRecord extends LitElement {
   private _send(): TemplateResult | typeof nothing {
     const record = this.record;
     const localize = this.localize;
-    if (this.selectable) return nothing;
-    if (!this.resend || record.source !== "notify") {
-      return this.sendTo
-        ? html`<button class="send" @click=${() => this.sendTo!(record)}>
-            ${icon(mdiSendOutline)}${localize("send_to")}
-          </button>`
-        : nothing;
-    }
-    const again = failed(record);
-    const tone = again ? "failed" : "";
+    const notify = record.source === "notify";
+    if (this.selectable || !(notify ? this.resend : this.sendTo)) return this._sendDisabled(notify);
     const sending = this._resend === "sending";
+    const face = this._sendFace(notify, sending);
+    if (!notify) {
+      return html`<button class="send" @click=${() => this.sendTo!(record)}>${icon(face.path)}${face.text}</button>`;
+    }
+    const { tone } = face;
     let question = localize("confirm_send_again");
     let hint: string | undefined;
-    if (again) {
+    if (tone === "failed") {
       question = localize("confirm_resend");
       hint = localize("only_failed");
     } else if (record.counts_as === "unconfirmed" && !record.answers.length) {
@@ -848,9 +1038,7 @@ export class NotificationJournalRecord extends LitElement {
       </div>`;
     }
     return html`<span class="send ${tone}">
-        <button ?disabled=${sending} @click=${this._ask}>
-          ${icon(mdiReplay)}${localize(sending ? "resending" : again ? "resend" : "send_again")}
-        </button>
+        <button ?disabled=${sending} @click=${this._ask}>${icon(face.path)}${face.text}</button>
         ${
           this.sendTo
             ? html`<button
@@ -885,6 +1073,25 @@ export class NotificationJournalRecord extends LitElement {
       }`;
   }
 
+  /** The send button as an administrator has it, so every card looks the same; it says why it does nothing. */
+  private _sendDisabled(notify: boolean): TemplateResult {
+    const face = this._sendFace(notify);
+    const hint = this.admin ? undefined : this.localize("admins_only");
+    return html`<span class="send off ${face.tone}">
+      <button aria-disabled="true" title=${hint ?? nothing}>${icon(face.path)}${face.text}</button>
+      ${notify ? html`<button aria-disabled="true" title=${hint ?? nothing}>${icon(mdiChevronDown)}</button>` : nothing}
+    </span>`;
+  }
+
+  /** The send button's icon and words: send to others for what no notify action sent, else send it again, in the
+   * `failed` tone to send again what failed. */
+  private _sendFace(notify: boolean, sending = false): { path: string; text: string; tone: string } {
+    if (!notify) return { path: mdiSendOutline, text: this.localize("send_to"), tone: "" };
+    const again = failed(this.record);
+    const text = this.localize(sending ? "resending" : again ? "resend" : "send_again");
+    return { path: mdiReplay, text, tone: again ? "failed" : "" };
+  }
+
   private readonly _ask = (): void => {
     if (this._resend !== "sending") this._confirming = true;
   };
@@ -904,57 +1111,51 @@ export class NotificationJournalRecord extends LitElement {
     }
   };
 
-  private _failedCalls(answered: boolean): TemplateResult | typeof nothing {
+  /** Beside the closed details, what went wrong or what a tag did on some devices, counted. */
+  private _summary(): TemplateResult | typeof nothing {
     const record = this.record;
-    if (!["failed", "mixed", "unconfirmed"].includes(record.status)) return nothing;
-    const states = deviceStates(record);
+    const localize = this.localize;
+    const states = Object.values(record.device_states);
+    if (!states.length) {
+      const state = record.shown;
+      if (state !== "failed" && state !== "unconfirmed") return nothing;
+      return html`<span class="summary ${state}">${icon(STATUS_ICONS[state])}${localize(`status_${state}`)}</span>`;
+    }
     const total = states.length;
-    const count = states.filter((state) => state === "failed").length;
-    const unsure = answered ? 0 : states.filter((state) => state === "unconfirmed").length;
-    const errors = members(record).filter((call) => call.unconfirmed);
-    return html`${count ? errorLine(this.localize("failed_calls", { count, total })) : nothing}
-    ${
-      unsure
-        ? unconfirmedLine(
-            this.localize("unconfirmed_calls", { count: unsure, total }),
-            errors.map((call) => call.error).join("\n"),
-          )
-        : nothing
-    }`;
+    const counts = new Map(stateCounts(states));
+    return html`${SUMMARY.map((state) => {
+      const count = counts.get(state);
+      if (!count || (state !== "failed" && state !== "unconfirmed" && !this._byDevice)) return nothing;
+      const text = localize(`${state}_calls`, { count, total });
+      return html`<span class="summary ${state}">${icon(STATUS_ICONS[state])}${text}</span>`;
+    })}`;
   }
 
-  private _innerCalls(): TemplateResult {
-    const calls = this.record.inner_calls;
-    return html`<section class="calls" id="calls">
-      <h4>${countText(this.localize, calls.length, "inner_calls_one", "inner_calls")}</h4>
-      <ul>
-        ${calls.map(
-          (call) =>
-            html`<li>
-              <span class="call-channel">${icon(mdiCellphone)}${channelLabel(call.channel)}</span>
-              <span class="chips"
-                >${call.recipients.filter((recipient) => recipient.id !== call.channel).map(recipientChip)}</span
-              >
-              ${errorOf(call.error, call.unconfirmed, this.localize("unconfirmed_note"), "call-error")}
-            </li>`,
-        )}
-      </ul>
-    </section>`;
-  }
-
-  private _detailList(): TemplateResult {
+  /** When and how it was recorded, its IDs, and its data, which opens on its own. */
+  private _technical(): TemplateResult {
     const record = this.record;
     const localize = this.localize;
     const rows: [string, unknown][] = [
       [localize("time"), dateTimeText(this.clock, record.time)],
       [localize("source"), record.source],
-      [localize("channel"), record.channel],
-      [localize("group"), record.group],
       [localize("notification_id"), record.source_ref ? html`<code>${record.source_ref}</code>` : null],
-      [localize("context"), html`<code>${record.context_id}</code>`],
+      [localize("context"), html`<code class="context" title=${record.context_id}>${record.context_id}</code>`],
       [localize("recorded"), record.origin.imported ? localize("imported") : null],
+      [
+        localize("data"),
+        record.data
+          ? html`<button
+              class="link data-toggle"
+              aria-expanded=${this._data ? "true" : "false"}
+              @click=${() => (this._data = !this._data)}
+            >
+              ${icon(this._data ? mdiChevronDown : mdiChevronRight)}${localize(this._data ? "hide_data" : "show_data")}
+            </button>`
+          : null,
+      ],
     ];
-    return html`<section class="details">
+    return html`<section>
+      <h4>${localize("technical")}</h4>
       <dl>
         ${rows
           .filter(([, value]) => value)
@@ -964,12 +1165,7 @@ export class NotificationJournalRecord extends LitElement {
                 <dd>${value}</dd>`,
           )}
       </dl>
-      ${
-        record.data
-          ? html`<h4>${localize("data")}</h4>
-              <pre>${JSON.stringify(record.data, null, 2)}</pre>`
-          : nothing
-      }
+      ${this._data && record.data ? html`<pre class="json">${highlightJson(record.data)}</pre>` : nothing}
     </section>`;
   }
 
@@ -988,7 +1184,6 @@ export class NotificationJournalRecord extends LitElement {
         ${surface}
       }
       .card.open,
-      .card.mixed,
       .state.open {
         --status-color: var(--info-color);
       }
@@ -1068,21 +1263,11 @@ export class NotificationJournalRecord extends LitElement {
         font-size: 0.8125rem;
         color: var(--secondary-text-color);
       }
-      .meta .chip.recipient,
-      .meta .chip.route:not(.group) {
-        padding-left: 0;
-        border-color: transparent;
-        background: none;
-      }
       .meta .chip > span {
         min-width: 0;
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
-      }
-      .meta .avatar {
-        width: 20px;
-        height: 20px;
       }
       .who {
         flex: 1;
@@ -1105,8 +1290,8 @@ export class NotificationJournalRecord extends LitElement {
       }
       .content {
         margin-top: 10px;
-        padding: 18px 0 20px;
-        border-block: 1px solid var(--divider-color);
+        padding: 18px 0 16px;
+        border-top: 1px solid var(--divider-color);
       }
       h3 {
         margin: 0;
@@ -1150,6 +1335,47 @@ export class NotificationJournalRecord extends LitElement {
         width: 16px;
         height: 16px;
       }
+      /* The colour of the worst state the devices are in, as the card has it. */
+      .state.by-device {
+        --status-color: inherit;
+      }
+      .device-state {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+      }
+      .device-state time {
+        font-size: 0.8rem;
+      }
+      .card.highlighted {
+        outline: 2px solid var(--primary-color);
+        outline-offset: 2px;
+      }
+      .link {
+        display: inline-flex;
+        align-items: baseline;
+        gap: 4px;
+        max-width: 100%;
+        padding: 0;
+        border: none;
+        background: none;
+        font: inherit;
+        color: var(--primary-color);
+        text-align: start;
+        cursor: pointer;
+      }
+      .link:hover .link-name {
+        text-decoration: underline;
+      }
+      .link-name {
+        overflow-wrap: anywhere;
+      }
+      .status-note.links {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        gap: 4px 10px;
+      }
       .message {
         margin: 10px 0 0;
         max-width: 75ch;
@@ -1165,10 +1391,6 @@ export class NotificationJournalRecord extends LitElement {
         -webkit-box-orient: vertical;
         overflow: hidden;
       }
-      .error.call-error {
-        flex-basis: 100%;
-        margin: 2px 0 0;
-      }
       .error {
         display: flex;
         gap: 6px;
@@ -1183,6 +1405,11 @@ export class NotificationJournalRecord extends LitElement {
       .error.unconfirmed {
         color: var(--warning-color);
         background: color-mix(in srgb, var(--warning-color) 10%, transparent);
+      }
+      /* A note that is history once a tag ended the call: no warning any more. */
+      .ended .error.unconfirmed {
+        color: var(--secondary-text-color);
+        background: var(--secondary-background-color);
       }
       .actions {
         display: grid;
@@ -1254,11 +1481,6 @@ export class NotificationJournalRecord extends LitElement {
       }
       .answers b {
         font-weight: 500;
-      }
-      .chips {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 6px;
       }
       .chip.tag {
         color: var(--secondary-text-color);
@@ -1420,27 +1642,6 @@ export class NotificationJournalRecord extends LitElement {
       button.chip {
         cursor: pointer;
       }
-      button.chip .icon:last-child {
-        transition: transform 0.15s;
-      }
-      button.chip.open .icon:last-child {
-        transform: rotate(180deg);
-      }
-      .count {
-        min-width: 18px;
-        padding: 0 5px;
-        box-sizing: border-box;
-        border-radius: 9px;
-        font-size: 0.75rem;
-        text-align: center;
-        color: var(--text-primary-color);
-        background: var(--primary-color);
-      }
-      .recipient {
-        padding-left: 2px;
-        border-color: transparent;
-        background: var(--secondary-background-color);
-      }
       .avatar {
         width: 24px;
         height: 24px;
@@ -1456,15 +1657,6 @@ export class NotificationJournalRecord extends LitElement {
         color: var(--text-light-primary-color);
         background: var(--light-primary-color);
       }
-      .avatar.device {
-        display: grid;
-        place-items: center;
-        background: var(--card-background-color);
-      }
-      .avatar.device .icon {
-        width: 15px;
-        height: 15px;
-      }
       .muted {
         color: var(--secondary-text-color);
         font-size: 0.85rem;
@@ -1472,15 +1664,42 @@ export class NotificationJournalRecord extends LitElement {
       .chip.muted {
         color: var(--secondary-text-color);
       }
-      section {
-        margin-top: 12px;
-        padding: 10px 12px;
-        border-radius: 8px;
-        background: var(--secondary-background-color);
+      .details-area {
+        padding: 6px 0 8px;
+        border-top: 1px solid var(--divider-color);
+      }
+      .details-row {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 4px 14px;
+        min-height: 32px;
+      }
+      .summary {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 0.85rem;
+        color: var(--secondary-text-color);
+      }
+      .summary.failed {
+        color: var(--error-color);
+      }
+      .summary.unconfirmed {
+        color: var(--warning-color);
+      }
+      .summary .icon {
+        width: 16px;
+        height: 16px;
+      }
+      .details {
+        display: grid;
+        gap: 14px;
+        padding: 6px 0 4px;
       }
       h4 {
         margin: 0 0 6px;
-        font-size: 0.78rem;
+        font-size: 0.75rem;
         font-weight: 500;
         text-transform: uppercase;
         letter-spacing: 0.04em;
@@ -1491,26 +1710,78 @@ export class NotificationJournalRecord extends LitElement {
         padding: 0;
         list-style: none;
       }
-      li {
+      .tree ul {
+        margin-left: 9px;
+      }
+      .tree ul > li {
+        position: relative;
+        padding-left: 22px;
+      }
+      .tree ul > li::before {
+        content: "";
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 14px;
+        height: 17px;
+        border-left: 1px solid var(--divider-color);
+        border-bottom: 1px solid var(--divider-color);
+        border-bottom-left-radius: 6px;
+      }
+      .tree ul > li:not(:last-child)::after {
+        content: "";
+        position: absolute;
+        left: 0;
+        top: 17px;
+        bottom: 0;
+        border-left: 1px solid var(--divider-color);
+      }
+      .node {
         display: flex;
         flex-wrap: wrap;
         align-items: center;
-        gap: 4px 10px;
-        padding: 6px 0;
+        gap: 4px 8px;
+        min-height: 34px;
+        font-size: 0.9rem;
       }
-      li + li {
-        border-top: 1px solid var(--divider-color);
+      .node > .icon {
+        width: 16px;
+        height: 16px;
+        color: var(--secondary-text-color);
       }
-      li .recipient {
-        background: var(--card-background-color);
+      .device {
+        color: var(--primary-text-color);
+        overflow-wrap: anywhere;
       }
-      .call-channel {
-        display: inline-flex;
-        align-items: center;
-        gap: 6px;
+      .person {
         font-size: 0.85rem;
         color: var(--secondary-text-color);
-        overflow-wrap: anywhere;
+      }
+      .tree .error,
+      .under .error {
+        margin: 0 0 6px 24px;
+        padding: 4px 8px;
+        font-size: 0.85rem;
+      }
+      .under .error {
+        margin-bottom: 0;
+      }
+      .tag-row {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px 12px;
+      }
+      .tag-row .status-note {
+        margin: 0;
+      }
+      .details .status-note.links {
+        margin-top: 8px;
+      }
+      code,
+      pre {
+        font-family: var(--ha-font-family-code);
+        font-size: 0.8rem;
       }
       dl {
         display: grid;
@@ -1524,24 +1795,43 @@ export class NotificationJournalRecord extends LitElement {
       }
       dd {
         margin: 0;
+        min-width: 0;
         overflow-wrap: anywhere;
         color: var(--primary-text-color);
       }
-      code,
-      pre {
-        font-family: var(--ha-font-family-code);
-        font-size: 0.8rem;
+      dd .link .icon {
+        width: 16px;
+        height: 16px;
       }
-      .details h4 {
-        margin-top: 12px;
+      .context {
+        display: block;
+        max-width: 26ch;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
       }
       pre {
-        margin: 0;
+        margin: 8px 0 0;
         padding: 8px 10px;
-        border-radius: 6px;
+        border-radius: 8px;
         overflow-x: auto;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
         color: var(--primary-text-color);
-        background: var(--card-background-color);
+        background: var(--secondary-background-color);
+      }
+      .json-key {
+        color: var(--primary-color);
+      }
+      .json-string {
+        color: var(--success-color);
+      }
+      .json-number,
+      .json-literal {
+        color: var(--warning-color);
+      }
+      .json-punctuation {
+        color: var(--secondary-text-color);
       }
       .more {
         display: flex;
@@ -1559,22 +1849,22 @@ export class NotificationJournalRecord extends LitElement {
       .more:hover {
         color: var(--primary-color);
       }
-      .more .icon {
-        transition: transform 0.15s;
-      }
-      .more.open .icon {
-        transform: rotate(180deg);
-      }
       .footer {
         position: relative;
         display: flex;
         flex-wrap: wrap;
         align-items: center;
+        justify-content: flex-end;
         gap: 4px 8px;
         padding-top: 8px;
+        border-top: 1px solid var(--divider-color);
       }
       .more.details {
-        margin-left: auto;
+        gap: 4px;
+        padding-left: 0;
+        font-size: 0.875rem;
+        font-weight: 500;
+        color: var(--primary-text-color);
       }
       .send,
       .confirm {
@@ -1619,6 +1909,15 @@ export class NotificationJournalRecord extends LitElement {
       .send button[disabled] {
         opacity: 0.6;
         cursor: default;
+      }
+      .send.off {
+        opacity: 0.5;
+      }
+      .send.off button {
+        cursor: not-allowed;
+      }
+      .send.off button:hover {
+        background: none;
       }
       .send .more-targets {
         padding: 0 8px;

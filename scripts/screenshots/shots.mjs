@@ -2,7 +2,7 @@
 // picture frames one or two shots and becomes docs/screenshots/<name>-<theme>.png.
 
 const group = async (page) => {
-  await page.locator("button.chip.group").first().click();
+  await page.locator("button.more.details").first().click();
 };
 const byOrigin = async (page) => {
   await page.locator(".view button").nth(1).click();
@@ -19,6 +19,21 @@ const failed = async (page) => {
 const unconfirmed = async (page) => {
   await page.locator("select:has(option[value=unconfirmed])").selectOption("unconfirmed");
   await page.locator("notification-journal-record").nth(2).waitFor({ state: "detached" });
+  await page.locator("button.more.details").nth(1).click();
+};
+const replaced = async (page) => {
+  // The links are in the details: open them card by card until one links to the notifications it replaced.
+  const records = page.locator("notification-journal-record");
+  for (let index = 0; ; index++) {
+    const toggle = records.nth(index).locator("button.more.details");
+    await toggle.click();
+    if (await records.nth(index).locator(".replaces .link").count()) break;
+    await toggle.click();
+  }
+  await page.locator(".replaces .link").first().click();
+  await page.locator(".card.highlighted").waitFor();
+  // Until the list has scrolled there, within the moment the card stays highlighted.
+  await page.waitForTimeout(800);
 };
 const sendMenu = async (page) => {
   await page.locator(".more-targets").first().click();
@@ -61,10 +76,11 @@ const statisticsEnd = async (page) => {
  * the whole viewport.
  */
 export const shots = {
-  timeline: { viewport: { width: 1280, height: 1250 }, actions: group },
+  timeline: { viewport: { width: 1280, height: 1250 } },
   automations: { viewport: { width: 1280, height: 1100 }, actions: byOrigin },
-  failed: { viewport: { width: 1280, height: 900 }, actions: failed },
-  unconfirmed: { viewport: { width: 1280, height: 900 }, actions: unconfirmed },
+  failed: { viewport: { width: 1280, height: 1500 }, actions: failed },
+  unconfirmed: { viewport: { width: 1280, height: 1250 }, actions: unconfirmed },
+  replaced: { viewport: { width: 1280, height: 900 }, actions: replaced },
   send: { viewport: { width: 1280, height: 1000 }, actions: sendTo, bottom: null },
   "send-menu": { viewport: { width: 1280, height: 1250 }, actions: sendMenu },
   "send-confirm": { viewport: { width: 1280, height: 1250 }, actions: sendConfirm },
@@ -80,7 +96,7 @@ export const shots = {
  */
 export const pictures = [
   { name: "hero-default", layout: "hero", a: "timeline", b: "mobile" },
-  ...["timeline", "automations", "failed", "unconfirmed", "send", "send-menu", "send-confirm", "menu", "select", "statistics"].map(
+  ...["timeline", "automations", "failed", "unconfirmed", "replaced", "send", "send-menu", "send-confirm", "menu", "select", "statistics"].map(
     (view) => ({
       name: `${view}-default`,
       layout: "window",

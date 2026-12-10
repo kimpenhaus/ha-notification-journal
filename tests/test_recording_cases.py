@@ -8,9 +8,9 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from homeassistant.core import HomeAssistant
+from homeassistant.core import Context, HomeAssistant
 
-from custom_components.notification_journal.models import DEVICE_RANK, NotificationRecord, RecipientKind, Status
+from custom_components.notification_journal.models import DEVICE_RANK, Call, NotificationRecord, RecipientKind, Status
 
 from .home import (
     FAILED,
@@ -134,6 +134,18 @@ def _send_message(
     return partial(async_action, action="notify.send_message", **target)
 
 
+def _tapped(service: str) -> Step:
+    """A call with a button, which Alex taps afterwards."""
+
+    async def run(hass: HomeAssistant) -> None:
+        await async_action(hass, f"notify.{service}", data={"actions": [{"action": "DONE", "title": "Done"}]})
+        user_id = hass.states.get("person.alex").attributes["user_id"]
+        hass.bus.async_fire("mobile_app_notification_action", {"action": "DONE"}, context=Context(user_id=user_id))
+        await hass.async_block_till_done()
+
+    return run
+
+
 ALEXS_PHONE, SAMS_PHONE = "notify.mobile_app_alex", "notify.mobile_app_sam"
 
 OPEN, CLOSED = {"message": "Door open", **TAG}, {"message": "Door closed", **TAG}
@@ -220,6 +232,24 @@ CASES = {
     "`notify.send_message` to `notify.displays` · the kitchen display unavailable": Case(
         _send_message("notify.displays"), unavailable=["notify.kitchen_display"]
     ),
+    # Answers
+    "`notify.mobile_app_alex` · Alex taps the button": Case(_tapped("mobile_app_alex")),
+    "`notify.family` · Alex taps the button": Case(_tapped("family")),
+    "`notify.family` · a timeout for Alex's phone, Alex taps the button": Case(
+        _tapped("family"), failing={ALEXS_PHONE: TIMEOUT}
+    ),
+    "`notify.family` · an error for Alex's phone, Alex taps the button": Case(
+        _tapped("family"), failing={ALEXS_PHONE: FAILED}
+    ),
+    "`notify.family` · an error for Sam's phone, Alex taps the button": Case(
+        _tapped("family"), failing={SAMS_PHONE: FAILED}
+    ),
+    "`notify.family` · a timeout for Sam's phone, Alex taps the button": Case(
+        _tapped("family"), failing={SAMS_PHONE: TIMEOUT}
+    ),
+    "`notify.notify` · an error for Sam's phone, Alex taps the button": Case(
+        _tapped("notify"), failing={SAMS_PHONE: FAILED}
+    ),
     # Tags
     "`notify.family` with *Door open* / then `notify.mobile_app_alex` with *Door closed*": Case(
         _action("family", **OPEN), _action("mobile_app_alex", **CLOSED)
@@ -286,10 +316,16 @@ def _under_group(record: NotificationRecord) -> str:
 
     if record.group is None and (not record.inner_calls or "," in record.channel):
         return NONE
-    calls = ", ".join(sorted(_code(c.channel) + ending(c) for c in record.inner_calls))
+    calls = ", ".join(sorted(_code(c.channel) + _ending(record, c) for c in record.inner_calls))
     if record.group != record.channel or not calls:
         return f"group {record.group}, calls {calls or NONE}"
     return calls
+
+
+def _ending(record: NotificationRecord, call: Call) -> str:
+    """How a call under the group ended, or that its device was answered."""
+    answered = record.device_states.get(call.channel) is Status.ANSWERED
+    return f" ({Status.ANSWERED})" if answered and not call.group else ending(call)
 
 
 def _recipients(record: NotificationRecord) -> str:
@@ -306,7 +342,10 @@ def _recipients(record: NotificationRecord) -> str:
 def _state(record: NotificationRecord, name: str) -> str:
     """A recipient's state: how its calls under the group ended, a device reached twice showing it when one of them
     arrived; the card's status for a call that shows no ending, unless the card is mixed, and without calls."""
-    endings = {ending(c).strip(" ()") or Status.SENT for c in record.inner_calls if device_name(c.channel) == name}
+    if not record.inner_calls and record.shown is Status.ANSWERED:
+        return Status.ANSWERED
+    calls = [c for c in record.inner_calls if device_name(c.channel) == name]
+    endings = {_ending(record, c).strip(" ()") or Status.SENT for c in calls}
     if Status.SENT in endings or not endings:
         return record.status if record.status != Status.MIXED else Status.SENT
     return min(endings, key=DEVICE_RANK.index)
@@ -328,7 +367,7 @@ def _recorded(records: list[NotificationRecord], tags: bool) -> list[tuple[str, 
     for each recipient."""
     if tags:
         return [(_by_recipient(r),) for r in records]
-    return [(_code(r.channel), _under_group(r), _recipients(r), _panel(r.status)) for r in records]
+    return [(_code(r.channel), _under_group(r), _recipients(r), _panel(r.shown)) for r in records]
 
 
 def _panel(status: str) -> str:
@@ -361,3 +400,52 @@ async def test_the_example_records_what_the_table_says(hass: HomeAssistant, exam
     for row, (step, expected) in enumerate(zip(case.steps, documented.after, strict=True), start=1):
         await step(hass)
         assert _recorded(await async_records(hass, runtime), documented.tags) == expected, f"after row {row}"
+
+
+@pytest.mark.parametrize(
+    ("service", "failing", "made"),
+    [
+        (
+            "house",
+            {SAMS_PHONE: [None, FAILED]},
+            [
+                ("notify.family", "notify.house", ""),
+                ("notify.kids", "notify.house", ""),
+                (ALEXS_PHONE, "notify.family", ""),
+                (SAMS_PHONE, "notify.family", ""),
+                (SAMS_PHONE, "notify.kids", " (failed)"),
+            ],
+        ),
+        (
+            "everyone",
+            {},
+            [
+                ("notify.notify", "notify.everyone", ""),
+                (ALEXS_PHONE, "notify.notify", ""),
+                (SAMS_PHONE, "notify.notify", ""),
+            ],
+        ),
+        ("notify", {}, [(ALEXS_PHONE, "notify.notify", ""), (SAMS_PHONE, "notify.notify", "")]),
+        (
+            "together",
+            {},
+            [
+                ("notify.family", "notify.together", ""),
+                (SAMS_PHONE, "notify.together", ""),
+                (ALEXS_PHONE, "notify.family", ""),
+                (SAMS_PHONE, "notify.family", ""),
+            ],
+        ),
+    ],
+)
+async def test_each_call_under_the_group_names_the_group_that_made_it(
+    hass: HomeAssistant, service: str, failing: dict[str, Any], made: list[tuple[str, str, str]]
+) -> None:
+    await async_setup_home(hass, failing=failing)
+    runtime = await async_setup_journal(hass)
+
+    await _action(service)(hass)
+
+    (record,) = await async_records(hass, runtime)
+    # In the order Home Assistant makes the calls: each level of groups after the one above it.
+    assert [(c.channel, c.parent, ending(c)) for c in record.inner_calls] == made
