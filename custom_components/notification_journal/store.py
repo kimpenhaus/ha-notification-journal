@@ -463,50 +463,54 @@ def _showing(state: Status) -> bool:
     return state in (Status.SENT, Status.UNCONFIRMED)
 
 
+def _with_calls(record: NotificationRecord, match: Callable[[Call], bool], **fields: Any) -> list[Call] | None:
+    """The record's calls with `fields` set on each device call `match` selects; None where it selects none."""
+    selected = [not call.group and match(call) for call in record.inner_calls]
+    if not any(selected):
+        return None
+    return [replace(c, **fields) if hit else c for c, hit in zip(record.inner_calls, selected, strict=True)]
+
+
+def _from_devices(record: NotificationRecord, calls: list[Call], close: TagClose) -> NotificationRecord:
+    """The record with these calls and the status they share; when and by whom only once a tag ended it on each."""
+    status = _status(record.error, record.unconfirmed, calls) or Status.SENT
+    ended = status in (Status.REPLACED, Status.WITHDRAWN)
+    time, by = (close.time, close.by) if ended else (None, None)
+    return replace(record, inner_calls=calls, status=status, status_time=time, status_by=by)
+
+
 def _ended_by(record: NotificationRecord, close: TagClose) -> NotificationRecord | None:
     """The record after a tag ended it on the phones of `close` that still show it; None where it changed nothing."""
-    if devices := members(record.inner_calls):
-        hit = {id(c) for c in devices if c.channel in close.devices and _showing(c.state)}
-        if not hit:
-            return None
+    if members(record.inner_calls):
         ended = {"ended": close.status, "ended_time": close.time, "ended_by": close.by}
-        calls = [replace(c, **ended) if id(c) in hit else c for c in record.inner_calls]
-        status = _status(record.error, record.unconfirmed, calls) or Status.SENT
-    elif record.channel in close.devices and _showing(record.status):
-        calls, status = record.inner_calls, close.status
-    else:
-        return None
-    return replace(record, inner_calls=calls, status=status, status_time=close.time, status_by=close.by)
+        calls = _with_calls(record, lambda c: c.channel in close.devices and _showing(c.state), **ended)
+        return None if calls is None else _from_devices(record, calls, close)
+    if record.channel in close.devices and _showing(record.status):
+        return replace(record, status=close.status, status_time=close.time, status_by=close.by)
+    return None
+
+
+def _ended_there(call: Call, close: TagClose) -> bool:
+    return call.ended is close.status and _same_time(call.ended_time, close.time)
 
 
 def _reopened(record: NotificationRecord, close: TagClose, phone: str) -> NotificationRecord | None:
     """The record before `close` ended it on a phone, as the newer call failed there; None where it had not."""
     if members(record.inner_calls):
-        hit = {
-            id(c)
-            for c in members(record.inner_calls)
-            if c.channel == phone and c.ended is close.status and _same_time(c.ended_time, close.time)
-        }
-        if not hit:
-            return None
         cleared = {"ended": None, "ended_time": None, "ended_by": None}
-        calls = [replace(c, **cleared) if id(c) in hit else c for c in record.inner_calls]
-    elif record.channel == phone and record.status is close.status and _same_time(record.status_time, close.time):
-        calls = record.inner_calls
-    else:
-        return None
-    status = _status(record.error, record.unconfirmed, calls) or Status.SENT
-    # The status keeps when and by whom it last changed on a phone, if it still did anywhere.
-    latest = max((c for c in calls if c.ended_time), key=lambda c: c.ended_time or close.time, default=None)
-    time, by = (latest.ended_time, latest.ended_by) if latest else (None, None)
-    return replace(record, inner_calls=calls, status=status, status_time=time, status_by=by)
+        calls = _with_calls(record, lambda c: c.channel == phone and _ended_there(c, close), **cleared)
+        return None if calls is None else _from_devices(record, calls, close)
+    if record.channel == phone and record.status is close.status and _same_time(record.status_time, close.time):
+        status = _status(record.error, record.unconfirmed, []) or Status.SENT
+        return replace(record, status=status, status_time=None, status_by=None)
+    return None
 
 
-def _ended_at(record: NotificationRecord, time: datetime) -> bool:
-    """Whether a tag ended the record on a phone at this time."""
+def _ended_at(record: NotificationRecord, close: TagClose) -> bool:
+    """Whether `close` still ends the record on a phone."""
     if members(record.inner_calls):
-        return any(_same_time(c.ended_time, time) for c in members(record.inner_calls))
-    return record.status in (Status.REPLACED, Status.WITHDRAWN) and _same_time(record.status_time, time)
+        return any(_ended_there(c, close) for c in members(record.inner_calls))
+    return record.status is close.status and _same_time(record.status_time, close.time)
 
 
 def _failed_devices(record: NotificationRecord) -> set[str]:
@@ -980,18 +984,17 @@ class NotificationStore:
         if (before := self._get(record_id)) is None:
             return []
         with db:
-            self._write_status(db, before, status, time, by)
+            self._write_state(db, before, replace(before, status=status, status_time=time, status_by=by))
         return [record_id]
 
-    def _tagged(self, close: TagClose, statuses: tuple[Status, ...]) -> list[NotificationRecord]:
-        """The records with the tag of `close` sent up to its time, the newer record left out."""
-        marks = ", ".join("?" * len(statuses))
+    def _tagged(self, close: TagClose, where: str, *params: Any) -> list[NotificationRecord]:
+        """The records with the tag of `close` sent up to its time that `where` selects, the newer record left out."""
         rows = (
             self._db()
             .execute(
-                f"SELECT * FROM notifications WHERE source = ? AND status IN ({marks}) AND time <= ? AND id != ? "
-                f"AND {TAG_OF_ROW} = ?",
-                (close.source, *statuses, close.time.timestamp(), close.record_id or "", close.tag),
+                f"SELECT * FROM notifications WHERE source = ? AND time <= ? AND id != ? AND {TAG_OF_ROW} = ? "
+                f"AND {where}",
+                (close.source, close.time.timestamp(), close.record_id or "", close.tag, *params),
             )
             .fetchall()
         )
@@ -1001,9 +1004,10 @@ class NotificationStore:
         db = self._db()
         changed = []
         with db:
-            for before in self._tagged(close, (Status.SENT, Status.UNCONFIRMED, Status.MIXED)):
+            showing = (Status.SENT, Status.UNCONFIRMED, Status.MIXED)
+            for before in self._tagged(close, "status IN (?, ?, ?)", *showing):
                 if (after := _ended_by(before, close)) is not None:
-                    self._write_tag_state(db, before, after)
+                    self._write_state(db, before, after)
                     changed.append(before.id)
             if changed and close.record_id is not None and (newer := self._get(close.record_id)) is not None:
                 self._write_replaces(db, newer.id, [*newer.replaces, *changed])
@@ -1014,11 +1018,14 @@ class NotificationStore:
         db = self._db()
         changed, unlinked = [], set()
         with db:
-            for before in self._tagged(close, (close.status, Status.MIXED)):
+            # What the close ended on every phone carries its time or a later one's; a mixed one carries none.
+            since = close.time.timestamp() - TIME_TOLERANCE
+            where = "(status = ? OR status = ? AND status_time >= ?)"
+            for before in self._tagged(close, where, Status.MIXED, close.status, since):
                 if (after := _reopened(before, close, phone)) is not None:
-                    self._write_tag_state(db, before, after)
+                    self._write_state(db, before, after)
                     changed.append(before.id)
-                    if not _ended_at(after, close.time):
+                    if not _ended_at(after, close):
                         unlinked.add(before.id)
             newer = self._get(close.record_id) if close.record_id is not None and unlinked else None
             if newer is not None and unlinked & set(newer.replaces):
@@ -1026,7 +1033,7 @@ class NotificationStore:
                 changed.append(newer.id)
         return changed
 
-    def _write_tag_state(self, db: sqlite3.Connection, before: NotificationRecord, after: NotificationRecord) -> None:
+    def _write_state(self, db: sqlite3.Connection, before: NotificationRecord, after: NotificationRecord) -> None:
         db.execute(
             "UPDATE notifications SET status = ?, status_time = ?, status_by = ?, inner_calls = ?, counts_as = ? "
             "WHERE id = ?",
@@ -1044,16 +1051,6 @@ class NotificationStore:
     @staticmethod
     def _write_replaces(db: sqlite3.Connection, record_id: str, replaces: list[str]) -> None:
         db.execute("UPDATE notifications SET replaces = ? WHERE id = ?", (json.dumps(replaces), record_id))
-
-    def _write_status(
-        self, db: sqlite3.Connection, before: NotificationRecord, status: Status, time: datetime, by: Origin | None
-    ) -> None:
-        after = replace(before, status=status)
-        db.execute(
-            "UPDATE notifications SET status = ?, status_time = ?, status_by = ?, counts_as = ? WHERE id = ?",
-            (status.value, time.timestamp(), json.dumps(asdict(by)) if by else None, after.counts_as, before.id),
-        )
-        self._recount(db, before, after)
 
     def _add_answer(self, source: str, answer: Answer) -> str | None:
         db = self._db()

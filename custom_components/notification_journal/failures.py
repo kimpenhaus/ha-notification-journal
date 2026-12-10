@@ -17,13 +17,14 @@ import re
 
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant
 
-from .models import Call, timed_out
+from .models import Call, Status, timed_out
 from .recipients import (
     MOBILE_APP_DOMAIN,
     NOTIFY_DOMAIN,
     NOTIFY_PREFIX,
     SEND_MESSAGE,
     RecipientResolver,
+    companion_channels,
     companion_phones,
     legacy_group_entries,
     mobile_app_entry,
@@ -76,7 +77,8 @@ def _reopen(store: NotificationStore, call: SentCall, channel: str, error: str) 
     arrived."""
     if not timed_out(error):
         for close in call.closes:
-            store.reopen_tagged(close, channel)
+            if channel in close.devices:
+                store.reopen_tagged(close, channel)
 
 
 class _GroupFailureLog(logging.Handler):
@@ -123,9 +125,12 @@ class _GroupFailureLog(logging.Handler):
             found = [(phone, resolver.for_service(phone.removeprefix(NOTIFY_PREFIX))) for phone in phones]
         else:
             found = [(member, resolver.for_service(member.removeprefix(NOTIFY_PREFIX)))]
+        # clear_notification reaches the phones as a command: its record holds only what gets it as text.
+        withdrew = any(close.status is Status.WITHDRAWN for close in call.closes)
+        phones = companion_channels(self._hass) if withdrew else frozenset()
         for channel, recipients in found:
             if channel not in self._excluded:
-                if call.record_id is not None:
+                if call.record_id is not None and channel not in phones:
                     # A member that made no call has no context of its own.
                     failed = Call(channel, recipients, context_id="", error=error, unconfirmed=timed_out(error))
                     self._store.fail_member(call.record_id, failed)

@@ -3,23 +3,25 @@
 import logging
 from contextvars import Context
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.setup import async_setup_component
+from homeassistant.util import dt as dt_util
 from pytest_homeassistant.common import MockConfigEntry, async_capture_events
 
 from custom_components.notification_journal import RuntimeData, failures
 from custom_components.notification_journal.const import DEFAULT_OPTIONS, DOMAIN, EVENT_FAILED
 from custom_components.notification_journal.failures import MOBILE_APP_LOGGER
-from custom_components.notification_journal.models import NotificationRecord, Status
+from custom_components.notification_journal.models import NotificationRecord, Origin, OriginKind, Status
 from custom_components.notification_journal.sources.notify import SentCall
-from custom_components.notification_journal.store import Query
+from custom_components.notification_journal.store import Query, TagClose
 
 FAILED = "Error sending notification to {}"
 RATE_LIMIT = "Rate limit exceeded sending notification to {}"
 TIMEOUT = "Timeout sending notification to {}"
+ORIGIN = Origin(kind=OriginKind.UNKNOWN)
 
 
 def _phone(hass: HomeAssistant, name: str, *errors: str, level: int = logging.ERROR) -> None:
@@ -328,3 +330,43 @@ async def test_a_member_the_group_could_not_reach_keeps_what_the_tag_would_end(h
         "notify.phone_anna": Status.WITHDRAWN,
         "notify.phone_ben": Status.SENT,
     }
+
+
+async def test_a_phone_the_group_could_not_reach_with_clear_notification_is_no_device_of_it(
+    hass: HomeAssistant,
+) -> None:
+    _phone(hass, "phone_anna")
+    _phone(hass, "pager")
+    hass.data.setdefault("notify_services", {}).setdefault("mobile_app", []).append(
+        SimpleNamespace(registered_targets={"phone_anna": "webhook-anna"})
+    )
+    group = {"platform": "group", "name": "staff", "services": [{"action": a} for a in ("phone_anna", "pager")]}
+    assert await async_setup_component(hass, "notify", {"notify": [group]})
+    await hass.async_block_till_done()
+    runtime = await _setup(hass)
+    tagged = {"message": "Dinner", "data": {"tag": "dinner"}}
+    await hass.services.async_call("notify", "staff", tagged, blocking=True)
+
+    async def unreachable(call: ServiceCall) -> None:
+        raise HomeAssistantError("Anna's phone is not connected")
+
+    hass.services.async_register("notify", "phone_anna", unreachable)
+    await hass.services.async_call("notify", "staff", {**tagged, "message": "clear_notification"}, blocking=True)
+    await hass.async_block_till_done()
+    await runtime.store.async_flush()
+
+    # The pager gets it as text; Anna's phone, which got it as a command, still shows the notification.
+    clear, dinner = (await runtime.store.async_query(Query())).records
+    assert [(call.channel, call.state) for call in clear.inner_calls] == [("notify.pager", Status.SENT)]
+    assert dinner.status == Status.SENT
+
+
+def test_a_failure_reopens_only_what_the_call_ended_on_that_device() -> None:
+    close = TagClose("notify", "door", frozenset({"notify.phone_anna"}), Status.REPLACED, dt_util.utcnow(), ORIGIN)
+    store = MagicMock()
+    call = SentCall("record", "notify.family", 0.0, closes=(close,))
+
+    failures._fail(store, call, "notify.pager", "Error sending notification")
+    failures._fail(store, call, "notify.phone_anna", "Error sending notification")
+
+    store.reopen_tagged.assert_called_once_with(close, "notify.phone_anna")

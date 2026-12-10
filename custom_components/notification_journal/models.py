@@ -144,7 +144,14 @@ class Call:
 
     def as_dict(self) -> dict[str, Any]:
         """Return the call as plain data."""
-        return {**asdict(self), "ended_time": self.ended_time.isoformat() if self.ended_time else None}
+        result = asdict(self)
+        _iso_ended(self, result)
+        return result
+
+
+def _iso_ended(call: Call, data: dict[str, Any]) -> None:
+    """Write the time a tag ended the call into its plain data as text."""
+    data["ended_time"] = call.ended_time.isoformat() if call.ended_time else None
 
 
 DEVICE_RANK = (Status.SENT, Status.UNCONFIRMED, Status.REPLACED, Status.WITHDRAWN, Status.FAILED)
@@ -269,7 +276,8 @@ class NotificationRecord:
         result["time"] = self.time.isoformat()
         result["status_time"] = self.status_time.isoformat() if self.status_time else None
         result["answers"] = [answer.as_dict() for answer in self.answers]
-        result["inner_calls"] = [call.as_dict() for call in self.inner_calls]
+        for call, data in zip(self.inner_calls, result["inner_calls"], strict=True):
+            _iso_ended(call, data)
         result["counts_as"] = self.counts_as
         return result
 

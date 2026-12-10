@@ -375,9 +375,15 @@ async def test_reopen_leaves_what_another_call_ended(store: NotificationStore) -
     earlier = TagClose("notify", "door", BOTH_PHONES, Status.REPLACED, dt_util.utcnow() - timedelta(minutes=2), GARAGE)
     store.close_tagged(earlier)
     later = replace(earlier, time=dt_util.utcnow() - timedelta(minutes=1))
+    store.add(_tagged("bens", "notify.phone_ben", 2))
+    store.close_tagged(later)
 
     store.reopen_tagged(later, "notify.phone_anna")
     await store.async_flush()
+
+    bens = await store.async_get("bens")
+    assert bens is not None
+    assert (bens.status, bens.status_time) == (Status.REPLACED, later.time)
 
     phone = await store.async_get("phone")
     assert phone is not None

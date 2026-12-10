@@ -167,7 +167,7 @@ function members(record: NotificationRecord): Call[] {
   return record.inner_calls.filter((call) => !call.group);
 }
 
-/** How a call ended: failed for sure, unconfirmed, or sent. */
+/** The states of a device, best first: one reached by several calls has the best of theirs. */
 const DEVICE_RANK = ["sent", "unconfirmed", "replaced", "withdrawn", "failed"] as const;
 
 /** How a call ended on its device: failed, else what a tag did there, else unconfirmed or sent. */
@@ -643,8 +643,7 @@ export class NotificationJournalRecord extends LitElement {
 
   private _statusNote(statusText: string): TemplateResult | typeof nothing {
     const record = this.record;
-    // A mixed notification changed on some of its phones only: the note would name the wrong status.
-    if (!record.status_time || record.status === "mixed") return nothing;
+    if (!record.status_time) return nothing;
     const time = shortDateTimeText(this.clock, record.status_time);
     const name = record.status_by ? this._originName(record.status_by) : undefined;
     const values = { status: statusText, time, name: name ?? "" };

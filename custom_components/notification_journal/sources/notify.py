@@ -259,11 +259,7 @@ class NotifySource:
                 _GroupCall(
                     record_id=record.id if record is not None else None,
                     members=group_calls.calls,
-                    attached=Counter()
-                    if not one_group
-                    else self._text_members(group_calls.recorded, companion)
-                    if withdraw
-                    else group_calls.recorded,
+                    attached=self._attached(group_calls, one_group=one_group, withdraw=withdraw, companion=companion),
                     context_id=event.context.id,
                     message=message,
                     started=event.time_fired_timestamp,
@@ -275,19 +271,23 @@ class NotifySource:
     def _text_recipients(self, members: list[str], channels: list[str], companion: frozenset[str]) -> list[Recipient]:
         """The recipients of `clear_notification` through a group: what is no phone gets it as text, the phones as a
         command."""
-        ends = [end for end in self._ends(members, channels) if end not in companion]
+        ends = [end for end in self._ends(members, channels) if not self._reaches_phones(end, companion)]
         return unique_recipients(r for end in ends for r in self._resolver.for_service(end.removeprefix(NOTIFY_PREFIX)))
 
-    def _text_members(self, calls: Counter[str], companion: frozenset[str]) -> Counter[str]:
-        """The calls of a group that get `clear_notification` as text: those to no phone of the Companion app."""
-        return Counter(
-            {
-                channel: count
-                for channel, count in calls.items()
-                if channel not in companion
-                and companion_phones(self._hass, channel.removeprefix(NOTIFY_PREFIX), {}) is None
-            }
-        )
+    def _attached(
+        self, reach: _GroupReach, *, one_group: bool, withdraw: bool, companion: frozenset[str]
+    ) -> Counter[str]:
+        """The member calls that become calls of the record: none where the groups were some of several targets, and
+        for `clear_notification` only those that get it as text, not as a command to the Companion app."""
+        if not one_group:
+            return Counter()
+        if not withdraw:
+            return reach.recorded
+        return Counter({c: n for c, n in reach.recorded.items() if not self._reaches_phones(c, companion)})
+
+    def _reaches_phones(self, channel: str, companion: frozenset[str]) -> bool:
+        """Whether a channel is a phone of the Companion app or the Companion app's own action, which sends to them."""
+        return channel in companion or companion_phones(self._hass, channel.removeprefix(NOTIFY_PREFIX), {}) is not None
 
     def _channels(self, service: str, data: dict[str, Any]) -> list[str]:
         """Return the legacy action, or the notify entities a send_message call targets as Home Assistant reads them:
