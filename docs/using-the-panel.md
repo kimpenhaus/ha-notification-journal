@@ -56,7 +56,7 @@ In detail:
 
 | What | How the card shows it |
 |------|-----------------------|
-| **Where it came from** | The automation or script that sent it, with a link to the exact trace of that run, the user who sent it by hand, or the custom integration that sent it from its own code. |
+| **Where it came from** | The automation or script that sent it, with a link to the exact trace of that run (an automation without `id` keeps none), the user who sent it by hand, or the custom integration that sent it from its own code. |
 | **Delivery** | Where it went, under *Details*: a notify group as a tree, each group a level with the calls it made and the people they reached, down to the devices; without a group the devices or recipients. A device shows the people it reached, else its name; pointing at it shows its action or entity ID. When its devices are in different states, each shows its own, and the error or note at the device it belongs to: see [Status](#status). |
 | **The answers** | The buttons of an actionable notification in the Companion app, which one was tapped, by whom and when, and the text typed into a reply button. Everyone sees their own answers; administrators see all. |
 | **The media** | An image as a preview that opens in an overlay; a video with its image or first frame as a preview that plays in the card; audio as a link. Images that are gone fall back to a link. |

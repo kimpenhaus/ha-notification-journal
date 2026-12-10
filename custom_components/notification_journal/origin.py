@@ -17,6 +17,7 @@ from homeassistant.loader import IntegrationNotLoaded, async_get_loaded_integrat
 
 from .const import DOMAIN, INTEGRATION_KEY_PREFIX
 from .models import Origin, OriginKind
+from .runs import Run, context_runs, run_context_id, untraced_variable
 
 KINDS = {"automation": OriginKind.AUTOMATION, "script": OriginKind.SCRIPT}
 KIND_KEYS = frozenset(kind.value for kind in OriginKind)
@@ -30,8 +31,8 @@ replayed_origins: ContextVar[dict[str, Origin] | None] = ContextVar(
 a replayed call comes from its recorded context instead of the trace and the call stack of the time."""
 
 
-def resolve_origin(hass: HomeAssistant, context: Context) -> Origin:
-    """Return the origin of a service call that is running right now.
+def resolve_origin(hass: HomeAssistant, context: Context, fired: datetime | None = None) -> Origin:
+    """Return the origin of a service call that is running right now, fired at this time if known.
 
     The automation or script that made the call is the run in its context (`_run`). Without one, the user of the
     context, else the integration on the call stack: the listeners of the call_service event usually run inside the
@@ -39,46 +40,113 @@ def resolve_origin(hass: HomeAssistant, context: Context) -> Origin:
     """
     if (replayed := replayed_origins.get()) is not None:
         return _replayed_origin(replayed, context)
-    if (run := _run(hass, context)) is not None:
-        key, run_id = run
-        domain, _, item_id = key.partition(".")
-        if domain in KINDS:
-            entity_id = er.async_get(hass).async_get_entity_id(domain, domain, item_id)
-            state = hass.states.get(entity_id) if entity_id else None
-            return Origin(
-                kind=KINDS[domain],
-                entity_id=entity_id,
-                name=state.name if state else item_id,
-                trace_key=key,
-                run_id=run_id,
-                user_id=context.user_id,
-            )
+    if (run := _run(hass, context, fired)) is not None:
+        state = hass.states.get(run.entity_id) if run.entity_id else None
+        return Origin(
+            kind=run.kind,
+            entity_id=run.entity_id,
+            name=state.name if state else run.name or run.entity_id,
+            trace_key=run.trace_key,
+            run_id=run.run_id,
+            user_id=context.user_id,
+        )
     if context.user_id:
         return Origin(kind=OriginKind.USER, user_id=context.user_id)
     return _calling_integration(hass)
 
 
-def _run(hass: HomeAssistant, context: Context) -> tuple[str, str] | None:
-    """Return the trace key and run id of the automation or script whose run made a call in this context.
+def _run(hass: HomeAssistant, context: Context, fired: datetime | None) -> Run | None:
+    """Return the run of the automation or script that made a call in this context.
 
-    Home Assistant keeps the running trace in a context variable, but an event fired while another one is being
-    dispatched reaches its listeners afterwards, in the context of whoever fired the outer one, and a trigger that does
-    not fire sets the variable too. A script runs in the context of the automation that called it; a call in a context
-    of its own, as a legacy notify group's member calls, has no run to find.
+    The run Home Assistant's context variable of the running trace names, if it is in this context: followed (see
+    `Runs`), with a stored trace, or an automation without `id` whose run holds this context. Else the latest run
+    followed in the context: a script runs in the context of the automation that called it, and is followed until its
+    last call has reached the listeners; the variable belongs to whoever fired the outer event when the call's event
+    reached them late. Of a script still followed because it runs for another caller, a run whose stored trace ended
+    before the call was fired did not make it. A call in a context of no run followed is found by the trace
+    (`_traced_run`).
+    """
+    current = trace_id_get()
+    runs = context_runs(hass, context.id)
+    if (named := next((run for run in runs if (run.trace_key, run.run_id) == current), None)) is not None:
+        return named
+    # A run of this context that started before the journal, as one the variable names, is not followed.
+    if (named := _named_run(hass, context, current)) is not None:
+        return named
+    if not runs:
+        return _traced_run(hass, context, current)
+    if run_context_id(untraced=True) == context.id:
+        return _untraced_automation(runs) or runs[-1]
+    return next((run for run in reversed(runs) if not _ended_before(hass, run, fired)), runs[-1])
+
+
+def _ended_before(hass: HomeAssistant, run: Run, fired: datetime | None) -> bool:
+    """Whether the stored trace of a run ended before this time."""
+    if fired is None or run.trace_key is None or run.run_id is None:
+        return False
+    trace = _stored_trace(hass, run.trace_key, run.run_id)
+    finish = trace.as_short_dict()["timestamp"].get("finish") if trace is not None else None
+    return finish is not None and finish < fired
+
+
+def _traced_run(hass: HomeAssistant, context: Context, current: tuple[str, str] | None) -> Run | None:
+    """Return the run whose stored trace has this context, else the one the context variable of the running trace
+    names; a trigger that does not fire sets that variable too.
+
+    A call in a context of its own, as a legacy notify group's member calls and the bell's notifications, is the run
+    of the variable: for an automation without `id`, which stores no trace, the automation its run's trace holds; its
+    `automation_triggered` reaches the listeners only after its first calls when it started while an event was being
+    dispatched.
     """
     traces = hass.data.get(DATA_TRACE) or {}
-    current = trace_id_get()
-    if current is not None and (bucket := traces.get(current[0])) is not None:
-        trace = bucket.runs.get(current[1])
-        if trace is not None and trace.context.id == context.id:
-            return current
-        if current[1] in bucket.not_triggered:
-            current = None
-    runs = [trace for bucket in traces.values() for trace in bucket.runs.values() if trace.context.id == context.id]
-    if not runs:
-        return current
-    run = max(runs, key=_running_then_newest)
-    return run.key, run.run_id
+    found = [trace for bucket in traces.values() for trace in bucket.runs.values() if trace.context.id == context.id]
+    if found:
+        trace = max(found, key=_running_then_newest)
+        return _of_trace(hass, trace.key, trace.run_id)
+    if (
+        current is not None
+        and (bucket := traces.get(current[0])) is not None
+        and current[1] not in bucket.not_triggered
+    ):
+        return _of_trace(hass, *current)
+    return _untraced_run()
+
+
+def _stored_trace(hass: HomeAssistant, key: str, run_id: str) -> BaseTrace | None:
+    """The trace Home Assistant keeps of a run, by its key and run."""
+    bucket = (hass.data.get(DATA_TRACE) or {}).get(key)
+    return bucket.runs.get(run_id) if bucket is not None else None
+
+
+def _untraced_run() -> Run | None:
+    """The run of an automation without `id` this call is made in: the automation's state as the run started
+    (`this`), which a trigger that does not fire leaves out."""
+    this = untraced_variable("this")
+    entity_id = this.get("entity_id") if isinstance(this, dict) else None
+    if not isinstance(entity_id, str):
+        return None
+    return Run(kind=OriginKind.AUTOMATION, entity_id=entity_id, name=None, trace_key=None, run_id=None)
+
+
+def _untraced_automation(runs: list[Run]) -> Run | None:
+    """The automation without `id` among these runs; a script it ran in the same context may still be followed for a
+    run of another automation."""
+    return next((run for run in runs if run.kind is OriginKind.AUTOMATION and run.trace_key is None), None)
+
+
+def _named_run(hass: HomeAssistant, context: Context, current: tuple[str, str] | None) -> Run | None:
+    """The run the context variable of the running trace names, if its stored trace has this context."""
+    trace = _stored_trace(hass, *current) if current is not None else None
+    return _of_trace(hass, *current) if trace is not None and trace.context.id == context.id else None
+
+
+def _of_trace(hass: HomeAssistant, key: str, run_id: str) -> Run | None:
+    """The run of an automation's or script's trace, by its key and run."""
+    domain, _, item_id = key.partition(".")
+    if domain not in KINDS:
+        return None
+    entity_id = er.async_get(hass).async_get_entity_id(domain, domain, item_id)
+    return Run(kind=KINDS[domain], entity_id=entity_id, name=item_id, trace_key=key, run_id=run_id)
 
 
 def _running_then_newest(trace: BaseTrace) -> tuple[bool, datetime]:

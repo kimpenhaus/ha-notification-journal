@@ -202,6 +202,10 @@ REFRESH = {
 NOTIFY_LOW = {"action": "notify.phone_ben", "data": {"message": "Level low"}}
 
 
+def _without_id(automation: dict) -> dict:
+    return {key: value for key, value in automation.items() if key != "id"}
+
+
 def _low_level(*actions: dict, entity_id: str = "input_number.level") -> dict:
     """An automation that runs when the entity falls below 20."""
     return {
@@ -225,7 +229,7 @@ async def _refresh(hass: HomeAssistant, runtime: RuntimeData, *automations: dict
     ("refresh", "action"),
     [
         (REFRESH, NOTIFY_LOW),
-        ({key: value for key, value in REFRESH.items() if key != "id"}, NOTIFY_LOW),
+        (_without_id(REFRESH), NOTIFY_LOW),
         (REFRESH, {"action": "persistent_notification.create", "data": {"message": "Level low"}}),
     ],
     ids=["notify", "starter_without_trace", "bell"],
@@ -275,6 +279,99 @@ async def test_call_after_a_script_ended_is_the_automation(hass: HomeAssistant) 
     record = await _refresh(hass, runtime, REFRESH, _low_level({"action": "script.mark"}, NOTIFY_LOW))
 
     _assert_last_run(hass, record.origin, "automation.low_level")
+
+
+def _assert_automation_without_trace(origin: Origin) -> None:
+    assert (origin.kind, origin.entity_id, origin.name) == (OriginKind.AUTOMATION, "automation.low_level", "Low level")
+    assert (origin.trace_key, origin.run_id) == (None, None)
+
+
+@pytest.mark.usefixtures("phones", "level")
+@pytest.mark.parametrize(
+    "action",
+    [NOTIFY_LOW, {"action": "persistent_notification.create", "data": {"message": "Level low"}}],
+    ids=["notify", "bell"],
+)
+async def test_call_from_automation_without_id_started_by_another_one_is_that_automation(
+    hass: HomeAssistant, action: dict
+) -> None:
+    runtime = await _setup(hass)
+
+    record = await _refresh(hass, runtime, REFRESH, _without_id(_low_level(action)))
+
+    _assert_automation_without_trace(record.origin)
+
+
+@pytest.mark.usefixtures("phones")
+async def test_call_from_automation_without_id_started_by_an_event_is_that_automation(hass: HomeAssistant) -> None:
+    runtime = await _setup(hass)
+    await _automations(
+        hass, {**_without_id(_low_level(NOTIFY_LOW)), "triggers": {"trigger": "event", "event_type": "low"}}
+    )
+
+    hass.bus.async_fire("low")
+    await hass.async_block_till_done()
+
+    _assert_automation_without_trace((await _only(runtime)).origin)
+
+
+@pytest.mark.usefixtures("phones", "level")
+async def test_call_from_script_run_by_automation_without_id_is_the_script(hass: HomeAssistant) -> None:
+    runtime = await _setup(hass)
+    assert await async_setup_component(hass, "script", {"script": {"warn": {"sequence": [NOTIFY_LOW]}}})
+
+    record = await _refresh(hass, runtime, REFRESH, _without_id(_low_level({"action": "script.warn"})))
+
+    assert record.origin.kind is OriginKind.SCRIPT
+    _assert_last_run(hass, record.origin, "script.warn")
+
+
+@pytest.mark.usefixtures("level")
+async def test_call_after_a_script_ended_is_the_automation_without_id(hass: HomeAssistant) -> None:
+    async def push(call: ServiceCall) -> None:
+        await asyncio.sleep(0)
+
+    hass.services.async_register("notify", "phone_ben", push)
+    runtime = await _setup(hass)
+    assert await async_setup_component(hass, "script", {"script": {"mark": {"sequence": [{"event": "marked"}]}}})
+
+    record = await _refresh(hass, runtime, REFRESH, _without_id(_low_level({"action": "script.mark"}, NOTIFY_LOW)))
+
+    _assert_automation_without_trace(record.origin)
+
+
+@pytest.mark.usefixtures("phones", "level")
+@pytest.mark.parametrize("with_id", [True, False], ids=["late", "without_id"])
+async def test_call_after_a_script_still_running_for_another_automation_is_the_automation(
+    hass: HomeAssistant, with_id: bool
+) -> None:
+    """With `id`, the automation starts while the level's change is being dispatched, so its calls reach the
+    listeners late, outside its run."""
+    runtime = await _setup(hass)
+    waits = {"if": "{{ wait }}", "then": {"wait_for_trigger": {"trigger": "event", "event_type": "done"}}}
+    script = {"announce": {"mode": "parallel", "fields": {"wait": {}}, "sequence": [waits]}}
+    assert await async_setup_component(hass, "script", {"script": script})
+    low = _low_level({"action": "script.announce", "data": {"wait": False}}, NOTIFY_LOW)
+    other = {
+        "id": "other",
+        "triggers": {"trigger": "event", "event_type": "other"},
+        "actions": [{"action": "script.announce", "data": {"wait": True}}],
+    }
+    await _automations(hass, other, REFRESH, low if with_id else _without_id(low))
+
+    for event_type in ("other", "refresh"):
+        hass.bus.async_fire(event_type)
+        for _ in range(10):
+            await asyncio.sleep(0)
+    hass.bus.async_fire("done")
+    await hass.async_block_till_done()
+
+    origin = (await _only(runtime)).origin
+    if with_id:
+        assert origin.kind is OriginKind.AUTOMATION
+        _assert_last_run(hass, origin, "automation.low_level")
+    else:
+        _assert_automation_without_trace(origin)
 
 
 async def test_call_by_user_has_user_origin(hass: HomeAssistant, phones: list) -> None:

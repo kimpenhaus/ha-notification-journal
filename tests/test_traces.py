@@ -1,5 +1,6 @@
 """Tests of failing a notification whose action raised inside an automation or script."""
 
+from datetime import datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
@@ -7,12 +8,16 @@ from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
+from homeassistant.util import dt as dt_util
 from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.notification_journal import RuntimeData
 from custom_components.notification_journal.const import DEFAULT_OPTIONS, DOMAIN
-from custom_components.notification_journal.models import NotificationRecord, Status
+from custom_components.notification_journal.models import NotificationRecord, Origin, OriginKind, Status
 from custom_components.notification_journal.store import Query
+from custom_components.notification_journal.traces import RunWatcher
+
+from .home import async_records, async_start_automations
 
 
 @pytest.fixture
@@ -60,6 +65,66 @@ async def test_a_raising_step_of_an_automation_fails_its_notification(hass: Home
 
     assert (records["Lost"].status, records["Lost"].error) == (Status.FAILED, "Chat not found")
     assert records["Sent"].status == Status.SENT
+
+
+async def _run_without_id(
+    hass: HomeAssistant, *actions: dict, late: bool = False, start: bool = True, **automation
+) -> None:
+    """Set up an automation without `id` with these actions and start it (see `async_start_automations`)."""
+    await async_start_automations(
+        hass, {"alias": "Door", "actions": list(actions), **automation}, late=late, start=start
+    )
+
+
+@pytest.mark.parametrize("late", [False, True], ids=["event", "state"])
+async def test_a_raising_step_of_an_automation_without_id_fails_its_notification(
+    hass: HomeAssistant, phones: None, late: bool
+) -> None:
+    runtime = await _setup(hass)
+
+    await _run_without_id(hass, _notify("phone", "Sent"), _notify("broken", "Lost"), late=late)
+    records = await _records(hass, runtime)
+
+    assert (records["Lost"].status, records["Lost"].error) == (Status.FAILED, "Chat not found")
+    assert records["Sent"].status == Status.SENT
+    assert (records["Lost"].origin.entity_id, records["Lost"].origin.trace_key) == ("automation.door", None)
+
+
+async def test_an_unexpected_error_of_an_automation_without_id_fails_its_notification(hass: HomeAssistant) -> None:
+    async def crashing(call: ServiceCall) -> None:
+        raise OSError("Connection refused")
+
+    hass.services.async_register("notify", "mail", crashing)
+    runtime = await _setup(hass)
+
+    await _run_without_id(hass, _notify("mail", "Lost"))
+    records = await _records(hass, runtime)
+
+    assert (records["Lost"].status, records["Lost"].error) == (Status.FAILED, "Connection refused")
+
+
+async def test_a_raising_step_fails_only_the_notification_of_its_own_run(hass: HomeAssistant, phones: None) -> None:
+    runtime = await _setup(hass)
+    step = {"action": "notify.{{ trigger.event.data.via }}", "data": {"message": "{{ trigger.event.data.text }}"}}
+
+    await _run_without_id(hass, {"delay": 0}, step, mode="parallel", start=False)
+    hass.bus.async_fire("go", {"via": "phone", "text": "Same"})
+    hass.bus.async_fire("go", {"via": "broken", "text": "Same"})
+    records = await async_records(hass, runtime)
+
+    assert [(r.channel, r.status) for r in records] == [
+        ("notify.phone", Status.SENT),
+        ("notify.broken", Status.FAILED),
+    ]
+
+
+async def test_a_step_without_id_that_continues_on_error_is_not_seen(hass: HomeAssistant, phones: None) -> None:
+    runtime = await _setup(hass)
+
+    await _run_without_id(hass, _notify("broken", "Lost", continue_on_error=True))
+    records = await _records(hass, runtime)
+
+    assert records["Lost"].status == Status.SENT
 
 
 async def test_a_step_that_continues_on_error_fails_its_notification(hass: HomeAssistant, phones: None) -> None:
@@ -166,3 +231,38 @@ async def test_a_timeout_raised_by_another_integration_fails_its_notification(ha
     records = await _records(hass, runtime)
 
     assert (records["Late"].status, records["Late"].error) == (Status.FAILED, TIMEOUT)
+
+
+async def test_a_failed_step_without_trace_claims_no_notification_sent_after_its_error(hass: HomeAssistant) -> None:
+    added: list = []
+    failed: list[str] = []
+    store = SimpleNamespace(
+        on_add=lambda listener: added.append(listener) or (lambda: None),
+        mark_failed=lambda record_id, *_args, **_kwargs: failed.append(record_id),
+    )
+    watcher = RunWatcher(hass, store)
+    stop = watcher.start()
+    logged = dt_util.utcnow()
+    params = {"domain": "notify", "service": "phone", "service_data": {"message": "Lost"}}
+
+    watcher.fail_untraced("run", [(("action/0", 0), {"error": "Down", "result": {"params": params}})], logged)
+    added[0](_untraced_record("later", logged + timedelta(seconds=1)))
+    added[0](_untraced_record("before", logged))
+    stop()
+
+    assert failed == ["before"]
+
+
+def _untraced_record(record_id: str, time: datetime) -> NotificationRecord:
+    return NotificationRecord(
+        id=record_id,
+        time=time,
+        source="notify",
+        channel="notify.phone",
+        title=None,
+        message="Lost",
+        data=None,
+        recipients=[],
+        origin=Origin(kind=OriginKind.AUTOMATION, entity_id="automation.door"),
+        context_id="run",
+    )

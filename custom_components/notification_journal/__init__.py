@@ -42,6 +42,7 @@ from .failures import watch_failures
 from .importer import async_import
 from .panel import async_panel_title, async_register_frontend, async_register_panel, async_remove_panel
 from .recipients import qualify_channel
+from .runs import Runs
 from .sources import EventSource
 from .sources.notify import NotifySource
 from .sources.persistent import PersistentNotificationSource
@@ -209,6 +210,7 @@ def _start(
     excluded = {qualify_channel(channel) for channel in options[CONF_EXCLUDED_CHANNELS]}
     if options[CONF_RECORD_NOTIFY]:
         stop.append(watch_failures(hass, store, excluded))
+    stop.append(Runs(hass).start())
     stop.append(RunWatcher(hass, store).start())
     sources: list[EventSource] = []
     for option, source in (

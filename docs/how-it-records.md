@@ -101,7 +101,7 @@ Each device shows how its call ended, and the notification's status follows from
 
 | Where it fails | The error comes from |
 |----------------|----------------------|
-| An action in an automation or script | The action that raised it, as the automation's or script's trace shows; each notification gets the error of its own step, also when a `repeat` or `parallel` sends the same text several times. |
+| An action in an automation or script | The action that raised it, as the automation's or script's trace shows; each notification gets the error of its own step, also when a `repeat` or `parallel` sends the same text several times. An automation without `id` keeps no trace: there the error comes from its run when the error ends it, as Home Assistant logs it. |
 | A push of the Companion app | What the Companion app logs when a push fails (push server unreachable, an error from it, rate limit), as it does not raise an error then; also when it sends the push through its push server because the phone did not acknowledge a [local push](https://companion.home-assistant.io/docs/notifications/notification-local/). When `notify.notify` cannot reach a phone at all (it has local push only and is not connected, or the app is just registering again), the error goes to that phone. |
 | A member of a notify group | What the group logs for the member that failed. |
 | A notify entity the call names that is unavailable or does not exist | The journal itself: Home Assistant leaves it out with only a warning, see [Recipients](#recipients). |
@@ -109,7 +109,7 @@ Each device shows how its call ended, and the notification's status follows from
 | An action called from the developer tools, a dashboard or the REST API | For an error the action raises, nowhere: it goes back only to whoever called it, and it leaves no trace to read. What the Companion app or a notify group logs counts as above. |
 
 > [!WARNING]
-> Failed pushes of the Companion app and failed members of a notify group are read from what they log at *warning* and above. With their log level set higher (`logger:` in `configuration.yaml`), they stay *sent*.
+> Failed pushes of the Companion app and failed members of a notify group are read from what they log at *warning* and above, errors in an automation without `id` from what it logs at *error*. With their log level set higher (`logger:` in `configuration.yaml`), they stay *sent*.
 
 The Companion app waits 10 seconds for its push server to answer. When the answer comes later, it reports a timeout (its action and `notify.notify` log it, a phone's notify entity raises it), although the push server may have passed the push on and the phone shown it. Such a device is *unconfirmed*, with a note in place of the error.
 
@@ -129,6 +129,7 @@ In these examples, each call fails as its second column says; an error a call ra
 | `notify.family` | a timeout for both phones | `notify.family` | `notify.mobile_app_alex` (unconfirmed), `notify.mobile_app_sam` (unconfirmed) | Alex, Sam | *Unconfirmed* |
 | `notify.family` | an error for Alex's phone, a timeout for Sam's | `notify.family` | `notify.mobile_app_alex` (failed), `notify.mobile_app_sam` (unconfirmed) | Alex, Sam | *By device* |
 | `notify.send_message` to `notify.sam_phone` | a timeout | `notify.sam_phone` | – | Sam (unconfirmed) | *Unconfirmed* |
+| `notify.send_message` to `notify.sam_phone` in an automation without `id` | an error | `notify.sam_phone` | – | Sam (failed) | *Failed* |
 | `notify.send_message` to `notify.alex_phone` and `notify.sam_phone` | a timeout for Sam's phone | `notify.alex_phone, notify.sam_phone` | – | Alex (unconfirmed), Sam (unconfirmed) | *Unconfirmed* |
 | `notify.send_message` to `notify.kitchen_display` and `notify.tv` | an error for the TV | `notify.kitchen_display, notify.tv` | – | `notify.kitchen_display` (failed), `notify.tv` (failed) | *Failed* |
 | `notify.send_message` to `notify.displays` | an error for the kitchen display | `notify.displays` | `notify.hall_display` (failed), `notify.kitchen_display` (failed) | `notify.hall_display`, `notify.kitchen_display` | *Failed* |
@@ -217,6 +218,8 @@ Some of what happens to a notification never reaches Home Assistant, or reaches 
 | One call to several notify entities fails for some of them | Each of them *failed*, or *unconfirmed* when the error is a timeout, with the first error: Home Assistant reports only that one. |
 | An automation's or script's trace is gone before its run ended (it ran more often than its traces are kept) | *Sent*: the error was only in that trace. |
 | A run is stopped while its notify call runs (`mode: restart`, `script.turn_off`) | *Sent*: whether it went out is unknown. |
+| A step of an automation without `id` raises an error and the run goes on (`continue_on_error: true`) | *Sent*, unless a later error ends the run: Home Assistant keeps no trace of such an automation, and when it logs the step's error, the error is not in the run yet. |
+| A notify group of the group integration (`notify.<group>`), called by an integration or from a dashboard, and an integration sending the same text to one of its members at the same moment | Either call to that member may be the one under the group, the other a notification of its own: neither the group's calls nor the integration's say which call they belong to. Called by an automation or script, the group keeps its own calls. |
 | A user who may not control a notify entity calls `notify.send_message` on it | *Sent*, or *failed* with the error in an automation: Home Assistant refuses the call after it was announced. |
 | `notify.notify` gets a `target` that names no phone | The phones its other targets name, each *failed* in an automation: Home Assistant stops at the target it does not know and raises one error for the whole call. |
 | Two phones whose names give the same action (`Alex Phone` and `Alex-Phone`) | `notify.notify` reaches both, the journal lists the one the action belongs to. |
