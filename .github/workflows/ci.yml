@@ -26,7 +26,17 @@ jobs:
         if: matrix.home-assistant == 'pinned'
         run: ruff check . && ruff format --check .
       - name: Tests
-        run: python -m pytest
+        id: tests
+        run: >-
+          python -m pytest ${{ matrix.home-assistant == 'pinned'
+          && '--cov --cov-report=html --cov-report=markdown-append:"$GITHUB_STEP_SUMMARY"' || '' }}
+      - name: Upload the coverage report
+        if: "!cancelled() && matrix.home-assistant == 'pinned' && steps.tests.outcome != 'skipped'"
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage
+          path: htmlcov/
+          overwrite: true
 
   panel:
     runs-on: ubuntu-latest
