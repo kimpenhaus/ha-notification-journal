@@ -17,7 +17,7 @@
         "sections": {
           "sources": {
             "name": "Sorgenti",
-            "description": "Ciò che viene registrato. Una fonte disattivata non registra più niente; ciò che è già nella storia rimane.",
+            "description": "",
             "data": {
               "record_notify": "Notifiche",
               "record_persistent_notifications": "Notifiche di Home Assistant",
@@ -30,7 +30,7 @@
               "record_persistent_notifications": "La campana nella barra laterale, con quando e da chi sono stati licenziati. Come in Home Assistant, ogni utente li vede.",
               "record_speech": "tts.speak su media player e assist_satellite.announce sui satelliti vocali, con testo. Ogni utente li vede.",
               "record_telegram": "Messaggi, foto, video e file catturati e sondaggi inviati con le azioni del bot di Telegram. Solo gli amministratori li vedono.",
-              "excluded_channels": "Canali le cui notifiche non sono registrate, da qualsiasi fonte: un'azione di notifica o entità, un lettore multimediale o un satellite vocale."
+              "excluded_channels": ""
             }
           },
           "retention": {
@@ -63,7 +63,7 @@
               "panel_icon": "Icona"
             },
             "data_description": {
-              "show_in_sidebar": "Quando nascosto, la cronologia rimane raggiungibile sotto /notification-journal.",
+              "show_in_sidebar": "",
               "panel_title": "Vuoto: il nome nella lingua di Home Assistant.",
               "panel_icon": "Vuoto: l'icona dell'integrazione."
             }
@@ -82,6 +82,7 @@
     "query_status": {
       "options": {
         "failed": "Fallito",
+        "unconfirmed": "Non Confermato",
         "answered": "Risposto"
       }
     }
@@ -125,7 +126,7 @@
         },
         "status": {
           "name": "Stato",
-          "description": "Solo notifiche fallite (in tutto o in parte), o solo quelle risposte."
+          "description": ""
         },
         "tag": {
           "name": "Tag",
