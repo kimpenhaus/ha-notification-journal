@@ -1,6 +1,8 @@
 """Runs every example of docs/how-it-records.md, checking each of its rows; how they are kept: AGENTS.md."""
 
+import asyncio
 import json
+import logging
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from functools import partial
@@ -8,12 +10,14 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from homeassistant.core import Context, HomeAssistant
+from homeassistant.core import Context, HomeAssistant, ServiceCall
 
+from custom_components.notification_journal.failures import MOBILE_APP_LOGGER
 from custom_components.notification_journal.models import DEVICE_RANK, Call, NotificationRecord, RecipientKind, Status
 
 from .home import (
     FAILED,
+    PHONES,
     TAG,
     TIMEOUT,
     async_action,
@@ -32,7 +36,8 @@ NONE = "\N{EN DASH}"
 NOT_RECORDED = "not recorded"
 DESCRIBING = ("Reaches", "Alex's phone shows", "Sam's phone shows")
 CARD = ("Channel", "Under the group", "Recipients", "Status")
-NOTIFICATIONS = ("First notification", "Second notification")
+NOTIFICATIONS = tuple(f"{nth} notification" for nth in ("First", "Second", "Third"))
+"""The columns of a tag table, from the first to the last notification of its examples."""
 PANEL_TEXTS = json.loads((ROOT / "frontend" / "src" / "translations" / "en.json").read_text(encoding="utf-8"))
 Step = Callable[[HomeAssistant], Awaitable[None]]
 
@@ -50,11 +55,19 @@ class Example:
     after: list[list[tuple[str, ...]]]
 
 
+def _notifications(columns: list[str]) -> tuple[str, ...]:
+    """The columns of a tag table's notifications, the first ones of `NOTIFICATIONS` it ends with; none for another
+    table."""
+    return next(
+        (NOTIFICATIONS[:n] for n in range(len(NOTIFICATIONS), 1, -1) if tuple(columns[-n:]) == NOTIFICATIONS[:n]), ()
+    )
+
+
 def _examples() -> list[Example]:
     """The examples of the page's tables. A table is an example table by its last columns: `CARD`, one row a call
-    and its notification, or `NOTIFICATIONS`, one row a call and what every notification of the example shows after
-    it. A row starting with `then` is a later call of the example above; the other columns, apart from `DESCRIBING`,
-    name the example."""
+    and its notification, or the first of `NOTIFICATIONS`, one row a call and what every notification of the example
+    shows after it. A row starting with `then` is a later call of the example above; the other columns, apart from
+    `DESCRIBING`, name the example."""
     examples: list[Example] = []
     columns: list[str] | None = None
     for line in DOC.read_text(encoding="utf-8").splitlines():
@@ -62,18 +75,18 @@ def _examples() -> list[Example]:
             columns = None
         elif columns is None:
             columns = _cells(line)
-            results = CARD if tuple(columns[-len(CARD) :]) == CARD else NOTIFICATIONS
-            if tuple(columns[-len(results) :]) != results:
+            results = CARD if tuple(columns[-len(CARD) :]) == CARD else _notifications(columns)
+            if not results:
                 assert not {*CARD[:3], *NOTIFICATIONS} & {*columns}, f"an example table this test does not read: {line}"
                 columns = []
         elif columns and not line.startswith("|-"):
             row = dict(zip(columns, _cells(line), strict=True))
-            tags = NOTIFICATIONS[0] in row
+            tags = results != CARD
             name = " \N{MIDDLE DOT} ".join(
-                row[column] for column in columns[: -len(NOTIFICATIONS if tags else CARD)] if column not in DESCRIBING
+                row[column] for column in columns[: -len(results)] if column not in DESCRIBING
             )
             if tags:
-                shown = [(row[column],) for column in NOTIFICATIONS if row[column] not in (NONE, NOT_RECORDED)]
+                shown = [(row[column],) for column in results if row[column] not in (NONE, NOT_RECORDED)]
             else:
                 shown = [] if row["Channel"] == NOT_RECORDED else [tuple(row[column] for column in CARD)]
             if name.startswith("then "):
@@ -151,9 +164,44 @@ def _tapped(service: str) -> Step:
     return run
 
 
+def _failing_later(service: str, action: str | None = None, **data: Any) -> tuple[Step, Step]:
+    """A call to a phone, or `action` reaching it, whose push there fails, and the report of its error, which the
+    Companion app logs in the call's asyncio context once its push server answers: after the later calls made in
+    between, which arrive."""
+    pending: list[tuple[asyncio.Event, asyncio.Task]] = []
+
+    async def call(hass: HomeAssistant) -> None:
+        pending.clear()
+        arrives = hass.services.async_services_for_domain("notify")[service]
+        sending, reported = asyncio.Event(), asyncio.Event()
+
+        async def send(_call: ServiceCall) -> None:
+            sending.set()
+            await reported.wait()
+            logging.getLogger(MOBILE_APP_LOGGER).error(FAILED.format(PHONES[f"notify.{service}"]))
+
+        hass.services.async_register("notify", service, send)
+        made = asyncio.create_task(async_action(hass, f"notify.{action or service}", **data))
+        pending.append((reported, made))
+        await asyncio.wait_for(sending.wait(), 5)
+        hass.services.async_register("notify", service, arrives.job.target, arrives.schema, arrives.supports_response)
+        await hass.async_block_till_done()
+
+    async def report(hass: HomeAssistant) -> None:
+        reported, made = pending.pop()
+        reported.set()
+        await made
+
+    return call, report
+
+
 ALEXS_PHONE, SAMS_PHONE = "notify.mobile_app_alex", "notify.mobile_app_sam"
 
 OPEN, CLOSED = {"message": "Door open", **TAG}, {"message": "Door closed", **TAG}
+LOCKED = {"message": "Door locked", **TAG}
+SPOKEN = {"message": "TTS", **TAG}
+ALEX_FAILING_LATER, ALEX_REPORTED = _failing_later("mobile_app_alex", **CLOSED)
+SAM_FAILING_LATER, SAM_REPORTED = _failing_later("mobile_app_sam", "family", **CLOSED)
 CLEAR = {"message": "clear_notification", **TAG}
 CASES = {
     # Recipients
@@ -310,6 +358,21 @@ CASES = {
         _action("family", **OPEN), _action("staff", **CLEAR)
     ),
     "`clear_notification` through `notify.family`, nothing sent before": Case(_action("family", **CLEAR)),
+    **{
+        "`notify.mobile_app_alex` with *Door open* / then `notify.mobile_app_alex` with *Door closed*, its error"
+        f" reported later / then {then} / then the error of *Door closed* is reported": Case(
+            _action("mobile_app_alex", **OPEN), ALEX_FAILING_LATER, _action("mobile_app_alex", **data), ALEX_REPORTED
+        )
+        for then, data in (
+            ("`notify.mobile_app_alex` with *Door locked*", LOCKED),
+            ("`clear_notification` through `notify.mobile_app_alex`", CLEAR),
+            ("`notify.mobile_app_alex` with `message: TTS`", SPOKEN),
+        )
+    },
+    "`notify.family` with *Door open* / then `notify.family` with *Door closed*, its error for Sam's phone reported"
+    " later / then `notify.family` with *Door locked* / then the error of *Door closed* is reported": Case(
+        _action("family", **OPEN), SAM_FAILING_LATER, _action("family", **LOCKED), SAM_REPORTED
+    ),
 }
 
 

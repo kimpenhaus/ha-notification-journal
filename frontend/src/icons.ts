@@ -10,6 +10,7 @@ export {
   mdiArchiveArrowUpOutline,
   mdiArchiveOutline,
   mdiArrowLeft,
+  mdiArrowRight,
   mdiBellCheckOutline,
   mdiBellRemoveOutline,
   mdiBellOutline,

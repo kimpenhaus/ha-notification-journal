@@ -19,6 +19,7 @@ from custom_components.notification_journal.models import (
     Recipient,
     RecipientKind,
     Status,
+    members,
 )
 from custom_components.notification_journal.store import NotificationStore, Query, StatusFilter, TagClose
 
@@ -367,6 +368,122 @@ async def test_failed_push_of_the_newer_call_reopens_what_it_ended_there(store: 
     newer = await store.async_get("newer")
     assert newer is not None
     assert newer.replaces == []
+
+
+def _closed_by(store: NotificationStore, record: NotificationRecord) -> TagClose:
+    """Add a tagged record and end the earlier ones with its tag on its phones, as the notify source does."""
+    store.add(record)
+    phones = frozenset(c.channel for c in members(record.inner_calls)) or frozenset({record.channel})
+    close = TagClose("notify", "door", phones, Status.REPLACED, record.time, GARAGE, record.id)
+    store.close_tagged(close)
+    return close
+
+
+async def test_a_failure_reported_after_a_later_call_leaves_what_that_call_ended(store: NotificationStore) -> None:
+    store.add(_tagged("first", "notify.phone_anna", 3))
+    second = _closed_by(store, _tagged("second", "notify.phone_anna", 2))
+    third = _closed_by(store, _tagged("third", "notify.phone_anna", 1))
+
+    store.mark_failed("second", None, "Unknown device")
+    store.reopen_tagged(second, "notify.phone_anna")
+    await store.async_flush()
+
+    first, second, third_record = [await store.async_get(id) for id in ("first", "second", "third")]
+    assert first is not None and second is not None and third_record is not None
+    assert (first.status, first.status_time) == (Status.REPLACED, third.time)
+    assert (second.status, second.replaces, third_record.replaces) == (Status.FAILED, [], ["first"])
+
+
+async def test_a_failure_reported_after_a_later_call_unlinks_it_without_an_earlier_one(
+    store: NotificationStore,
+) -> None:
+    second = _closed_by(store, _tagged("second", "notify.phone_anna", 2))
+    _closed_by(store, _tagged("third", "notify.phone_anna", 1))
+
+    store.mark_failed("second", None, "Unknown device")
+    store.reopen_tagged(second, "notify.phone_anna")
+    await store.async_flush()
+
+    third = await store.async_get("third")
+    assert third is not None
+    assert third.replaces == []
+
+
+async def test_a_failure_reported_after_a_later_call_that_raised_gives_back_what_it_ended(
+    store: NotificationStore,
+) -> None:
+    store.add(_tagged("first", "notify.phone_anna", 3))
+    second = _closed_by(store, _tagged("second", "notify.phone_anna", 2))
+    _closed_by(store, _tagged("third", "notify.phone_anna", 1))
+    store.mark_failed("third", None, "Raised in the trace")
+
+    store.mark_failed("second", None, "Unknown device")
+    store.reopen_tagged(second, "notify.phone_anna")
+    await store.async_flush()
+
+    first = await store.async_get("first")
+    assert first is not None
+    assert (first.status, first.status_time) == (Status.SENT, None)
+
+
+async def test_a_failure_reported_after_an_unrecorded_withdraw_leaves_it_withdrawn(store: NotificationStore) -> None:
+    store.add(_tagged("first", "notify.phone_anna", 3))
+    second = _closed_by(store, _tagged("second", "notify.phone_anna", 2))
+    when = dt_util.utcnow() - timedelta(minutes=1)
+    store.close_tagged(TagClose("notify", "door", ANNAS_PHONE, Status.WITHDRAWN, when, GARAGE))
+
+    store.mark_failed("second", None, "Unknown device")
+    store.reopen_tagged(second, "notify.phone_anna")
+    await store.async_flush()
+
+    first = await store.async_get("first")
+    assert first is not None
+    assert (first.status, first.status_time) == (Status.WITHDRAWN, when)
+
+
+async def test_a_failure_reported_after_a_later_failure_gives_back_what_it_ended(store: NotificationStore) -> None:
+    store.add(_tagged("first", "notify.phone_anna", 3))
+    second = _closed_by(store, _tagged("second", "notify.phone_anna", 2))
+    third = _closed_by(store, _tagged("third", "notify.phone_anna", 1))
+
+    store.mark_failed("third", None, "Unknown device")
+    store.reopen_tagged(third, "notify.phone_anna")
+    store.mark_failed("second", None, "Unknown device")
+    store.reopen_tagged(second, "notify.phone_anna")
+    await store.async_flush()
+
+    first = await store.async_get("first")
+    assert first is not None
+    assert (first.status, first.status_time) == (Status.SENT, None)
+
+
+async def test_a_failure_reported_after_a_later_call_keeps_its_link_where_it_arrived(store: NotificationStore) -> None:
+    store.add(_tagged_family("first", 3))
+    second = _closed_by(store, _tagged_family("second", 2))
+    _closed_by(store, _tagged_family("third", 1))
+
+    store.mark_failed("second", "notify.phone_ben", "Unknown device")
+    store.reopen_tagged(second, "notify.phone_ben")
+    await store.async_flush()
+
+    assert _states(await store.async_get("first")) == {
+        "notify.phone_anna": Status.REPLACED,
+        "notify.phone_ben": Status.REPLACED,
+    }
+    assert _states(await store.async_get("second")) == {
+        "notify.phone_anna": Status.REPLACED,
+        "notify.phone_ben": Status.FAILED,
+    }
+    assert [(await store.async_get(id)).replaces for id in ("second", "third")] == [["first"], ["second", "first"]]
+
+    store.mark_failed("second", "notify.phone_anna", "Unknown device")
+    store.reopen_tagged(second, "notify.phone_anna")
+    await store.async_flush()
+
+    second_record, third_record = [await store.async_get(id) for id in ("second", "third")]
+    assert second_record is not None and third_record is not None
+    assert (second_record.status, second_record.replaces) == (Status.FAILED, [])
+    assert third_record.replaces == ["first"]
 
 
 async def test_reopen_leaves_what_another_call_ended(store: NotificationStore) -> None:
