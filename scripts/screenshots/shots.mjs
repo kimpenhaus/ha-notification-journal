@@ -27,13 +27,19 @@ const replaced = async (page) => {
   for (let index = 0; ; index++) {
     const toggle = records.nth(index).locator("button.more.details");
     await toggle.click();
-    if (await records.nth(index).locator(".replaces .link").count()) break;
+    if (await records.nth(index).locator(".relation.earlier").count()) break;
     await toggle.click();
   }
-  await page.locator(".replaces .link").first().click();
+  await page.locator(".relation.earlier").first().click();
   await page.locator(".card.highlighted").waitFor();
   // Until the list has scrolled there, within the moment the card stays highlighted.
   await page.waitForTimeout(800);
+  // From the heading of its day, which the jump leaves cut under the toolbar.
+  await page.locator(".card.highlighted").evaluate((card) => {
+    let item = card.getRootNode().host;
+    while (item && !item.matches(".day-row")) item = item.previousElementSibling;
+    item?.scrollIntoView({ block: "start" });
+  });
 };
 const sendMenu = async (page) => {
   await page.locator(".more-targets").first().click();

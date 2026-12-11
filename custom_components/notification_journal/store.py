@@ -22,7 +22,7 @@ from typing import Any, NamedTuple
 
 from homeassistant.util import dt as dt_util
 
-from .const import INTEGRATION_KEY_PREFIX
+from .const import GROUP_LOG_WINDOW, INTEGRATION_KEY_PREFIX, PUSH_WINDOW
 from .models import (
     ABSENT,
     EVERYONE,
@@ -509,6 +509,8 @@ def _calls_json(calls: list[Call]) -> str:
 
 
 TIME_TOLERANCE = 1e-3
+END_WINDOW = max(PUSH_WINDOW, GROUP_LOG_WINDOW)
+"""Seconds a failure can still be reported after its call: a push, or a group logging a member."""
 """Seconds a time read back from the database may be off: a timestamp keeps it to about the microsecond."""
 
 
@@ -558,17 +560,18 @@ def _reopened(record: NotificationRecord, close: TagClose, phone: str) -> Notifi
         cleared = {"ended": None, "ended_time": None, "ended_by": None}
         calls = _with_calls(record, lambda c: c.channel == phone and _ended_there(c, close), **cleared)
         return None if calls is None else _from_devices(record, calls, close)
-    if record.channel == phone and record.status is close.status and _same_time(record.status_time, close.time):
+    if record.channel == phone and _ended_at(record, close):
         status = _status(record.error, record.unconfirmed, []) or Status.SENT
         return replace(record, status=status, status_time=None, status_by=None)
     return None
 
 
-def _ended_at(record: NotificationRecord, close: TagClose) -> bool:
-    """Whether `close` still ends the record on a phone."""
+def _ended_at(record: NotificationRecord, close: TagClose, *, shown: bool = False) -> bool:
+    """Whether `close` still ends the record on a phone; `shown` only on one it did not fail for."""
     if members(record.inner_calls):
-        return any(_ended_there(c, close) for c in members(record.inner_calls))
-    return record.status is close.status and _same_time(record.status_time, close.time)
+        return any(_ended_there(c, close) and not (shown and c.failed) for c in members(record.inner_calls))
+    failed = bool(record.error) and not record.unconfirmed
+    return not (shown and failed) and record.status is close.status and _same_time(record.status_time, close.time)
 
 
 def _failed_devices(record: NotificationRecord) -> set[str]:
@@ -629,6 +632,11 @@ class NotificationStore:
         self._listeners: list[Callable[[str, str], None]] = []
         self._on_add: list[Callable[[NotificationRecord], None]] = []
         self._loop: asyncio.AbstractEventLoop | None = None
+        self._ends: dict[tuple[str, str, str], list[TagClose]] = {}
+        self._newest_end = 0.0
+        """What the latest calls' tags did on each phone, by source, tag and phone, until their push there fails:
+        a failure reported after a later call hands what it ended there to the first of them. Only the worker thread
+        uses it; an end older than `END_WINDOW` before the newest no failure can look for."""
 
     async def async_open(self) -> bool:
         """Open the database and create the schema; return whether it was created, as on first setup."""
@@ -720,7 +728,8 @@ class NotificationStore:
 
     def reopen_tagged(self, close: TagClose, phone: str) -> None:
         """Submit that the call of `close` failed on a phone: the records it ended there show again, and it no longer
-        links to one it ended nowhere else."""
+        links to one it ended nowhere else. Where a later notification with the tag reached that phone since, they
+        are ended by it instead, which links to them, as the phone shows that one."""
         self._submit(self._reopen_tagged, close, phone)
 
     async def async_add_answer(self, source: str, answer: Answer) -> str | None:
@@ -1068,22 +1077,34 @@ class NotificationStore:
 
     def _close_tagged(self, close: TagClose) -> list[str]:
         db = self._db()
-        changed = []
         with db:
+            self._note_end(close)
             showing = (Status.SENT, Status.UNCONFIRMED, Status.MIXED)
-            for before in self._tagged(close, f"status IN ({_marks(showing)})", *showing):
-                if (after := _ended_by(before, close)) is not None:
-                    self._write_state(db, before, after)
-                    changed.append(before.id)
-            if changed and close.record_id is not None and (newer := self._get(close.record_id)) is not None:
-                self._write_replaces(db, newer.id, [*newer.replaces, *changed])
+            return self._end_tagged(db, close, self._tagged(close, f"status IN ({_marks(showing)})", *showing))
+
+    def _end_tagged(
+        self, db: sqlite3.Connection, close: TagClose, records: list[NotificationRecord], drop: str | None = None
+    ) -> list[str]:
+        """End the records on the phones of `close` that still show them, and link them from its record, which no
+        longer links to `drop`."""
+        changed = []
+        for before in records:
+            if (after := _ended_by(before, close)) is not None:
+                self._write_state(db, before, after)
+                changed.append(before.id)
+        if (changed or drop) and close.record_id is not None and (newer := self._get(close.record_id)) is not None:
+            replaces = [*(r for r in newer.replaces if r != drop and r not in changed), *changed]
+            if replaces != newer.replaces:
+                self._write_replaces(db, newer.id, replaces)
                 changed.append(newer.id)
         return changed
 
     def _reopen_tagged(self, close: TagClose, phone: str) -> list[str]:
         db = self._db()
-        changed, unlinked = [], set()
+        changed, unlinked, reopened = [], set(), []
         with db:
+            key = (close.source, close.tag, phone)
+            self._ends[key] = [end for end in self._ends.get(key, []) if end != close]
             # What the close ended on every phone carries its time or a later one's; a mixed one carries none.
             since = close.time.timestamp() - TIME_TOLERANCE
             where = "(status = ? OR (status = ? AND status_time >= ?))"
@@ -1091,13 +1112,45 @@ class NotificationStore:
                 if (after := _reopened(before, close, phone)) is not None:
                     self._write_state(db, before, after)
                     changed.append(before.id)
+                    reopened.append(after)
                     if not _ended_at(after, close):
                         unlinked.add(before.id)
-            newer = self._get(close.record_id) if close.record_id is not None and unlinked else None
+            later = self._later_end(close, phone)
+            wanted = close.record_id is not None and (unlinked or later is not None)
+            newer = self._get(close.record_id) if wanted else None
             if newer is not None and unlinked & set(newer.replaces):
                 self._write_replaces(db, newer.id, [r for r in newer.replaces if r not in unlinked])
                 changed.append(newer.id)
-        return changed
+            if later is not None:
+                # The phone still showed what the close ended there when the later one came, which ended that instead;
+                # the failed one it links to only where it ended it on a phone that showed it.
+                drop = newer.id if newer is not None and not _ended_at(newer, later, shown=True) else None
+                changed += self._end_tagged(db, later, reopened, drop)
+        return list(dict.fromkeys(changed))
+
+    def _note_end(self, close: TagClose) -> None:
+        self._newest_end = max(self._newest_end, close.time.timestamp())
+        oldest = self._newest_end - END_WINDOW
+        self._ends = {
+            key: kept for key, ends in self._ends.items() if (kept := [e for e in ends if e.time.timestamp() >= oldest])
+        }
+        if close.time.timestamp() >= oldest:
+            for phone in close.devices:
+                self._ends.setdefault((close.source, close.tag, phone), []).append(close)
+
+    def _later_end(self, close: TagClose, phone: str) -> TagClose | None:
+        """What the first later call with the tag of `close` did on a phone, of those that did not fail there; one made
+        at the same time counts as later."""
+        for end in sorted(self._ends.get((close.source, close.tag, phone), []), key=lambda end: end.time):
+            if end != close and end.time >= close.time and not self._failed_on(end.record_id, phone):
+                return replace(end, devices=frozenset({phone}))
+        return None
+
+    def _failed_on(self, record_id: str | None, phone: str) -> bool:
+        """Whether the record failed on a phone, as when its call raised; a call that is no record did not."""
+        if record_id is None or (record := self._get(record_id)) is None:
+            return False
+        return phone in _failed_devices(record) if members(record.inner_calls) else record.status is Status.FAILED
 
     def _write_state(self, db: sqlite3.Connection, before: NotificationRecord, after: NotificationRecord) -> None:
         db.execute(

@@ -13,6 +13,10 @@ EVENT_FAILED: Final = f"{DOMAIN}_failed"
 """Fired whenever a notification, or a member of its group, is found to have failed."""
 PUSH_TIMEOUT: Final = "Timeout sending notification to "
 """How the Companion app's error begins when its push server did not answer in time; the push may have gone out."""
+GROUP_LOG_WINDOW: Final = 60.0
+"""Seconds after a group's call that it may still log a member: it logs once every member call has ended."""
+PUSH_WINDOW: Final = 15.0
+"""Seconds a push can take before it fails: the Companion app gives up after 10."""
 SERVICE_QUERY: Final = "query"
 INTEGRATION_KEY_PREFIX: Final = "integration."
 

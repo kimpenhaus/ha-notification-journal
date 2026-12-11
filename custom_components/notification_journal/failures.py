@@ -17,6 +17,7 @@ import re
 
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant
 
+from .const import GROUP_LOG_WINDOW, PUSH_WINDOW
 from .models import Call, timed_out
 from .recipients import (
     MOBILE_APP_DOMAIN,
@@ -34,12 +35,8 @@ from .store import NotificationStore
 
 MOBILE_APP_LOGGER = "homeassistant.components.mobile_app.notify"
 GROUP_LOGGER = "homeassistant.components.group.notify"
-GROUP_LOG_WINDOW = 60.0
-"""Seconds after a group's call that it may still log a member: it logs once every member call has ended."""
 GROUP_FAILURE = re.compile(r"Failed to send notification to (notify\.\S+) from notify group (notify\.\S+): (.*)", re.S)
 """How a notify group logs a member it could not reach: the member, the group, and the member's error."""
-PUSH_WINDOW = 15.0
-"""Seconds a push can take before it fails: the Companion app gives up after 10."""
 
 
 class _FailureLog(logging.Handler):

@@ -8,6 +8,8 @@ import {
   mdiAccountMultipleOutline,
   mdiAccountOutline,
   mdiAlertCircleOutline,
+  mdiArrowLeft,
+  mdiArrowRight,
   mdiBellCheckOutline,
   mdiBellOutline,
   mdiBullhornOutline,
@@ -40,7 +42,7 @@ import {
   mdiVideoOutline,
   mdiVolumeHigh,
 } from "./icons";
-import { countText, type Localize } from "./localize";
+import type { Localize } from "./localize";
 import { followInternal, inline } from "./markdown";
 import {
   appData,
@@ -231,6 +233,11 @@ function errorOf(
 }
 
 const CLEAR = "clear_notification";
+/** The words of a link to another notification, by the side it is on and whether the tag withdrew. */
+const LINK_TEXTS = {
+  earlier: { replaced: "link_replaces", withdrawn: "link_withdraws" },
+  later: { replaced: "link_replaced_by", withdrawn: "link_withdrawn_by" },
+} as const;
 
 /** A call under a group, with the calls it made in its turn. */
 interface Node {
@@ -664,7 +671,7 @@ export class NotificationJournalRecord extends LitElement {
     return html`<section>
       <h4>${this.localize("tag")}</h4>
       <div class="tag-row">${chip}${this._statusNote(statusText)}</div>
-      ${this._replacedBy()} ${this._replaces()}
+      ${this._links()}
     </section>`;
   }
 
@@ -740,39 +747,35 @@ export class NotificationJournalRecord extends LitElement {
     return statusNote(text);
   }
 
-  /** The newer notifications that replaced or withdrew this one, each a link to its card. */
-  private _replacedBy(): TemplateResult | typeof nothing {
-    const newer = this.record.links?.replaced_by ?? [];
-    const withdrew = newer.filter((link) => link.message === CLEAR);
-    const replaced = newer.filter((link) => link.message !== CLEAR);
-    return html`${replaced.length ? this._links("replaced-by", this.localize("replaced_by"), replaced) : nothing}
-    ${withdrew.length ? this._links("replaced-by", this.localize("withdrawn_by"), withdrew) : nothing}`;
-  }
-
-  /** The earlier notifications this one replaced or withdrew with its tag, each a link to its card. */
-  private _replaces(): TemplateResult | typeof nothing {
-    const earlier = this.record.links?.replaces ?? [];
-    if (!earlier.length) return nothing;
+  /**
+   * The earlier notifications this one replaced or withdrew with its tag, then the newer ones that replaced or withdrew
+   * it, each a link to its card.
+   */
+  private _links(): TemplateResult | typeof nothing {
+    const { replaces = [], replaced_by = [] } = this.record.links ?? {};
+    if (!replaces.length && !replaced_by.length) return nothing;
     const withdraws = this.record.message === CLEAR;
-    const head = countText(
-      this.localize,
-      earlier.length,
-      withdraws ? "withdraws_one" : "replaces_one",
-      withdraws ? "withdraws" : "replaces",
-    );
-    return this._links("replaces", head, earlier);
+    return html`<div class="links">
+      ${replaces.map((link) => this._link(link, "earlier", withdraws))}
+      ${replaced_by.map((link) => this._link(link, "later", link.message === CLEAR))}
+    </div>`;
   }
 
-  private _links(kind: string, head: string, links: Link[]): TemplateResult {
-    return html`<p class="status-note links ${kind}">${head} ${links.map((link) => this._link(link))}</p>`;
-  }
-
-  /** A link to another notification's card by its title, or its text, and when it was sent. */
-  private _link(link: Link): TemplateResult {
+  /**
+   * A link to another notification's card: whether it is earlier or later and whether the tag replaced or withdrew, as
+   * icons, its title, or its text, and when it was sent; the same in words on hover.
+   */
+  private _link(link: Link, side: keyof typeof LINK_TEXTS, withdrawn: boolean): TemplateResult {
     const time = this._timeOf(link.time);
     const name = link.title || link.message || this.localize("untitled");
+    const label = this.localize(LINK_TEXTS[side][withdrawn ? "withdrawn" : "replaced"], {
+      name,
+      time,
+    });
     return html`<button
-      class="link"
+      class="chip relation ${side}"
+      title=${label}
+      aria-label=${label}
       @click=${() =>
         this.dispatchEvent(
           new CustomEvent("notification-jump", {
@@ -782,7 +785,8 @@ export class NotificationJournalRecord extends LitElement {
           }),
         )}
     >
-      <span class="link-name">${name}</span><span class="by">· ${time}</span>
+      ${icon(side === "later" ? mdiArrowRight : mdiArrowLeft)}${icon(withdrawn ? mdiCloseCircleOutline : mdiSwapHorizontal)}
+      <span>${name}</span><span class="by">· ${time}</span>
     </button>`;
   }
 
@@ -1331,7 +1335,8 @@ export class NotificationJournalRecord extends LitElement {
         font-weight: 500;
         color: var(--status-color);
       }
-      .state .icon {
+      .state .icon,
+      .chip.relation .icon {
         width: 16px;
         height: 16px;
       }
@@ -1364,17 +1369,15 @@ export class NotificationJournalRecord extends LitElement {
         text-align: start;
         cursor: pointer;
       }
-      .link:hover .link-name {
-        text-decoration: underline;
-      }
-      .link-name {
-        overflow-wrap: anywhere;
-      }
-      .status-note.links {
+      .links {
         display: flex;
         flex-wrap: wrap;
-        align-items: baseline;
-        gap: 4px 10px;
+        gap: 6px;
+        margin-top: 8px;
+      }
+      .chip.relation {
+        gap: 4px;
+        text-align: start;
       }
       .message {
         margin: 10px 0 0;
@@ -1774,9 +1777,6 @@ export class NotificationJournalRecord extends LitElement {
       }
       .tag-row .status-note {
         margin: 0;
-      }
-      .details .status-note.links {
-        margin-top: 8px;
       }
       code,
       pre {

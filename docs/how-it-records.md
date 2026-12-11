@@ -201,6 +201,32 @@ Every call in these examples carries the tag `door`. Each row is one call, with 
 | then `clear_notification` through `notify.mobile_app_sam` | *Door closed* | nothing | Alex: *Replaced*, Sam: *Withdrawn* | Alex: *Sent* |
 | `clear_notification` through `notify.family`, nothing sent before | nothing | nothing | not recorded | – |
 
+The error of a call may be reported only after the next call with the same tag reached the same phone. Until then the call counts as shown there; once its error is reported, it replaced nothing there: what the phone still showed was replaced or withdrawn instead by the next call that replaces or withdraws there. Its notification, if it is recorded, links to it, and to the failed one only where it replaced or withdrew that one on another phone. A call that ends nothing on the phone, such as `message: TTS`, does not count. Every call in these examples carries the tag `door`; the last row of each example is the error arriving:
+
+| Calls | Alex's phone shows | First notification | Second notification | Third notification |
+|-------|--------------------|--------------------|---------------------|--------------------|
+| `notify.mobile_app_alex` with *Door open* | *Door open* | Alex: *Sent* | – | – |
+| then `notify.mobile_app_alex` with *Door closed*, its error reported later | *Door open* | Alex: *Replaced* | Alex: *Sent* | – |
+| then `notify.mobile_app_alex` with *Door locked* | *Door locked* | Alex: *Replaced* | Alex: *Replaced* | Alex: *Sent* |
+| then the error of *Door closed* is reported | *Door locked* | Alex: *Replaced* | Alex: *Failed* | Alex: *Sent* |
+| `notify.mobile_app_alex` with *Door open* | *Door open* | Alex: *Sent* | – | – |
+| then `notify.mobile_app_alex` with *Door closed*, its error reported later | *Door open* | Alex: *Replaced* | Alex: *Sent* | – |
+| then `clear_notification` through `notify.mobile_app_alex` | nothing | Alex: *Replaced* | Alex: *Withdrawn* | not recorded |
+| then the error of *Door closed* is reported | nothing | Alex: *Withdrawn* | Alex: *Failed* | not recorded |
+| `notify.mobile_app_alex` with *Door open* | *Door open* | Alex: *Sent* | – | – |
+| then `notify.mobile_app_alex` with *Door closed*, its error reported later | *Door open* | Alex: *Replaced* | Alex: *Sent* | – |
+| then `notify.mobile_app_alex` with `message: TTS` | *Door open* | Alex: *Replaced* | Alex: *Sent* | Alex: *Sent* |
+| then the error of *Door closed* is reported | *Door open* | Alex: *Sent* | Alex: *Failed* | Alex: *Sent* |
+
+The same through a group, where only the push to Sam's phone fails:
+
+| Calls | Alex's phone shows | Sam's phone shows | First notification | Second notification | Third notification |
+|-------|--------------------|-------------------|--------------------|---------------------|--------------------|
+| `notify.family` with *Door open* | *Door open* | *Door open* | Alex, Sam: *Sent* | – | – |
+| then `notify.family` with *Door closed*, its error for Sam's phone reported later | *Door closed* | *Door open* | Alex, Sam: *Replaced* | Alex, Sam: *Sent* | – |
+| then `notify.family` with *Door locked* | *Door locked* | *Door locked* | Alex, Sam: *Replaced* | Alex, Sam: *Replaced* | Alex, Sam: *Sent* |
+| then the error of *Door closed* is reported | *Door locked* | *Door locked* | Alex, Sam: *Replaced* | Alex: *Replaced*, Sam: *Failed* | Alex, Sam: *Sent* |
+
 ## Import from the recorder
 
 On first setup it imports what Home Assistant's [recorder](https://www.home-assistant.io/integrations/recorder/) still holds (10 days by default): notify calls, spoken announcements, Telegram messages and the answers to buttons.
