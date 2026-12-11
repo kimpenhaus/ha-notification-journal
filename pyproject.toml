@@ -21,3 +21,10 @@ asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 # Home Assistant installs its httpx alias before respx is imported (pytest-homeassistant).
 addopts = "-p no:respx"
+
+[tool.coverage.run]
+source = ["custom_components/notification_journal"]
+branch = true
+
+[tool.coverage.report]
+sort = "cover"
