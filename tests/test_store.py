@@ -1,5 +1,8 @@
 """Tests of the SQLite store."""
 
+import asyncio
+import sqlite3
+import threading
 from collections.abc import AsyncIterator
 from dataclasses import replace
 from datetime import timedelta
@@ -9,6 +12,7 @@ import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
 
+from custom_components.notification_journal import store as store_module
 from custom_components.notification_journal.models import (
     ABSENT,
     Answer,
@@ -209,6 +213,88 @@ async def test_backup_pause_holds_writes_until_resumed(store: NotificationStore,
     store.resume_after_backup()
 
     assert await _ids(store) == ["during", "before"]
+
+
+async def test_reads_during_a_backup_see_the_journal_as_it_started(store: NotificationStore) -> None:
+    store.add(_record("before", "x", [ANNA]))
+    await store.async_pause_for_backup()
+    store.add(_record("during", "x", [ANNA]))
+
+    async with asyncio.timeout(5):
+        assert [r.id for r in (await store.async_query(Query())).records] == ["before"]
+        assert await store.async_get("during") is None
+    store.resume_after_backup()
+
+    assert await _ids(store) == ["during", "before"]
+
+
+async def test_a_write_right_after_the_pause_waits_for_the_backup(store: NotificationStore, tmp_path: Path) -> None:
+    store.add(_record("before", "x", [ANNA]))
+    await store.async_flush()
+
+    pausing = asyncio.create_task(store.async_pause_for_backup())
+    await asyncio.sleep(0)
+    store.add(_record("during", "x", [ANNA]))
+    await pausing
+
+    assert (tmp_path / "history.db-wal").stat().st_size == 0
+    store.resume_after_backup()
+    assert await _ids(store) == ["during", "before"]
+
+
+async def test_a_failed_checkpoint_ends_the_pause(store: NotificationStore, monkeypatch: pytest.MonkeyPatch) -> None:
+    def fail() -> None:
+        raise sqlite3.OperationalError("disk I/O error")
+
+    monkeypatch.setattr(store, "_checkpoint", fail)
+    with pytest.raises(sqlite3.OperationalError):
+        await store.async_pause_for_backup()
+
+    store.add(_record("after", "x", [ANNA]))
+    async with asyncio.timeout(5):
+        assert await _ids(store) == ["after"]
+
+
+async def test_a_pause_cancelled_before_it_began_holds_nothing(store: NotificationStore) -> None:
+    busy = threading.Event()
+    store._executor.submit(busy.wait)
+    pausing = asyncio.create_task(store.async_pause_for_backup())
+    await asyncio.sleep(0.05)
+    pausing.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await pausing
+    busy.set()
+
+    store.add(_record("after", "x", [ANNA]))
+    async with asyncio.timeout(5):
+        assert await _ids(store) == ["after"]
+
+
+async def test_a_backup_past_its_limit_lets_writes_and_reads_go_on(
+    store: NotificationStore, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setattr(store_module, "BACKUP_PAUSE_LIMIT", 0.01)
+    await store.async_pause_for_backup()
+
+    store.add(_record("during", "x", [ANNA]))
+    async with asyncio.timeout(5):
+        assert await _ids(store) == ["during"]
+    assert "Backup did not finish" in caplog.text
+
+
+async def test_closing_after_a_backup_writes_the_wal_into_the_database(tmp_path: Path) -> None:
+    store = NotificationStore(str(tmp_path / "history.db"))
+    await store.async_open()
+    store.add(_record("before", "x", [ANNA]))
+    await store.async_pause_for_backup()
+    await store.async_query(Query())
+    store.resume_after_backup()
+    store.add(_record("after", "x", [ANNA]))
+    await store.async_flush()
+
+    await store.async_close()
+
+    assert not (tmp_path / "history.db-wal").exists()
 
 
 async def test_search_ignores_words_without_letters_or_digits(store: NotificationStore) -> None:
