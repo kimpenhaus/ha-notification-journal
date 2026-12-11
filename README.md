@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="custom_components/notification_journal/brand/icon.svg" alt="" width="96">
+  <img src="docs/icon.svg" alt="" width="96">
 </p>
 
 <h1 align="center">Notification Journal</h1>
