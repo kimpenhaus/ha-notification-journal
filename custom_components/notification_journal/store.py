@@ -680,10 +680,14 @@ class NotificationStore:
         self._closing = True
         self._resume.set()
         await self.async_flush()
-        await asyncio.get_running_loop().run_in_executor(self._reader, self._close_reading)
-        await self._run(self._close)
-        self._executor.shutdown(wait=False)
-        self._reader.shutdown(wait=False)
+        try:
+            await asyncio.get_running_loop().run_in_executor(self._reader, self._close_reading)
+            await self._run(self._close)
+        finally:
+            # Both are idle by now, so waiting for their threads does not hold up the event loop; none outlives
+            # the store.
+            self._executor.shutdown()
+            self._reader.shutdown()
 
     async def async_flush(self) -> None:
         """Wait until every submitted write is done."""
