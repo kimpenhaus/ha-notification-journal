@@ -15,6 +15,7 @@ Answers to common questions, each with a link to where it is explained in full.
 | **It was deleted.** | Old entries are deleted once a day: those older than *Keep for*, and the oldest beyond *At most*; see [Privacy](privacy.md#how-long-it-keeps-them). |
 | **It is not yours to see.** | Users without administrator rights see only the notifications sent to them, the bell and spoken announcements, and no Telegram chats; see [Who sees what](privacy.md#who-sees-what). |
 | **It is archived.** | Archived notifications are in the panel's tab *Archive*; see [Archive](using-the-panel.md#archive). |
+| **A backup is running.** | While Home Assistant takes a backup, the journal shows what it held when the backup started; what is sent meanwhile appears once the backup is done, and archiving or deleting waits until then; see [How long it keeps them](privacy.md#how-long-it-keeps-them). |
 
 ## A push to a phone failed, but the card says *Sent*
 

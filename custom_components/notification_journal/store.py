@@ -11,7 +11,7 @@ import threading
 import time
 from collections import Counter, defaultdict
 from collections.abc import AsyncIterator, Callable, Collection
-from concurrent.futures import Future, ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor, wait
 from contextlib import asynccontextmanager
 from contextvars import ContextVar
 from dataclasses import asdict, dataclass, field, replace
@@ -615,11 +615,18 @@ def _people(record: NotificationRecord) -> str:
     return " ".join(sorted({r.name for r in record.all_recipients}))
 
 
+class _Reading(threading.local):
+    """The read-only connection of the reader's thread, which `_db` hands out there."""
+
+    connection: sqlite3.Connection | None = None
+
+
 class NotificationStore:
-    """Write and read notifications; every database access runs in one worker thread, in order.
+    """Write and read notifications; every write runs in one worker thread, in order.
 
     Writes come from event listeners and are only submitted; their order is kept because a single
-    thread executes them. During a backup the worker waits, so the file on disk stays consistent.
+    thread executes them. During a backup the worker waits, so the file on disk stays consistent; reads meanwhile go
+    through a read-only connection in a thread of their own and see the journal as the backup started.
     """
 
     def __init__(self, path: str) -> None:
@@ -627,8 +634,12 @@ class NotificationStore:
         self._path = path
         self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="notification_journal")
         self._connection: sqlite3.Connection | None = None
+        self._reader = ThreadPoolExecutor(max_workers=1, thread_name_prefix="notification_journal_read")
+        self._reading = _Reading()
         self._pending: set[Future[Any]] = set()
         self._resume = threading.Event()
+        self._resume.set()
+        self._checkpointed: Future[None] = Future()
         self._listeners: list[Callable[[str, str], None]] = []
         self._on_add: list[Callable[[NotificationRecord], None]] = []
         self._loop: asyncio.AbstractEventLoop | None = None
@@ -665,8 +676,10 @@ class NotificationStore:
         """Finish pending writes and close the database."""
         self._resume.set()
         await self.async_flush()
+        await asyncio.get_running_loop().run_in_executor(self._reader, self._close_reading)
         await self._run(self._close)
         self._executor.shutdown(wait=False)
+        self._reader.shutdown(wait=False)
 
     async def async_flush(self) -> None:
         """Wait until every submitted write is done."""
@@ -745,14 +758,14 @@ class NotificationStore:
 
     async def async_open_records(self, source: str) -> dict[str, tuple[str, datetime]]:
         """Return the records of a source that are still open, as {source_ref: (record id, time)}."""
-        return await self._run(self._open_records, source)
+        return await self._read(self._open_records, source)
 
     async def async_facets(self, user_id: str | None) -> dict[str, list[dict[str, str | None]]]:
         """Return the origins that sent notifications, by key, limited to a user's records if given.
 
         Each comes with the name stored with its newest notification (SQLite takes the bare column from the row of max).
         """
-        return await self._run(self._facets, user_id)
+        return await self._read(self._facets, user_id)
 
     async def async_statistics(
         self, user_id: str | None, current: tuple[float, float], compared: tuple[float, float]
@@ -761,11 +774,11 @@ class NotificationStore:
 
         For administrators, or a user's view if user_id is given.
         """
-        return await self._run(self._statistics, user_id, current, compared)
+        return await self._read(self._statistics, user_id, current, compared)
 
     async def async_counts_since(self, start: datetime) -> Counts:
         """Return the counts of every notification sent since a moment on a quarter hour, such as a local midnight."""
-        return await self._run(self._counts_since, slot_of(start.timestamp()))
+        return await self._read(self._counts_since, slot_of(start.timestamp()))
 
     async def async_forget_imported(self) -> None:
         """Delete what an import from the recorder added, with its counts, so it can run again from the start."""
@@ -773,11 +786,11 @@ class NotificationStore:
 
     async def async_get(self, record_id: str) -> NotificationRecord | None:
         """Return one record."""
-        return await self._run(self._get, record_id)
+        return await self._read(self._get, record_id)
 
     async def async_query(self, query: Query) -> Page:
         """Return the records that match a query."""
-        return await self._run(self._query, query)
+        return await self._read(self._query, query)
 
     async def async_links(
         self, records: list[NotificationRecord], user_id: str | None, archive_user_id: str | None, archived: bool
@@ -785,7 +798,7 @@ class NotificationStore:
         """Return for each record that can have some the notifications it replaced or withdrew and those that did so to
         it, newest first; for a user limited to their own notifications only those they see, and only those in the
         view of `archive_user_id` the records are in: the archive (`archived`) or the active ones."""
-        return await self._run(self._links, records, user_id, archive_user_id, archived)
+        return await self._read(self._links, records, user_id, archive_user_id, archived)
 
     async def async_purge(self, retention_days: int, max_entries: int, statistics_years: int) -> int:
         """Delete records older than the retention and beyond the maximum number; return how many.
@@ -800,14 +813,16 @@ class NotificationStore:
         return removed
 
     async def async_pause_for_backup(self) -> None:
-        """Write the WAL into the database file and hold every further access until resumed."""
+        """Write the WAL into the database file and hold every further write until resumed, at most
+        `BACKUP_PAUSE_LIMIT`, in one job, so no write comes between them; reads go on through `_read`."""
         await self.async_flush()
         self._resume.clear()
-        await self._run(self._checkpoint)
-        self._executor.submit(self._wait_for_resume)
+        self._checkpointed = Future()
+        self._executor.submit(self._pause, self._checkpointed)
+        await asyncio.wrap_future(self._checkpointed)
 
     def resume_after_backup(self) -> None:
-        """Let the held accesses run again."""
+        """Let the held writes run again."""
         self._resume.set()
 
     def _submit(self, function: Callable[..., list[str] | dict[str, str]], *args: Any, change: str = "updated") -> None:
@@ -837,7 +852,28 @@ class NotificationStore:
     async def _run[T](self, function: Callable[..., T], *args: Any) -> T:
         return await asyncio.get_running_loop().run_in_executor(self._executor, function, *args)
 
+    async def _read[T](self, function: Callable[..., T], *args: Any) -> T:
+        """Run a read in the worker, after the writes before it; during a backup in the reader, without them, once the
+        WAL is written into the database file, so no read holds up the checkpoint."""
+        if self._resume.is_set():
+            return await self._run(function, *args)
+        loop = asyncio.get_running_loop()
+        return await loop.run_in_executor(self._reader, self._read_only, self._checkpointed, function, *args)
+
+    def _read_only[T](self, checkpointed: Future[None], function: Callable[..., T], *args: Any) -> T:
+        wait((checkpointed,))
+        if self._reading.connection is None:
+            self._reading.connection = sqlite3.connect(f"{Path(self._path).absolute().as_uri()}?mode=ro", uri=True)
+        return function(*args)
+
+    def _close_reading(self) -> None:
+        if (connection := self._reading.connection) is not None:
+            connection.close()
+            self._reading.connection = None
+
     def _db(self) -> sqlite3.Connection:
+        if (reading := self._reading.connection) is not None:
+            return reading
         if self._connection is None:
             raise RuntimeError("The Notification Journal database is not open")
         return self._connection
@@ -922,12 +958,31 @@ class NotificationStore:
             self._connection.close()
             self._connection = None
 
-    def _checkpoint(self) -> None:
-        self._db().execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    def _pause(self, checkpointed: Future[None]) -> None:
+        """Write the WAL into the database file and wait until resumed; whatever ends the pause (the backup done, its
+        limit, a failed checkpoint, a pause cancelled before it began) sends reads to the worker again."""
+        try:
+            if not checkpointed.set_running_or_notify_cancel():
+                return
+            try:
+                busy, _, _ = self._checkpoint()
+            except BaseException as error:
+                self._resume.set()
+                checkpointed.set_exception(error)
+                return
+            if busy:
+                _LOGGER.debug("The WAL could not be written into the database file before the backup")
+            checkpointed.set_result(None)
+            if not self._resume.wait(BACKUP_PAUSE_LIMIT):
+                _LOGGER.warning("Backup did not finish within %s seconds; recording continues", BACKUP_PAUSE_LIMIT)
+        finally:
+            self._resume.set()
+            self._reader.submit(self._close_reading)
 
-    def _wait_for_resume(self) -> None:
-        if not self._resume.wait(BACKUP_PAUSE_LIMIT):
-            _LOGGER.warning("Backup did not finish within %s seconds; recording continues", BACKUP_PAUSE_LIMIT)
+    def _checkpoint(self) -> tuple[int, int, int]:
+        """Write the WAL into the database file; return whether a reader kept it from doing so fully (busy), with the
+        pages of the WAL and those written."""
+        return self._db().execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
 
     def _insert(self, record: NotificationRecord) -> list[str]:
         db = self._db()
