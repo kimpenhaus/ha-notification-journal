@@ -20,6 +20,9 @@ The menu ▾ of *Send again*:
   <img src="screenshots/send-menu-default-dark.png" alt="The menu of Send again on a card" width="720">
 </picture>
 
+> [!NOTE]
+> While Home Assistant creates a backup, *Send again*, *Send to others …* and *Send to …* still send right away, going by what the card shows. What they send shows once the backup is done; see [During a backup](using-the-panel.md#during-a-backup).
+
 ## Send again
 
 1. Choose *Send again*, or *To the same recipients* in its menu ▾.

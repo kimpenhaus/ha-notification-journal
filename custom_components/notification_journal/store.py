@@ -640,6 +640,9 @@ class NotificationStore:
         self._resume = threading.Event()
         self._resume.set()
         self._checkpointed: Future[None] = Future()
+        self._closing = False
+        self._pausing = threading.Lock()
+        """Held while a pause starts or ends itself, so a replaced one cannot end the pause that replaces it."""
         self._listeners: list[Callable[[str, str], None]] = []
         self._on_add: list[Callable[[NotificationRecord], None]] = []
         self._loop: asyncio.AbstractEventLoop | None = None
@@ -674,12 +677,17 @@ class NotificationStore:
 
     async def async_close(self) -> None:
         """Finish pending writes and close the database."""
+        self._closing = True
         self._resume.set()
         await self.async_flush()
-        await asyncio.get_running_loop().run_in_executor(self._reader, self._close_reading)
-        await self._run(self._close)
-        self._executor.shutdown(wait=False)
-        self._reader.shutdown(wait=False)
+        try:
+            await asyncio.get_running_loop().run_in_executor(self._reader, self._close_reading)
+            await self._run(self._close)
+        finally:
+            # Both are idle by now, so waiting for their threads does not hold up the event loop; none outlives
+            # the store.
+            self._executor.shutdown()
+            self._reader.shutdown()
 
     async def async_flush(self) -> None:
         """Wait until every submitted write is done."""
@@ -816,10 +824,13 @@ class NotificationStore:
         """Write the WAL into the database file and hold every further write until resumed, at most
         `BACKUP_PAUSE_LIMIT`, in one job, so no write comes between them; reads go on through `_read`."""
         await self.async_flush()
-        self._resume.clear()
-        self._checkpointed = Future()
-        self._executor.submit(self._pause, self._checkpointed)
-        await asyncio.wrap_future(self._checkpointed)
+        with self._pausing:
+            if self._closing:
+                return
+            self._resume.clear()
+            self._checkpointed = checkpointed = Future()
+        self._executor.submit(self._pause, checkpointed)
+        await asyncio.wrap_future(checkpointed)
 
     def resume_after_backup(self) -> None:
         """Let the held writes run again."""
@@ -959,30 +970,34 @@ class NotificationStore:
             self._connection = None
 
     def _pause(self, checkpointed: Future[None]) -> None:
-        """Write the WAL into the database file and wait until resumed; whatever ends the pause (the backup done, its
-        limit, a failed checkpoint, a pause cancelled before it began) sends reads to the worker again."""
         try:
             if not checkpointed.set_running_or_notify_cancel():
                 return
             try:
-                busy, _, _ = self._checkpoint()
+                busy = self._checkpoint()
             except BaseException as error:
-                self._resume.set()
+                self._end_pause(checkpointed)
                 checkpointed.set_exception(error)
                 return
             if busy:
                 _LOGGER.debug("The WAL could not be written into the database file before the backup")
             checkpointed.set_result(None)
-            if not self._resume.wait(BACKUP_PAUSE_LIMIT):
+            if not self._resume.wait(BACKUP_PAUSE_LIMIT) and self._end_pause(checkpointed):
                 _LOGGER.warning("Backup did not finish within %s seconds; recording continues", BACKUP_PAUSE_LIMIT)
         finally:
-            self._resume.set()
-            self._reader.submit(self._close_reading)
+            self._end_pause(checkpointed)
 
-    def _checkpoint(self) -> tuple[int, int, int]:
-        """Write the WAL into the database file; return whether a reader kept it from doing so fully (busy), with the
-        pages of the WAL and those written."""
-        return self._db().execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
+    def _end_pause(self, checkpointed: Future[None]) -> bool:
+        """Let held writes run and reads go to the worker again; return whether this pause was still the one to end."""
+        with self._pausing:
+            if checkpointed is not self._checkpointed:
+                return False
+            self._resume.set()
+            return True
+
+    def _checkpoint(self) -> bool:
+        """Write the WAL into the database file; return whether a reader kept it from finishing."""
+        return bool(self._db().execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0])
 
     def _insert(self, record: NotificationRecord) -> list[str]:
         db = self._db()

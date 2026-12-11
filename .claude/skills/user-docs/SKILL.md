@@ -27,7 +27,7 @@ People who run Home Assistant at home and installed the integration, or consider
 | `docs/README.md` | The index of the user docs. |
 | `docs/getting-started.md` | Installation, the first setup and its import from the recorder, who sees what in short. |
 | `docs/configuration.md` | Every option with its default. |
-| `docs/using-the-panel.md` | Views, what a card shows, statuses, search and filters, archive, export. |
+| `docs/using-the-panel.md` | Views, what a card shows, statuses, search and filters, archive, export, during a backup. |
 | `docs/sending-again.md` | *Send again*, *Send to …* and what each target receives. |
 | `docs/statistics.md` | The statistics view. |
 | `docs/automations.md` | Events, the query action, the sensors, with examples. |

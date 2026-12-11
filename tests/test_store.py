@@ -242,6 +242,30 @@ async def test_a_write_right_after_the_pause_waits_for_the_backup(store: Notific
     assert await _ids(store) == ["during", "before"]
 
 
+async def test_reads_during_a_second_backup_see_what_was_written_between(store: NotificationStore) -> None:
+    await store.async_pause_for_backup()
+    await store.async_query(Query())
+    store.resume_after_backup()
+    store.add(_record("between", "x", [ANNA]))
+    await store.async_pause_for_backup()
+
+    async with asyncio.timeout(5):
+        assert await _ids(store) == ["between"]
+    store.resume_after_backup()
+
+
+async def test_a_backup_starting_while_the_store_closes_holds_nothing(tmp_path: Path) -> None:
+    store = NotificationStore(str(tmp_path / "history.db"))
+    await store.async_open()
+    store.add(_record("before", "x", [ANNA]))
+    pausing = asyncio.create_task(store.async_pause_for_backup())
+    await asyncio.sleep(0)
+
+    async with asyncio.timeout(5):
+        await store.async_close()
+        await pausing
+
+
 async def test_a_failed_checkpoint_ends_the_pause(store: NotificationStore, monkeypatch: pytest.MonkeyPatch) -> None:
     def fail() -> None:
         raise sqlite3.OperationalError("disk I/O error")
@@ -258,16 +282,42 @@ async def test_a_failed_checkpoint_ends_the_pause(store: NotificationStore, monk
 async def test_a_pause_cancelled_before_it_began_holds_nothing(store: NotificationStore) -> None:
     busy = threading.Event()
     store._executor.submit(busy.wait)
-    pausing = asyncio.create_task(store.async_pause_for_backup())
-    await asyncio.sleep(0.05)
-    pausing.cancel()
-    with pytest.raises(asyncio.CancelledError):
-        await pausing
-    busy.set()
+    try:
+        pausing = asyncio.create_task(store.async_pause_for_backup())
+        await asyncio.sleep(0)
+        pausing.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await pausing
+        assert not store._resume.is_set()
+    finally:
+        busy.set()
 
     store.add(_record("after", "x", [ANNA]))
     async with asyncio.timeout(5):
         assert await _ids(store) == ["after"]
+
+
+async def test_a_pause_cancelled_before_it_began_does_not_end_a_newer_one(store: NotificationStore) -> None:
+    busy = threading.Event()
+    store._executor.submit(busy.wait)
+    try:
+        cancelled = asyncio.create_task(store.async_pause_for_backup())
+        await asyncio.sleep(0)
+        cancelled.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await cancelled
+        store.resume_after_backup()
+        pausing = asyncio.create_task(store.async_pause_for_backup())
+        await asyncio.sleep(0)
+        assert not store._resume.is_set()
+    finally:
+        busy.set()
+    await pausing
+
+    store.add(_record("during", "x", [ANNA]))
+    assert await store.async_get("during") is None
+    store.resume_after_backup()
+    assert await _ids(store) == ["during"]
 
 
 async def test_a_backup_past_its_limit_lets_writes_and_reads_go_on(
@@ -285,14 +335,15 @@ async def test_a_backup_past_its_limit_lets_writes_and_reads_go_on(
 async def test_closing_after_a_backup_writes_the_wal_into_the_database(tmp_path: Path) -> None:
     store = NotificationStore(str(tmp_path / "history.db"))
     await store.async_open()
-    store.add(_record("before", "x", [ANNA]))
-    await store.async_pause_for_backup()
-    await store.async_query(Query())
-    store.resume_after_backup()
-    store.add(_record("after", "x", [ANNA]))
-    await store.async_flush()
-
-    await store.async_close()
+    try:
+        store.add(_record("before", "x", [ANNA]))
+        await store.async_pause_for_backup()
+        await store.async_query(Query())
+        store.resume_after_backup()
+        store.add(_record("after", "x", [ANNA]))
+        await store.async_flush()
+    finally:
+        await store.async_close()
 
     assert not (tmp_path / "history.db-wal").exists()
 
