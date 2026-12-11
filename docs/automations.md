@@ -8,6 +8,9 @@ Notification Journal gives your automations three things:
 | [Query](#query) | Reading the journal's notifications as response data. |
 | [Sensors](#sensors) | Today's notifications and failures, as numbers. |
 
+> [!NOTE]
+> While Home Assistant creates a [backup](using-the-panel.md#during-a-backup), the action `notification_journal.query` returns what the journal held when the backup started; the events and the sensors catch up on what happened meanwhile once the backup is done, after 30 minutes at the latest.
+
 ## Events
 
 | Event | Fired when |

@@ -134,6 +134,17 @@ The menu ⋮ saves the list as filtered, for evidence of alarm or care notificat
 | *Export as CSV file* | One row per notification, separated by semicolons where your number format writes decimals with a comma, so a spreadsheet opens it in columns. |
 | *Export as JSON file* | Every field. |
 
+## During a backup
+
+While Home Assistant creates a [backup](https://www.home-assistant.io/integrations/backup/), the journal records nothing new, so the backup gets a consistent database. Once the backup is done, after 30 minutes at the latest, it catches up on what was sent meanwhile:
+
+| What | During the backup |
+|------|-------------------|
+| The list, search, statistics and export | As the journal was when the backup started. |
+| New notifications, status changes, failures and answers | Show once the backup is done, at the time they happened. |
+| *Archive …* and *Restore …* | Take effect once the backup is done; until then the cards stay where they are, still selected. |
+| *Send again*, *Send to others …* and *Send to …* | Send right away, as the card shows the notification; what they send shows once the backup is done. |
+
 ---
 
 [← Configuration](configuration.md) · [Documentation](README.md) · [Sending again →](sending-again.md)
