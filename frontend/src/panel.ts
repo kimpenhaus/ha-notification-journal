@@ -813,11 +813,30 @@ export class NotificationJournalPanel extends LitElement {
         if (page.records.length < DAY_PAGE_SIZE) break;
       }
       this._append(fresh);
+      this._recount(span);
       this._setDayLoads(span, undefined);
     } catch (error) {
       if (request !== this._request) return;
       this._setDayLoads(span, this._localize("load_failed", { message: errorMessage(error) }));
     }
+  }
+
+  /**
+   * Counts the days just loaded by the notifications they hold: their count can be off, as after an archive in another
+   * window, which sends no event, and a day whose count its notifications do not reach would load again and again.
+   */
+  private _recount(span: string[]): void {
+    const held = this._recordsByDay();
+    let change = 0;
+    const days = (this._days ?? []).map((day) => {
+      const count = span.includes(day.day) ? (held.get(day.day)?.length ?? 0) : day.count;
+      change += count - day.count;
+      return count === day.count ? day : { ...day, count };
+    });
+    if (days.every((day, index) => day === this._days![index])) return;
+    this._days = days.filter((day) => day.count > 0);
+    this._total = Math.max(0, this._total + change);
+    this._settle();
   }
 
   /** Marks days as loading, failed with a message, or neither. */
