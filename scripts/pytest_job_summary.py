@@ -16,6 +16,10 @@ def _count(count: int, one: str, more: str) -> str:
     return f"{count} {one if count == 1 else more}"
 
 
+def _file(nodeid: str) -> str:
+    return nodeid.split("::", maxsplit=1)[0]
+
+
 def _line(counts: Counter[str]) -> str:
     parts = []
     if counts["failed"]:
@@ -37,9 +41,9 @@ def pytest_terminal_summary(terminalreporter: pytest.TerminalReporter) -> None:
             if isinstance(report, pytest.TestReport):
                 tests.setdefault(report.nodeid, OUTCOMES.get(outcome, "skipped"))
             elif outcome == "error":
-                failed_files.add(report.nodeid)
-    failed_files |= {nodeid.split("::")[0] for nodeid, outcome in tests.items() if outcome == "failed"}
-    ran_files = {nodeid.split("::")[0] for nodeid, outcome in tests.items() if outcome != "skipped"}
+                failed_files.add(_file(report.nodeid))
+    failed_files |= {_file(nodeid) for nodeid, outcome in tests.items() if outcome == "failed"}
+    ran_files = {_file(nodeid) for nodeid, outcome in tests.items() if outcome != "skipped"}
     by_test = Counter(tests.values())
     summary = (
         "## Pytest Test Report\n\n### Summary\n\n"

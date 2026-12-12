@@ -36,16 +36,12 @@ jobs:
         run: mypy
       - name: Coverage summary
         if: "!cancelled() && matrix.home-assistant == 'pinned' && steps.tests.outcome != 'skipped'"
-        # In the package, so the table names its files as the panel's does, without custom_components/…;
-        # -P keeps the package's statistics.py from hiding the standard library's.
+        # In the package, so the table names its files as the panel's does, without custom_components/….
         working-directory: custom_components/notification_journal
         run: |
           test -f ../../.coverage || exit 0
-          {
-            printf '\n### Coverage\n\n```text\n'
-            python -P -m coverage report --rcfile=../../pyproject.toml --data-file=../../.coverage
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
+          table="$(coverage report --rcfile=../../pyproject.toml --data-file=../../.coverage)"
+          { printf '\n### Coverage\n\n```text\n'; printf '%s\n' "$table"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - name: Upload the coverage report
         if: "!cancelled() && matrix.home-assistant == 'pinned' && steps.tests.outcome != 'skipped'"
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -69,11 +65,7 @@ jobs:
       - name: Coverage summary
         if: "!cancelled() && hashFiles('frontend/coverage/coverage.txt') != ''"
         run: |
-          {
-            printf '\n### Coverage\n\n```text\n'
-            cat frontend/coverage/coverage.txt
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
+          { printf '\n### Coverage\n\n```text\n'; cat frontend/coverage/coverage.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - name: Upload the coverage report
         if: "!cancelled() && steps.unit-tests.outcome != 'skipped'"
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

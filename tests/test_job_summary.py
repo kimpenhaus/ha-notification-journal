@@ -47,6 +47,15 @@ def test_an_error_in_teardown_fails_the_test_that_passed(tmp_path: Path, monkeyp
     assert "- **Test Results**: ❌ **1 failure** · 1 total\n" in _summary(tmp_path, monkeypatch, stats)
 
 
+def test_a_class_that_cannot_be_collected_fails_its_file_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    stats = {
+        "failed": [_test("tests/test_a.py::TestA::test_one", "failed")],
+        "error": [pytest.CollectReport("tests/test_a.py::TestB", "failed", None, [])],
+    }
+
+    assert "- **Test Files**: ❌ **1 failure** · 1 total\n" in _summary(tmp_path, monkeypatch, stats)
+
+
 def test_a_file_that_cannot_be_collected_fails_without_a_test(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     stats = {"error": [pytest.CollectReport("tests/test_broken.py", "failed", None, [])]}
 
@@ -57,7 +66,13 @@ def test_a_file_that_cannot_be_collected_fails_without_a_test(tmp_path: Path, mo
     )
 
 
-def test_writes_nothing_outside_github_actions(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_writes_nothing_outside_github_actions(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    monkeypatch.chdir(tmp_path)
 
     pytest_job_summary.pytest_terminal_summary(SimpleNamespace(stats={"passed": [_test("tests/test_a.py::test_one")]}))
+
+    assert not any(tmp_path.iterdir())
+    assert capsys.readouterr() == ("", "")
