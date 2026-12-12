@@ -278,7 +278,7 @@ async def ws_facets(hass: HomeAssistant, connection: websocket_api.ActiveConnect
     if (scope := _store_and_scope(hass, connection, msg)) is None:
         return
     store, user_id = scope
-    stored = await store.async_facets(user_id)
+    stored = await store.async_origin_names(user_id)
     names = OriginNames(hass)
     origins = [{"id": key, "name": names.name(key, name)} for key, name in stored.items()]
     origins.sort(key=lambda o: (o["name"] or o["id"] or "").casefold())

@@ -768,12 +768,12 @@ class NotificationStore:
         """Return the records of a source that are still open, as {source_ref: (record id, time)}."""
         return await self._read(self._open_records, source)
 
-    async def async_facets(self, user_id: str | None) -> dict[str, str | None]:
+    async def async_origin_names(self, user_id: str | None) -> dict[str, str | None]:
         """Return the origins that sent notifications, by key, limited to a user's records if given.
 
         Each comes with the name stored with its newest notification (SQLite takes the bare column from the row of max).
         """
-        return await self._read(self._facets, user_id)
+        return await self._read(self._origin_names, user_id)
 
     async def async_statistics(
         self, user_id: str | None, current: tuple[float, float], compared: tuple[float, float]
@@ -1438,7 +1438,7 @@ class NotificationStore:
         )
         return dict(rows.fetchall())
 
-    def _facets(self, user_id: str | None) -> dict[str, str | None]:
+    def _origin_names(self, user_id: str | None) -> dict[str, str | None]:
         keys = "SELECT DISTINCT origin_key AS key FROM notifications"
         return (
             self._stored_names(f"{keys} WHERE {VISIBLE_TO_USER}", [user_id])
