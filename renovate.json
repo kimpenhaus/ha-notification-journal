@@ -1,8 +1,7 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": [
-    "config:recommended",
-    "helpers:pinGitHubActionDigests"
+    "config:best-practices"
   ],
   "labels": [
     "dependencies"
@@ -14,9 +13,9 @@
   "enabledManagers": [
     "github-actions",
     "pip_requirements",
-    "npm"
+    "npm",
+    "custom.regex"
   ],
-  "dependencyDashboard": true,
   "osvVulnerabilityAlerts": true,
   "semanticCommits": "enabled",
   "packageRules": [
@@ -41,12 +40,39 @@
       "allowedVersions": "/^[0-9]*[02468]\\./"
     },
     {
-      "matchDatasources": [
-        "docker"
+      "description": "No test runs the screenshots, so their tools wait for a render by hand",
+      "matchFileNames": [
+        "scripts/screenshots/render.sh"
       ],
-      "pinDigests": true
+      "automerge": false
     }
   ],
-  "dependencyDashboardTitle": "Dependency Dashboard",
-  "rebaseWhen": "behind-base-branch"
+  "rebaseWhen": "behind-base-branch",
+  "customManagers": [
+    {
+      "description": "The Playwright of scripts/screenshots/render.sh: its image and the package installed in it",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "scripts/screenshots/render.sh"
+      ],
+      "matchStrings": [
+        "\\nplaywright=(?<currentValue>[0-9.]+)\\n"
+      ],
+      "depNameTemplate": "mcr.microsoft.com/playwright",
+      "datasourceTemplate": "docker",
+      "extractVersionTemplate": "^v(?<version>[0-9.]+)-noble$"
+    },
+    {
+      "description": "The sharp of scripts/screenshots/render.sh",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "scripts/screenshots/render.sh"
+      ],
+      "matchStrings": [
+        "\\bsharp@(?<currentValue>[0-9.]+)"
+      ],
+      "depNameTemplate": "sharp",
+      "datasourceTemplate": "npm"
+    }
+  ]
 }
