@@ -7,7 +7,7 @@ cd "$(dirname "$0")/../.."
 test -s custom_components/notification_journal/frontend/panel.js || { echo "build the panel first" >&2; exit 1; }
 mkdir -p docs/screenshots
 # The image and the Playwright installed in it must be the same version; Renovate updates it from the image's tags.
-playwright=1.65.0
+playwright=1.66.0
 docker run --rm --log-driver none --ipc=host -e PICTURES="$*" -e PLAYWRIGHT="${playwright}" \
   -v "$PWD/scripts/screenshots:/src:ro" \
   -v "$PWD/custom_components/notification_journal/frontend/panel.js:/src-panel/panel.js:ro" \
