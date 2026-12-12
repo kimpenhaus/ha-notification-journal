@@ -8,7 +8,7 @@ Thanks for helping to improve Notification Journal!
 
 ## Translations
 
-Notification Journal speaks English and German; every other language is welcome, and half a translation too: what is missing stays English. No code is involved.
+Notification Journal speaks English, German and every language approved on Crowdin; any other language is welcome too, and half a translation as well: what is missing stays English. No code is involved.
 
 **On Crowdin, in the browser:** translate in the [Notification Journal project on Crowdin](https://crowdin.com/project/ha-notification-journal), signed in with GitHub or a Crowdin account. Keep the words in curly braces, such as `{count}`, as they are: they are filled in. Once the maintainer has approved a translation there, it comes here as a pull request within a day and is in the next release. Your language is not listed there? Ask for it in a [translation issue](https://github.com/kimpenhaus/ha-notification-journal/issues/new?template=translation.yml).
 

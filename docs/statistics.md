@@ -23,7 +23,7 @@ A bar or an origin opens its notifications. A week, with the bar of one day poin
 </picture>
 
 > [!NOTE]
-> The statistics outlast the retention of the notifications: they keep hourly counts as long as *Keep statistics for (years)* says (see [Configuration](configuration.md)).
+> The statistics outlast the retention of the notifications: they keep their counts per quarter hour as long as *Keep statistics for (years)* says (see [Configuration](configuration.md)).
 
 For automations, the sensors *Notifications today* and *Failed today* count from the same statistics; see [Sensors](automations.md#sensors).
 
