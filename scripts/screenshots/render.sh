@@ -14,4 +14,4 @@ docker run --rm --log-driver none --ipc=host -e PICTURES="$*" -e PLAYWRIGHT="${p
   -v "$PWD/custom_components/notification_journal/brand/icon@2x.png:/src-brand/icon.png:ro" \
   -v "$PWD/docs/screenshots:/work/out" \
   "mcr.microsoft.com/playwright:v${playwright}-noble" \
-  sh -c 'cd /work && cp /src/*.html /src/*.js /src/*.mjs /src/*.jpg /src-panel/panel.js /src-brand/icon.png . && npm i -s --no-audit --no-fund "playwright@${PLAYWRIGHT}" sharp@0.34.5 >/dev/null && node render.mjs'
+  sh -c 'cd /work && cp /src/*.html /src/*.js /src/*.mjs /src/*.jpg /src-panel/panel.js /src-brand/icon.png . && npm i -s --no-audit --no-fund "playwright@${PLAYWRIGHT}" sharp@0.35.5 >/dev/null && node render.mjs'
