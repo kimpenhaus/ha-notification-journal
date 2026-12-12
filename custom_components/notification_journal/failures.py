@@ -18,6 +18,7 @@ import re
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant
 
 from .const import GROUP_LOG_WINDOW, PUSH_WINDOW
+from .logs import LogReader
 from .models import Call, timed_out
 from .recipients import (
     MOBILE_APP_DOMAIN,
@@ -39,13 +40,13 @@ GROUP_FAILURE = re.compile(r"Failed to send notification to (notify\.\S+) from n
 """How a notify group logs a member it could not reach: the member, the group, and the member's error."""
 
 
-class _FailureLog(logging.Handler):
+class _FailureLog(LogReader):
     def __init__(self, hass: HomeAssistant, store: NotificationStore) -> None:
         super().__init__(logging.WARNING)
         self._hass = hass
         self._store = store
 
-    def emit(self, record: logging.LogRecord) -> None:
+    def _read(self, record: logging.LogRecord) -> None:
         message = record.getMessage()
         call = current_call.get()
         if call is not None and call.phones:
@@ -77,7 +78,7 @@ def _reopen(store: NotificationStore, call: SentCall, channel: str, error: str) 
                 store.reopen_tagged(close, channel)
 
 
-class _GroupFailureLog(logging.Handler):
+class _GroupFailureLog(LogReader):
     """Fails the member a notify group logs it could not reach, at the group's call it runs in; a member Home Assistant
     rejected or does not know made no call to record, so it gets one."""
 
@@ -88,7 +89,7 @@ class _GroupFailureLog(logging.Handler):
         self._excluded = excluded
         self._resolver = RecipientResolver(hass, excluded=excluded)
 
-    def emit(self, record: logging.LogRecord) -> None:
+    def _read(self, record: logging.LogRecord) -> None:
         if (failure := GROUP_FAILURE.fullmatch(record.getMessage())) is None:
             return
         member, group, error = failure.groups()

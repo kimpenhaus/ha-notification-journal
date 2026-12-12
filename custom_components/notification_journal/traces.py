@@ -28,6 +28,7 @@ from homeassistant.helpers.event import async_track_state_change_event, async_tr
 from homeassistant.helpers.trace import trace_get
 from homeassistant.util import dt as dt_util
 
+from .logs import LogReader
 from .models import NotificationRecord, OriginKind
 from .recipients import NOTIFY_DOMAIN, SEND_MESSAGE, push_unconfirmed
 from .runs import run_context_id
@@ -192,22 +193,19 @@ class RunWatcher:
                 del self._untraced[context_id]
 
 
-class _RunFailedLog(logging.Handler):
+class _RunFailedLog(LogReader):
     """Reads the trace of a run of an automation without `id` when it logs an error, in the run's asyncio context."""
 
     def __init__(self, watcher: RunWatcher) -> None:
         super().__init__(logging.ERROR)
         self._watcher = watcher
 
-    def emit(self, record: logging.LogRecord) -> None:
-        try:
-            if (context_id := run_context_id(untraced=True)) is not None:
-                trace = trace_get(clear=False) or {}
-                steps = {path: [element.as_dict() for element in elements] for path, elements in trace.items()}
-                logged = dt_util.utc_from_timestamp(record.created)
-                self._watcher.fail_untraced(context_id, _failed_steps(steps), logged)
-        except Exception:
-            self.handleError(record)
+    def _read(self, record: logging.LogRecord) -> None:
+        if (context_id := run_context_id(untraced=True)) is not None:
+            trace = trace_get(clear=False) or {}
+            steps = {path: [element.as_dict() for element in elements] for path, elements in trace.items()}
+            logged = dt_util.utc_from_timestamp(record.created)
+            self._watcher.fail_untraced(context_id, _failed_steps(steps), logged)
 
 
 def _failed_steps(trace: dict[str, list[dict[str, Any]]]) -> list[tuple[tuple[str, int], dict[str, Any]]]:

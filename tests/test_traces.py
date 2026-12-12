@@ -1,7 +1,9 @@
 """Tests of failing a notification whose action raised inside an automation or script."""
 
+import logging
 from datetime import datetime, timedelta
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import pytest
 from homeassistant.core import HomeAssistant, ServiceCall
@@ -15,7 +17,7 @@ from custom_components.notification_journal import RuntimeData
 from custom_components.notification_journal.const import DEFAULT_OPTIONS, DOMAIN
 from custom_components.notification_journal.models import NotificationRecord, Origin, OriginKind, Status
 from custom_components.notification_journal.store import Query
-from custom_components.notification_journal.traces import RunWatcher
+from custom_components.notification_journal.traces import AUTOMATION_LOGGER, RunWatcher
 
 from .home import async_records, async_start_automations
 
@@ -266,3 +268,14 @@ def _untraced_record(record_id: str, time: datetime) -> NotificationRecord:
         origin=Origin(kind=OriginKind.AUTOMATION, entity_id="automation.door"),
         context_id="run",
     )
+
+
+async def test_an_error_reading_an_automations_error_does_not_reach_the_call(
+    hass: HomeAssistant, caplog: pytest.LogCaptureFixture
+) -> None:
+    await _setup(hass)
+
+    with patch("custom_components.notification_journal.traces.run_context_id", side_effect=RuntimeError("unexpected")):
+        logging.getLogger(AUTOMATION_LOGGER).error("Error while executing automation automation.door")
+
+    assert f"Could not read what {AUTOMATION_LOGGER} logged" in caplog.text

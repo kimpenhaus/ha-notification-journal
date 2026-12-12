@@ -5,6 +5,7 @@ from contextvars import Context
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
+import pytest
 from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.setup import async_setup_component
@@ -13,7 +14,7 @@ from pytest_homeassistant.common import MockConfigEntry, async_capture_events
 
 from custom_components.notification_journal import RuntimeData, failures
 from custom_components.notification_journal.const import DEFAULT_OPTIONS, DOMAIN, EVENT_FAILED
-from custom_components.notification_journal.failures import MOBILE_APP_LOGGER
+from custom_components.notification_journal.failures import GROUP_LOGGER, MOBILE_APP_LOGGER
 from custom_components.notification_journal.models import NotificationRecord, Origin, OriginKind, Status
 from custom_components.notification_journal.sources.notify import SentCall
 from custom_components.notification_journal.store import Query, TagClose
@@ -301,6 +302,35 @@ async def test_a_member_a_group_could_not_reach_fails(hass: HomeAssistant) -> No
         "notify.pager": True,
         "notify.gone": True,
     }
+
+
+async def test_an_error_reading_a_push_error_does_not_reach_the_call(
+    hass: HomeAssistant, caplog: pytest.LogCaptureFixture
+) -> None:
+    _phone(hass, "phone_anna", FAILED)
+    runtime = await _setup(hass)
+
+    with patch.object(runtime.store, "mark_failed", side_effect=RuntimeError("unexpected")):
+        record = await _send(hass, runtime, "phone_anna")
+
+    assert record.status == Status.SENT
+    assert f"Could not read what {MOBILE_APP_LOGGER} logged" in caplog.text
+
+
+async def test_an_error_reading_a_group_error_does_not_reach_the_call(
+    hass: HomeAssistant, caplog: pytest.LogCaptureFixture
+) -> None:
+    _phone(hass, "phone_anna")
+    group = {"platform": "group", "name": "staff", "services": [{"action": a} for a in ("phone_anna", "gone")]}
+    assert await async_setup_component(hass, "notify", {"notify": [group]})
+    await hass.async_block_till_done()
+    runtime = await _setup(hass)
+
+    with patch.object(runtime.store, "fail_member", side_effect=RuntimeError("unexpected")):
+        record = await _send(hass, runtime, "staff")
+
+    assert [call.channel for call in record.inner_calls] == ["notify.phone_anna"]
+    assert f"Could not read what {GROUP_LOGGER} logged" in caplog.text
 
 
 async def test_a_member_the_group_could_not_reach_keeps_what_the_tag_would_end(hass: HomeAssistant) -> None:
