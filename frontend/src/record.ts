@@ -653,7 +653,10 @@ export class NotificationJournalRecord extends LitElement {
     </button>`;
   }
 
-  /** The tag, whether it replaced or withdrew this notification on all its devices, and the links both ways. */
+  /**
+   * The tag; below it, the note on when and by what a tag replaced or withdrew this notification on all its devices,
+   * unless a link to what did it last stands below; then the links both ways.
+   */
   private _tagSection(statusText: string): TemplateResult | typeof nothing {
     const tag = notificationTag(this.record);
     if (!tag) return nothing;
@@ -668,10 +671,13 @@ export class NotificationJournalRecord extends LitElement {
         >
           ${icon(mdiTagOutline)}${tag}
         </button>`;
+    const { status_time, links } = this.record;
+    // A link to what replaced or withdrew it last already says so; that call's time is the time of the status.
+    const linked = links?.replaced_by.some((link) => link.time === status_time);
+    const note = linked ? nothing : this._statusNote(statusText);
     return html`<section>
       <h4>${this.localize("tag")}</h4>
-      <div class="tag-row">${chip}${this._statusNote(statusText)}</div>
-      ${this._links()}
+      ${chip}${note} ${this._links()}
     </section>`;
   }
 
@@ -1768,15 +1774,6 @@ export class NotificationJournalRecord extends LitElement {
       }
       .under .error {
         margin-bottom: 0;
-      }
-      .tag-row {
-        display: flex;
-        flex-wrap: wrap;
-        align-items: center;
-        gap: 6px 12px;
-      }
-      .tag-row .status-note {
-        margin: 0;
       }
       code,
       pre {
