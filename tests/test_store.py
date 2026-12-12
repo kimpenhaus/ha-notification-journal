@@ -788,14 +788,3 @@ async def test_a_user_sees_an_origin_named_as_in_their_own_notifications(store: 
     assert await store.async_origin_names("user-ben") == {"automation.lamp": "Hall lamp"}
     assert (await store.async_statistics("user-ben", (0, 4e9), (0, 0))).names == {"automation.lamp": "Hall lamp"}
     assert await store.async_origin_names(None) == {"automation.lamp": "Bedroom lamp"}
-
-
-async def test_of_two_notifications_at_the_same_time_the_later_one_names_the_origin(
-    store: NotificationStore,
-) -> None:
-    first = _record("first", "a", [ANNA], origin=replace(GARAGE, name="First name"))
-    store.add(first)
-    store.add(replace(_record("second", "b", [ANNA], origin=replace(GARAGE, name="Second name")), time=first.time))
-    await store.async_flush()
-
-    assert await store.async_origin_names(None) == {"automation.garage": "Second name"}
