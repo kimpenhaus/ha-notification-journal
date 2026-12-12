@@ -777,3 +777,14 @@ async def test_a_late_call_of_a_member_a_group_logged_keeps_its_error(store: Not
         ("notify.pager", "c3", "The pager is offline")
     ]
     assert record.counts_as == Status.FAILED
+
+
+async def test_a_user_sees_an_origin_named_as_in_their_own_notifications(store: NotificationStore) -> None:
+    lamp = Origin(kind=OriginKind.AUTOMATION, entity_id="automation.lamp", name="Hall lamp")
+    store.add(_record("bens", "a", [BEN], age=timedelta(minutes=2), origin=lamp))
+    store.add(_record("annas", "b", [ANNA], age=timedelta(minutes=1), origin=replace(lamp, name="Bedroom lamp")))
+    await store.async_flush()
+
+    assert await store.async_origin_names("user-ben") == {"automation.lamp": "Hall lamp"}
+    assert (await store.async_statistics("user-ben", (0, 4e9), (0, 0))).names == {"automation.lamp": "Hall lamp"}
+    assert await store.async_origin_names(None) == {"automation.lamp": "Bedroom lamp"}
