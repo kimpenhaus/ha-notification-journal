@@ -28,9 +28,12 @@ testpaths = ["tests"]
 pythonpath = ["scripts"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
-# Home Assistant installs its httpx alias before respx is imported (pytest-homeassistant).
-addopts = "-p no:respx"
+# No respx: Home Assistant installs its httpx alias before respx is imported (pytest-homeassistant).
+addopts = "-p no:respx -p pytest_job_summary"
 
 [tool.coverage.run]
 source = ["custom_components/notification_journal"]
 branch = true
+
+[tool.coverage.report]
+show_missing = true
