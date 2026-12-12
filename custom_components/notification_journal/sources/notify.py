@@ -242,7 +242,9 @@ class NotifySource:
         )
         # Several targets with a group among them still reach the phones it reaches.
         members_reached = (
-            self._with_phones(list(group_calls.calls), service, data) if group_calls and not one_group else members
+            self._with_phones(list(group_calls.calls), service, data)
+            if group_calls is not None and one_group is None
+            else members
         )
         devices = (
             entity_group_leaves(self._hass, channels, self._excluded)

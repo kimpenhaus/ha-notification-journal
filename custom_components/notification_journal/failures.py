@@ -156,7 +156,7 @@ def _names(message: str, title: str | None) -> bool:
 
 def _named_phones(hass: HomeAssistant, phones: tuple[str, ...], message: str) -> list[str]:
     """Return the phones whose device a message names by the longest name that fits; several when they share it."""
-    titles = {phone: title for phone in phones if (title := _title(hass, phone)) is not None and _names(message, title)}
+    titles = {phone: title for phone in phones if (title := _title(hass, phone)) and _names(message, title)}
     longest = max(map(len, titles.values()), default=0)
     return [phone for phone, title in titles.items() if len(title) == longest]
 
