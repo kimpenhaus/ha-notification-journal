@@ -148,14 +148,22 @@ def serialize(
 ) -> dict[str, Any]:
     """Return a record as the panel uses it: people and origins with their current names, and the path to its trace.
 
-    A caller limited to one user sees only that user's answers to the buttons, and no webhook ID of a phone in the
-    data or an error: a call of the Companion app's own action names the phones it sends to by them, its error for a
-    phone it cannot reach too, and a webhook ID lets its holder act as that phone's user. Pass `people` and `names`
-    when serializing several records, so each person and origin is looked up once.
+    A caller limited to one user sees:
+    - only that user's answers to the buttons;
+    - no webhook ID of a phone in the data or an error: a call of the Companion app's own action names the phones it
+      sends to by them, its error for a phone it cannot reach too, and a webhook ID lets its holder act as that phone's
+      user;
+    - not who sent the newer notification whose tag replaced or withdrew a notify call, which may have gone to others
+      only.
+
+    Pass `people` and `names` when serializing several records, so each person and origin is looked up once.
     """
     if user_id is not None:
         # What is answered follows from the answers the caller sees.
         record = replace(record, answers=[answer for answer in record.answers if answer.user_id == user_id])
+        if record.source == NOTIFY_DOMAIN:
+            calls = [replace(call, ended_by=None) for call in record.inner_calls]
+            record = replace(record, status_by=None, inner_calls=calls)
     result = record.as_dict()
     if user_id is not None and (hidden := webhook_ids(hass)):
         result["data"] = _without(result["data"], hidden)
