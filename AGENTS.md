@@ -2,7 +2,7 @@
 
 ## Scope
 
-- Home Assistant custom integration `notification_journal` in `custom_components/notification_journal/`, tests in `tests/` (`pytest-homeassistant`, Home Assistant's own test package), and the sidebar panel in `frontend/` (TypeScript, Lit, esbuild), built into `custom_components/notification_journal/frontend/panel.js` (not committed).
+- Home Assistant custom integration `notification_journal` in `custom_components/notification_journal/`, tests in `tests/` (`pytest-homeassistant`, Home Assistant's own test package), and the sidebar panel in `frontend/` (TypeScript, Lit, esbuild, unit tests in `frontend/test/` with Vitest), built into `custom_components/notification_journal/frontend/panel.js` (not committed).
 - How it works, the database, the API and the release process: `DEVELOPMENT.md`; what is recorded for each kind of notify call: the section *Notify calls* of `docs/how-it-records.md`.
 - User docs: `README.md` and the pages in `docs/` (index `docs/README.md`); how to write them and render their screenshots: the skill `user-docs` (`.claude/skills/user-docs/SKILL.md`).
 - Database schema: `SCHEMA` in `store.py` is the current state for a new database; a change raises `SCHEMA_VERSION` and adds a step to `MIGRATIONS` (from the previous version), with a test in `tests/test_migrations.py`.
@@ -17,7 +17,7 @@
 | Lint and format check (as in CI) | `ruff check . && ruff format --check .` |
 | Tests (installs the frontend wheel the tests need) | `scripts/install-test-requirements.sh && python3 -m pytest` |
 | Test coverage of the integration (as in CI) | `scripts/install-test-requirements.sh && python3 -m pytest --cov --cov-report=html`, then open `htmlcov/index.html` |
-| Panel: type check, format check, build (as in CI) | `cd frontend && npm ci && npm run check && npm run build` |
+| Panel: type check, format check, build, unit tests with coverage (as in CI) | `cd frontend && npm ci && npm run check && npm run build && npm run coverage` |
 | Docs check (links, anchors, screenshots; also run by the tests) | `python3 scripts/check_docs.py` |
 | Whitespace check | `git diff --check` |
 

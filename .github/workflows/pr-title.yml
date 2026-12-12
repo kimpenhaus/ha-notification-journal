@@ -32,7 +32,8 @@ jobs:
             build
             style
           # Every title names the part it changes, e.g. "feat(statistics): …". Add new parts here.
-          # docs: docs other than the README; ci: the CI jobs; tooling: build and lint tools.
+          # docs: docs other than the README; ci: the CI jobs; tooling: build and lint tools; config: Renovate's
+          # migration of its own configuration, which always takes that scope.
           # No scope for tests: a repair of them is "test(<part>): …", not "fix(tests): …".
           requireScope: true
           scopes: |
@@ -53,6 +54,7 @@ jobs:
             docs
             ci
             tooling
+            config
           # A digit for release-please's "chore(release): 0.5.0".
           subjectPattern: ^[a-z0-9].*[^.]$
           subjectPatternError: The summary "{subject}" must start with a lowercase letter or a digit and must not end with a period.
