@@ -85,7 +85,8 @@
                 ...targets.notify_action.filter((a) => seen.has(`notify.${a.service}`)).map((a) => `notify_action ${a.service}`),
                 ...["notify_entity", "speak", "announce"].flatMap((kind) => targets[kind].filter((e) => seen.has(e.entity_id)).map((e) => `${kind} ${e.entity_id}`)),
               ];
-              return { ...targets, same_medium, original };
+              const members = new Set(original.flatMap((key) => targets.members[key] ?? []));
+              return { ...targets, same_medium, original: original.filter((key) => !members.has(key)) };
             }
             if (m.type.endsWith("/send")) return { errors: m.targets.map(() => null) };
             if (m.type.endsWith("/resend")) return null;

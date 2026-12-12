@@ -150,9 +150,9 @@ window.README_TARGETS = {
     { entity_id: "notify.family_chat", name: "Family chat" },
   ],
   notify_action: [
-    { service: "mobile_app_alex_phone", name: "Alex's phone", companion: true },
-    { service: "mobile_app_sam_phone", name: "Sam's phone", companion: true },
-    { service: "family", name: "family", companion: false },
+    { service: "mobile_app_alex_phone", name: "Alex's phone", companion: true, broadcast: false },
+    { service: "mobile_app_sam_phone", name: "Sam's phone", companion: true, broadcast: false },
+    { service: "family", name: "family", companion: false, broadcast: false },
   ],
   engines: [{ entity_id: "tts.home_cloud", name: "Home Assistant Cloud" }],
   speak: [
@@ -160,4 +160,7 @@ window.README_TARGETS = {
     { entity_id: "media_player.living_room", name: "Living room speaker" },
   ],
   announce: [{ entity_id: "assist_satellite.hallway", name: "Hallway satellite" }],
+  members: {
+    "notify_action family": ["notify_action mobile_app_alex_phone", "notify_action mobile_app_sam_phone"],
+  },
 };

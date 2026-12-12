@@ -11,7 +11,8 @@ import { errorMessage, showWhenReady } from "./util";
 /** What a notification can be sent to, as `notification_journal/targets` lists it. */
 export interface Targets {
   notify_entity: Named[];
-  notify_action: { service: string; name: string; companion: boolean }[];
+  /** Legacy notify actions; `broadcast` marks the Companion app's own action, which the dialog does not show. */
+  notify_action: { service: string; name: string; companion: boolean; broadcast: boolean }[];
   engines: Named[];
   speak: Named[];
   announce: Named[];
@@ -19,12 +20,27 @@ export interface Targets {
   same_medium: boolean;
   /** The keys of the targets the notification went to first. */
   original: string[];
+  /** Of each group, the keys of the targets it sends to, groups among them. */
+  members: Record<string, string[]>;
 }
 
 /** A recipient picked, with what it receives. */
 interface Chosen {
   name: string;
   receives: string;
+}
+
+/** A target to pick, with what it receives and the icon of its kind. */
+interface Option extends Chosen {
+  key: string;
+  path: string;
+  original: boolean;
+}
+
+/** The targets to pick by key, and those a chosen group sends to. */
+interface View {
+  options: Map<string, Option>;
+  reached: Set<string>;
 }
 
 interface Named {
@@ -121,37 +137,44 @@ export class NotificationJournalSend extends LitElement {
   private _choose(localize: Localize): TemplateResult {
     const targets = this._targets;
     if (!targets) return html`<p class="hint">${localize("loading")}</p>`;
-    const companion = targets.notify_action.filter((action) => action.companion);
-    const others = targets.notify_action.filter((action) => !action.companion);
+    const shown = targets.notify_action.filter((action) => !action.broadcast);
+    const companion = shown.filter((action) => action.companion);
+    const others = shown.filter((action) => !action.companion);
     const original = new Set(targets.original);
-    const option = (key: string, name: string) => ({ key, name, original: original.has(key) });
-    const byAction = (actions: typeof companion) =>
-      actions.map((action) => option(`notify_action ${action.service}`, action.name));
-    const byEntity = (kind: string, entities: Named[]) =>
-      entities.map((entity) => option(`${kind} ${entity.entity_id}`, entity.name));
+    const option = (key: string, name: string, receives: string, path: string): Option => ({
+      key,
+      name,
+      receives,
+      path,
+      original: original.has(key),
+    });
+    const byAction = (actions: typeof companion, receives: string, path: string) =>
+      actions.map((action) => option(`notify_action ${action.service}`, action.name, receives, path));
+    const byEntity = (kind: string, entities: Named[], receives: string, path: string) =>
+      entities.map((entity) => option(`${kind} ${entity.entity_id}`, entity.name, receives, path));
     const speakers = targets.engines.length ? targets.speak : [];
     const count = this._chosen.size;
     const filter = this._filter.trim().toLowerCase();
+    const phones = localize(targets.same_medium ? "send_receives_all" : "send_receives_titled");
+    const titled = localize("send_receives_titled");
+    const spoken = localize("send_receives_spoken");
+    const apps = byAction(companion, phones, mdiCellphone);
+    const services = [
+      ...byEntity("notify_entity", targets.notify_entity, titled, mdiBellOutline),
+      ...byAction(others, titled, mdiBellOutline),
+    ];
+    const view: View = {
+      options: new Map([...apps, ...services].map((each) => [each.key, each])),
+      reached: new Set([...this._chosen.keys()].flatMap((key) => [...this._reached(key)])),
+    };
     const sections = [
-      this._section(
-        localize("send_companion"),
-        localize(targets.same_medium ? "send_receives_all" : "send_receives_titled"),
-        mdiCellphone,
-        byAction(companion),
-        filter,
-      ),
-      this._section(
-        localize("send_notify"),
-        localize("send_receives_titled"),
-        mdiBellOutline,
-        [...byEntity("notify_entity", targets.notify_entity), ...byAction(others)],
-        filter,
-      ),
+      this._section(localize("send_companion"), phones, apps, view, filter),
+      this._section(localize("send_notify"), titled, services, view, filter),
       this._section(
         localize("send_speak"),
-        localize("send_receives_spoken"),
-        mdiSpeaker,
-        byEntity("speak", speakers),
+        spoken,
+        byEntity("speak", speakers, spoken, mdiSpeaker),
+        view,
         filter,
         targets.engines.length > 1
           ? html`<label class="engine"
@@ -169,9 +192,9 @@ export class NotificationJournalSend extends LitElement {
       ),
       this._section(
         localize("send_announce"),
-        localize("send_receives_spoken"),
-        mdiMicrophoneOutline,
-        byEntity("announce", targets.announce),
+        spoken,
+        byEntity("announce", targets.announce, spoken, mdiMicrophoneOutline),
+        view,
         filter,
       ),
     ];
@@ -211,34 +234,70 @@ export class NotificationJournalSend extends LitElement {
   private _section(
     title: string,
     receives: string,
-    path: string,
-    options: { key: string; name: string; original: boolean }[],
+    shown: Option[],
+    view: View,
     filter: string,
     extra: TemplateResult | typeof nothing = nothing,
   ): TemplateResult | typeof nothing {
-    // A chosen recipient stays in view, so the search never hides where the notification goes.
-    const shown = options.filter(
-      (option) => !filter || option.name.toLowerCase().includes(filter) || this._chosen.has(option.key),
-    );
-    if (!shown.length) return nothing;
+    const rows = shown.map((option) => this._row(option, view, filter, [], receives)).filter((row) => row !== nothing);
+    if (!rows.length) return nothing;
     return html`<section role="group" aria-label=${title}>
       <div class="group-head"><span class="group-name">${title}</span><span>${receives}</span></div>
-      ${extra}
-      ${shown.map((option) => {
-        const checked = this._chosen.has(option.key);
-        return html`<label class="option ${checked ? "checked" : ""}">
-          <input
-            type="checkbox"
-            .checked=${checked}
-            @change=${(event: Event) =>
-              this._toggle(option.key, { name: option.name, receives }, (event.target as HTMLInputElement).checked)}
-          />
-          <span class="kind">${icon(path)}</span>
-          <span class="name">${option.name}</span>
-          ${option.original ? html`<span class="original">${this.localize("send_original")}</span>` : nothing}
-        </label>`;
-      })}
+      ${extra} ${rows}
     </section>`;
+  }
+
+  /**
+   * A target and, below it, the targets it sends to as a group, each with what it receives where that differs from
+   * its section's `heading`. A target the search finds shows the targets it sends to; a chosen one stays in view, so
+   * the search never hides where the notification goes.
+   */
+  private _row(
+    option: Option,
+    view: View,
+    filter: string,
+    groups: string[],
+    heading: string,
+  ): TemplateResult | typeof nothing {
+    const found = !filter || option.name.toLowerCase().includes(filter) || this._chosen.has(option.key);
+    const members = groups.includes(option.key) ? [] : (this._targets?.members[option.key] ?? []);
+    const rows = members
+      .flatMap((key) => view.options.get(key) ?? [])
+      .map((each) => this._row(each, view, found ? "" : filter, [...groups, option.key], heading))
+      .filter((row) => row !== nothing);
+    if (!found && !rows.length) return nothing;
+    const chosen = this._chosen.has(option.key);
+    // Chosen through a group, a target is not chosen on its own as well, or it would receive the notification twice.
+    const reached = view.reached.has(option.key) && !chosen;
+    return html`<label class="option ${chosen ? "checked" : ""} ${reached ? "reached" : ""}">
+        <input
+          type="checkbox"
+          .checked=${chosen || reached}
+          ?disabled=${reached}
+          @change=${(event: Event) => this._toggle(option, (event.target as HTMLInputElement).checked)}
+        />
+        <span class="kind">${icon(option.path)}</span>
+        <span class="name"
+          >${option.name}${
+            option.receives === heading ? nothing : html`<span class="receives-hint">${option.receives}</span>`
+          }</span
+        >
+        ${option.original ? html`<span class="original">${this.localize("send_original")}</span>` : nothing}
+      </label>
+      ${rows.length ? html`<div class="members" role="group" aria-label=${option.name}>${rows}</div>` : nothing}`;
+  }
+
+  /** Every target a group sends to, those of the groups among them too, itself if they send to it again. */
+  private _reached(group: string): Set<string> {
+    const members = this._targets?.members ?? {};
+    const found = new Set<string>();
+    const pending = [...(members[group] ?? [])];
+    for (let key = pending.pop(); key !== undefined; key = pending.pop()) {
+      if (found.has(key)) continue;
+      found.add(key);
+      pending.push(...(members[key] ?? []));
+    }
+    return found;
   }
 
   private _confirm(localize: Localize): TemplateResult {
@@ -275,10 +334,13 @@ export class NotificationJournalSend extends LitElement {
     return this._targets?.engines.find((engine) => engine.entity_id === this._engine)?.name ?? "";
   }
 
-  private _toggle(key: string, chosen: Chosen, on: boolean): void {
+  /** Chooses a target or no longer; a group chosen replaces the targets it sends to, chosen on their own before. */
+  private _toggle({ key, name, receives }: Option, on: boolean): void {
     const next = new Map(this._chosen);
-    if (on) next.set(key, chosen);
-    else next.delete(key);
+    if (on) {
+      for (const member of this._reached(key)) next.delete(member);
+      next.set(key, { name, receives });
+    } else next.delete(key);
     this._chosen = next;
   }
 
@@ -421,11 +483,27 @@ export class NotificationJournalSend extends LitElement {
         font-size: 0.9375rem;
         cursor: pointer;
       }
-      .option:hover {
+      .option:not(.reached):hover {
         background: color-mix(in srgb, currentColor 5%, transparent);
       }
       .option.checked {
         background: color-mix(in srgb, var(--primary-color) 12%, transparent);
+      }
+      .option.reached {
+        cursor: default;
+        color: var(--secondary-text-color);
+      }
+      .option.reached input,
+      .option.reached .kind {
+        opacity: 0.5;
+      }
+      .receives-hint {
+        display: block;
+        font-size: 0.8rem;
+        color: var(--secondary-text-color);
+      }
+      .members {
+        margin-inline-start: 28px;
       }
       .option input {
         width: 18px;
