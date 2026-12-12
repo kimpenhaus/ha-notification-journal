@@ -49,7 +49,7 @@ Home Assistant forgets a notification the moment it is sent. Notification Journa
   </tr>
   <tr>
     <td width="50%"><h3>Use it in automations</h3>Events for every notification recorded or failed, a query action and sensors.<br><br><a href="https://github.com/kimpenhaus/ha-notification-journal/blob/main/docs/automations.md">Automations →</a></td>
-    <td width="50%"><h3>Private and local</h3>Administrators see everything, everybody else what was sent to them. It all stays in your Home Assistant. Live while the panel is open, in English and German.<br><br><a href="https://github.com/kimpenhaus/ha-notification-journal/blob/main/docs/privacy.md">Privacy →</a></td>
+    <td width="50%"><h3>Private and local</h3>Administrators see everything, everybody else what was sent to them. It all stays in your Home Assistant. Live while the panel is open, in English, German and the languages translated on Crowdin.<br><br><a href="https://github.com/kimpenhaus/ha-notification-journal/blob/main/docs/privacy.md">Privacy →</a></td>
   </tr>
 </table>
 
@@ -77,7 +77,7 @@ More in [Getting started](https://github.com/kimpenhaus/ha-notification-journal/
 
 ## Contributing
 
-Questions and help with setup are welcome in the [discussions](https://github.com/kimpenhaus/ha-notification-journal/discussions/categories/q-a), bug reports and ideas as [issues](https://github.com/kimpenhaus/ha-notification-journal/issues); how to propose a change: [CONTRIBUTING.md](https://github.com/kimpenhaus/ha-notification-journal/blob/main/CONTRIBUTING.md). Notification Journal speaks English and German; [your language is welcome too](https://github.com/kimpenhaus/ha-notification-journal/blob/main/CONTRIBUTING.md#translations), no code needed. How the integration is built, tested and released: [DEVELOPMENT.md](https://github.com/kimpenhaus/ha-notification-journal/blob/main/DEVELOPMENT.md).
+Questions and help with setup are welcome in the [discussions](https://github.com/kimpenhaus/ha-notification-journal/discussions/categories/q-a), bug reports and ideas as [issues](https://github.com/kimpenhaus/ha-notification-journal/issues); how to propose a change: [CONTRIBUTING.md](https://github.com/kimpenhaus/ha-notification-journal/blob/main/CONTRIBUTING.md). Notification Journal speaks English, German and the languages translated on Crowdin; [your language is welcome too](https://github.com/kimpenhaus/ha-notification-journal/blob/main/CONTRIBUTING.md#translations), no code needed. How the integration is built, tested and released: [DEVELOPMENT.md](https://github.com/kimpenhaus/ha-notification-journal/blob/main/DEVELOPMENT.md).
 
 ## How this project was made
 

@@ -27,7 +27,7 @@ How long the journal keeps what it recorded; see [How long it keeps them](privac
 |--------|---------|-------|
 | *Keep for* | 90 days | Notifications this long. |
 | *At most* | 100,000 entries | No more than this many notifications. |
-| *Keep statistics for (years)* | 2 years | The hourly counts of the [statistics](statistics.md), in whole calendar years: at least two, and never shorter than the notifications. |
+| *Keep statistics for (years)* | 2 years | The counts per quarter hour of the [statistics](statistics.md), in whole calendar years: at least two, and never shorter than the notifications. |
 
 ## Access
 

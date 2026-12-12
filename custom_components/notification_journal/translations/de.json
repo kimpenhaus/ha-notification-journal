@@ -43,7 +43,7 @@
             "data_description": {
               "retention_days": "Ältere Einträge werden einmal täglich gelöscht.",
               "max_entries": "Bei mehr werden die ältesten zuerst gelöscht.",
-              "statistics_years": "Stündliche Zählungen für die Statistik, ohne Texte; ganze Kalenderjahre, mindestens zwei für den Vergleich mit dem Vorjahr, und nie kürzer als die Benachrichtigungen."
+              "statistics_years": "Zählungen je Viertelstunde für die Statistik, ohne Texte; ganze Kalenderjahre, mindestens zwei für den Vergleich mit dem Vorjahr, und nie kürzer als die Benachrichtigungen."
             }
           },
           "access": {
