@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any, Protocol
@@ -49,7 +49,7 @@ def is_resend(context_id: str) -> bool:
     return context_id in _resends
 
 
-type Listener = tuple[str, Callable[[Event], Any], Callable[[dict[str, Any]], bool] | None]
+type Listener = tuple[str, Callable[[Event], Any], Callable[[Mapping[str, Any]], bool] | None]
 """An event type, the handler and the filter of its data, as for `hass.bus.async_listen`."""
 
 
@@ -69,7 +69,8 @@ def as_list(value: Any) -> list[Any]:
 
 def plain(data: dict[str, Any]) -> dict[str, Any]:
     """Return service data as JSON-safe values; what JSON cannot hold becomes its text."""
-    return json.loads(json.dumps(data, default=str))
+    result: dict[str, Any] = json.loads(json.dumps(data, default=str))
+    return result
 
 
 def new_record(

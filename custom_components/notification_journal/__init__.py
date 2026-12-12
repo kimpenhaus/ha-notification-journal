@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
+from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
@@ -119,7 +120,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: NotificationJournalConfi
                 _import(hass, entry, sources, dt_util.utc_from_timestamp(before), options),
                 "notification_journal import",
             )
-            runtime.stop.append(importing.cancel)
+
+            def cancel_import() -> None:
+                importing.cancel()
+
+            runtime.stop.append(cancel_import)
 
         runtime.stop.append(async_at_started(hass, start_import))
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
@@ -155,7 +160,7 @@ async def _import(
     entry: NotificationJournalConfigEntry,
     sources: list[EventSource],
     before: datetime,
-    options: dict,
+    options: dict[str, Any],
 ) -> None:
     """Import from the recorder once and purge; an import cut short starts over. Open panels reload once at the end."""
     store = entry.runtime_data.store
@@ -168,7 +173,7 @@ async def _import(
     )
 
 
-def _purge_limits(options: dict) -> tuple[int, int, int]:
+def _purge_limits(options: dict[str, Any]) -> tuple[int, int, int]:
     """Return how long and how many notifications are kept, and for how many years the counts."""
     return int(options[CONF_RETENTION_DAYS]), int(options[CONF_MAX_ENTRIES]), int(options[CONF_STATISTICS_YEARS])
 
@@ -178,7 +183,7 @@ def _start(
     entry: NotificationJournalConfigEntry,
     store: NotificationStore,
     stop: list[CALLBACK_TYPE],
-    options: dict,
+    options: dict[str, Any],
 ) -> list[EventSource]:
     """Start the purge, the forwarding of changes to subscribers and the event sources; return the sources."""
     limits = _purge_limits(options)

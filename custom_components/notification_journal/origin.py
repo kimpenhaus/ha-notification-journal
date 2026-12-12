@@ -136,7 +136,9 @@ def _untraced_automation(runs: list[Run]) -> Run | None:
 
 def _named_run(hass: HomeAssistant, context: Context, current: tuple[str, str] | None) -> Run | None:
     """The run the context variable of the running trace names, if its stored trace has this context."""
-    trace = _stored_trace(hass, *current) if current is not None else None
+    if current is None:
+        return None
+    trace = _stored_trace(hass, *current)
     return _of_trace(hass, *current) if trace is not None and trace.context.id == context.id else None
 
 

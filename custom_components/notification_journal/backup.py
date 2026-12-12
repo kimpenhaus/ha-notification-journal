@@ -5,9 +5,10 @@ from __future__ import annotations
 from homeassistant.core import HomeAssistant
 
 from .const import DOMAIN
+from .store import NotificationStore
 
 
-def _stores(hass: HomeAssistant) -> list:
+def _stores(hass: HomeAssistant) -> list[NotificationStore]:
     return [entry.runtime_data.store for entry in hass.config_entries.async_loaded_entries(DOMAIN)]
 
 

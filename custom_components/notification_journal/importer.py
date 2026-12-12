@@ -14,7 +14,6 @@ import inspect
 import logging
 from collections.abc import Iterable
 from datetime import datetime
-from typing import Any
 
 from homeassistant.components.recorder.models import bytes_to_uuid_hex_or_none
 from homeassistant.const import ATTR_ENTITY_ID, ATTR_NAME, EVENT_CALL_SERVICE
@@ -120,7 +119,7 @@ async def async_import(hass: HomeAssistant, sources: Iterable[EventSource], befo
         _LOGGER.warning("Skipped %s of the events from the recorder that could not be read as notifications", failed)
 
 
-def _read(hass: HomeAssistant, before: float) -> list[Event[dict[str, Any]]]:
+def _read(hass: HomeAssistant, before: float) -> list[Event]:
     with session_scope(hass=hass, read_only=True) as session:
         return [_event(tuple(row)) for row in session.execute(EVENTS, {"before": before})]
 
@@ -128,7 +127,7 @@ def _read(hass: HomeAssistant, before: float) -> list[Event[dict[str, Any]]]:
 Row = tuple[str, str | None, float, bytes | None, bytes | None, bytes | None, int]
 
 
-def _event(row: Row) -> Event[dict[str, Any]]:
+def _event(row: Row) -> Event:
     event_type, data, fired, context_id, user_id, parent_id, _event_id = row
     return Event(
         event_type,

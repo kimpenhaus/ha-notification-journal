@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 from typing import Any
 
-import voluptuous as vol
+import probatio as vol
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import (
     ATTR_ENTITY_ID,
@@ -304,10 +304,10 @@ class RecipientResolver:
         if (phones := companion_phones(self._hass, service, {})) is not None:
             # The Companion app's own action reaches its phones.
             return [r for phone in phones for r in self._service(phone.removeprefix(NOTIFY_PREFIX), seen, people)]
-        entry = mobile_app_entry(self._hass, service)
-        if entry and entry.data.get(ATTR_USER_ID) in people:
-            return [people[entry.data[ATTR_USER_ID]]]
-        name = (entry.data.get(ATTR_DEVICE_NAME) if entry else None) or service
+        app = mobile_app_entry(self._hass, service)
+        if app and app.data.get(ATTR_USER_ID) in people:
+            return [people[app.data[ATTR_USER_ID]]]
+        name = (app.data.get(ATTR_DEVICE_NAME) if app else None) or service
         return [Recipient(kind=RecipientKind.CHANNEL, id=channel, name=name.strip())]
 
     def _entity(self, entity_id: str, seen: set[str], people: dict[str, Recipient]) -> list[Recipient]:
