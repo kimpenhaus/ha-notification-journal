@@ -161,7 +161,6 @@ async def test_a_failing_event_is_skipped(recorder_mock, hass: HomeAssistant) ->
 async def test_an_entity_id_home_assistant_rejects_targets_nothing(
     recorder_mock, hass: HomeAssistant, caplog: pytest.LogCaptureFixture
 ) -> None:
-    # A live call is validated before its event; a recorded or hand-made one may hold what Home Assistant rejects.
     _notify(hass, "send_message", "x", Context(), entity_id="not an id")
     _notify(hass, "mobile_app_phone", "After it", Context())
     await async_wait_recording_done(hass)
