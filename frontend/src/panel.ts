@@ -775,10 +775,21 @@ export class NotificationJournalPanel extends LitElement {
     }
     const days = this._days ?? [];
     if ([...tally.keys()].some((day) => !days.some((known) => known.day === day))) this._refreshDays();
-    this._days = days
-      .map((day) => (tally.has(day.day) ? { ...day, count: day.count + tally.get(day.day)! } : day))
-      .filter((day) => day.count > 0);
+    this._shiftDays(tally);
     this._total = Math.max(0, this._total + change * records.length);
+  }
+
+  /** Adds to each day's count its difference and drops the days left with none; whether any count changed. */
+  private _shiftDays(differences: Map<string, number>): boolean {
+    let changed = false;
+    const days = (this._days ?? []).map((day) => {
+      const difference = differences.get(day.day);
+      if (!difference) return day;
+      changed = true;
+      return { ...day, count: day.count + difference };
+    });
+    if (changed) this._days = days.filter((day) => day.count > 0);
+    return changed;
   }
 
   /** Loads the open days not loaded yet; the promises of those loading are kept, so a jump can wait for them. */
@@ -827,14 +838,16 @@ export class NotificationJournalPanel extends LitElement {
    */
   private _recount(span: string[]): void {
     const held = this._recordsByDay();
+    const loaded = new Set(span);
+    const differences = new Map<string, number>();
     let change = 0;
-    const days = (this._days ?? []).map((day) => {
-      const count = span.includes(day.day) ? (held.get(day.day)?.length ?? 0) : day.count;
-      change += count - day.count;
-      return count === day.count ? day : { ...day, count };
-    });
-    if (days.every((day, index) => day === this._days![index])) return;
-    this._days = days.filter((day) => day.count > 0);
+    for (const day of this._days ?? []) {
+      if (!loaded.has(day.day)) continue;
+      const difference = (held.get(day.day)?.length ?? 0) - day.count;
+      differences.set(day.day, difference);
+      change += difference;
+    }
+    if (!this._shiftDays(differences)) return;
     this._total = Math.max(0, this._total + change);
     this._settle();
   }

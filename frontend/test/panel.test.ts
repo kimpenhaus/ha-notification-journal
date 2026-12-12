@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 
 import "../src/panel";
 import type { Day, NotificationRecord } from "../src/types";
@@ -58,8 +58,6 @@ function day(start: number, count: number): Day {
   };
 }
 
-const settle = () => new Promise((resolve) => setTimeout(resolve, 100));
-
 afterEach(() => document.body.replaceChildren());
 
 // A count can be off when a notification was archived or restored in another window, which sends no event.
@@ -78,18 +76,20 @@ test.each([
   const panel = document.createElement("notification-journal-panel") as HTMLElement & { hass: unknown };
   panel.hass = hass;
   document.body.append(panel);
-  await settle();
   const root = panel.shadowRoot!;
+  const headers = () => root.querySelectorAll<HTMLButtonElement>("button.section.day");
+  const counts = () => [...headers()].map((header) => header.querySelector(".group-count")?.textContent);
+  const shown = () =>
+    [...root.querySelectorAll<HTMLElement>("notification-journal-record")].map((card) => card.dataset.id);
+  await vi.waitFor(() => expect(shown()).toEqual(["today"]));
   const before = lists.length;
 
-  root.querySelectorAll<HTMLButtonElement>("button.section.day")[1]!.click();
-  await settle();
-  await settle();
+  headers()[1]!.click();
 
-  expect(lists.length - before).toBe(1);
+  await vi.waitFor(() => expect(counts()).toEqual(held ? ["1", String(held)] : ["1"]));
+  expect(shown()).toEqual(["today", ...yesterday.slice(0, held).map((known) => known.id)]);
   expect(root.querySelector(".waiting")).toBeNull();
-  const counts = [...root.querySelectorAll("button.section.day .group-count")].map((count) => count.textContent);
-  expect(counts).toEqual(held ? ["1", String(held)] : ["1"]);
-  const shown = [...root.querySelectorAll<HTMLElement>("notification-journal-record")].map((card) => card.dataset.id);
-  expect(shown).toEqual(["today", ...yesterday.slice(0, held).map((known) => known.id)]);
+  // Long enough for a day that keeps reloading to ask again, as it did every few milliseconds.
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(lists.length - before).toBe(1);
 });
