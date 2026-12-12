@@ -133,7 +133,9 @@ export interface Facets {
 export type RecordEvent =
   | { change: "added" | "updated"; record: NotificationRecord }
   | { change: "removed"; record_id: string }
-  | { change: "reload"; record_id: string };
+  | { change: "reload"; record_id: string }
+  | { change: "archived"; record_ids: string[] }
+  | { change: "restored"; record_ids: string[] };
 
 export interface Filters {
   text: string;

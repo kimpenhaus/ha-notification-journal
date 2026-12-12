@@ -18,11 +18,11 @@ from homeassistant.const import ATTR_ENTITY_ID
 from homeassistant.core import Context, HomeAssistant, State, callback
 from homeassistant.exceptions import Unauthorized
 from homeassistant.helpers import config_validation as cv
-from homeassistant.helpers.dispatcher import async_dispatcher_connect
+from homeassistant.helpers.dispatcher import async_dispatcher_connect, async_dispatcher_send
 from homeassistant.helpers.typing import VolDictType
 from homeassistant.util import dt as dt_util
 
-from .const import CONF_NON_ADMIN_VISIBILITY, DEFAULT_OPTIONS, DOMAIN, SIGNAL_CHANGED, Visibility
+from .const import CONF_NON_ADMIN_VISIBILITY, DEFAULT_OPTIONS, DOMAIN, SIGNAL_ARCHIVED, SIGNAL_CHANGED, Visibility
 from .models import CHANNEL_SEPARATOR, NotificationRecord, RecipientKind, Status, device_states
 from .origin import OriginNames, origin_key
 from .recipients import NOTIFY_DOMAIN, SEND_MESSAGE, member_defaults, push_unconfirmed, webhook_ids
@@ -344,7 +344,8 @@ async def ws_statistics(hass: HomeAssistant, connection: websocket_api.ActiveCon
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/subscribe"})
 @websocket_api.async_response
 async def ws_subscribe(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
-    """Send every new or changed notification the caller may see while subscribed, across reloads of the entry."""
+    """Send every new or changed notification the caller may see while subscribed, across reloads of the entry, and
+    what the caller archived or restored, also in another window."""
     if (scope := _store_and_scope(hass, connection, msg)) is None:
         return
     _, user_id = scope
@@ -362,7 +363,23 @@ async def ws_subscribe(hass: HomeAssistant, connection: websocket_api.ActiveConn
                 )
             )
 
-    connection.subscriptions[msg["id"]] = async_dispatcher_connect(hass, SIGNAL_CHANGED, _forward)
+    @callback
+    def _archived(archived_by: str, record_ids: list[str], archived: bool) -> None:
+        if archived_by == connection.user.id:
+            event = {"change": "archived" if archived else "restored", "record_ids": record_ids}
+            connection.send_message(websocket_api.event_message(msg["id"], event))
+
+    stops = [
+        async_dispatcher_connect(hass, SIGNAL_CHANGED, _forward),
+        async_dispatcher_connect(hass, SIGNAL_ARCHIVED, _archived),
+    ]
+
+    @callback
+    def _stop() -> None:
+        for stop in stops:
+            stop()
+
+    connection.subscriptions[msg["id"]] = _stop
     connection.send_result(msg["id"])
 
 
@@ -534,11 +551,14 @@ async def ws_send(hass: HomeAssistant, connection: websocket_api.ActiveConnectio
 )
 @websocket_api.async_response
 async def ws_archive(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
-    """Archive notifications for the caller, or restore them; it changes only the caller's own view."""
+    """Archive notifications for the caller, or restore them; it changes only the caller's own view, in each of their
+    windows."""
     if (scope := _store_and_scope(hass, connection, msg)) is None:
         return
     store, visible_to = scope
     changed = await store.async_set_archived(
         msg["record_ids"], connection.user.id, archived=msg["archived"], visible_to=visible_to
     )
-    connection.send_result(msg["id"], {"changed": changed})
+    if changed:
+        async_dispatcher_send(hass, SIGNAL_ARCHIVED, connection.user.id, changed, msg["archived"])
+    connection.send_result(msg["id"], {"changed": len(changed)})

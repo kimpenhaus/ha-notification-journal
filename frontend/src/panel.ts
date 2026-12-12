@@ -199,6 +199,7 @@ export class NotificationJournalPanel extends LitElement {
   private _searchTimer?: number;
   private _facetsTimer?: number;
   private _daysTimer?: number;
+  private _refreshTimer?: number;
   private _statisticsTimer?: number;
   /** Names of origins the statistics opened, which the filter may not offer once their notifications are gone. */
   private _originNames = new Map<string, string>();
@@ -345,6 +346,7 @@ export class NotificationJournalPanel extends LitElement {
     window.clearTimeout(this._facetsTimer);
     window.clearTimeout(this._statisticsTimer);
     window.clearTimeout(this._daysTimer);
+    window.clearTimeout(this._refreshTimer);
     window.clearTimeout(this._highlightTimer);
   }
 
@@ -470,6 +472,12 @@ export class NotificationJournalPanel extends LitElement {
   }
 
   private _received(event: RecordEvent): void {
+    if (event.change === "archived" || event.change === "restored") {
+      // From this window or another one of the same user.
+      if ((event.change === "archived") === this._archived) this._refreshSoon();
+      else this._removed(event.record_ids);
+      return;
+    }
     if (event.change !== "removed" && this._screen === "statistics") {
       window.clearTimeout(this._statisticsTimer);
       this._statisticsTimer = window.setTimeout(() => void this._statistics?.refresh(), 2000);
@@ -556,10 +564,9 @@ export class NotificationJournalPanel extends LitElement {
   private _drop(recordIds: string[]): void {
     const ids = new Set(recordIds);
     const gone = this._records.filter((known) => ids.has(known.id));
-    if (!gone.length) {
-      if (this._days) this._refreshDays();
-      return;
-    }
+    // The days of those not loaded are counted anew.
+    if (this._days && gone.length < ids.size) this._refreshDays();
+    if (!gone.length) return;
     this._records = this._records.filter((known) => !ids.has(known.id));
     if (this._days) this._count(gone, -1);
     else this._total = Math.max(0, this._total - gone.length);
@@ -582,7 +589,7 @@ export class NotificationJournalPanel extends LitElement {
           archived: !this._archived,
         });
       }
-      this._removed(ids);
+      // The event of each batch, which comes before its answer, has taken them out of the list.
       this._endSelection();
     } catch (error) {
       this._notice = { text: this._localize("archive_failed", { message: errorMessage(error) }), tone: "error" };
@@ -833,9 +840,9 @@ export class NotificationJournalPanel extends LitElement {
   }
 
   /**
-   * Counts the days just loaded by the notifications they hold: their count can be off, as after an archive in another
-   * window, which sends no event, and a day whose count does not match the notifications it holds would load again and
-   * again.
+   * Counts the days just loaded by the notifications they hold: their count can be off, as when what a day holds
+   * changed between reading its count and loading it, and a day whose count does not match the notifications it holds
+   * would load again and again.
    */
   private _recount(span: string[]): void {
     const held = this._recordsByDay();
@@ -1096,6 +1103,12 @@ export class NotificationJournalPanel extends LitElement {
   private _refresh(): void {
     void this._load();
     void this._loadFacets();
+  }
+
+  /** Loads the list anew once a burst of changes, such as an archive sent in batches, is over. */
+  private _refreshSoon(): void {
+    window.clearTimeout(this._refreshTimer);
+    this._refreshTimer = window.setTimeout(() => this._refresh(), 300);
   }
 
   private _filterBar(localize: Localize): TemplateResult {
