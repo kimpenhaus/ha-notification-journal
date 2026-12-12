@@ -21,6 +21,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Install
+        id: install
         run: scripts/install-test-requirements.sh ${{ matrix.home-assistant }}
       - name: Lint
         if: matrix.home-assistant == 'pinned'
@@ -31,7 +32,7 @@ jobs:
           python -m pytest ${{ matrix.home-assistant == 'pinned'
           && '--cov --cov-report=term --cov-report=html --cov-report=markdown:coverage.md' || '' }}
       - name: Type check
-        if: "!cancelled()"
+        if: "!cancelled() && steps.install.outcome == 'success'"
         run: mypy
       - name: Coverage summary
         if: "!cancelled() && hashFiles('coverage.md') != ''"

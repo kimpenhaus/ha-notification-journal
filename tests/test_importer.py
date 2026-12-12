@@ -158,6 +158,24 @@ async def test_a_failing_event_is_skipped(recorder_mock, hass: HomeAssistant) ->
     assert [r.message for r in await _records(entry)] == ["After it"]
 
 
+async def test_an_entity_id_home_assistant_rejects_targets_nothing(
+    recorder_mock, hass: HomeAssistant, caplog: pytest.LogCaptureFixture
+) -> None:
+    # A live call is validated before its event; a recorded or hand-made one may hold what Home Assistant rejects.
+    hass.bus.async_fire(
+        EVENT_CALL_SERVICE,
+        {"domain": "notify", "service": "send_message", "service_data": {"message": "x", "entity_id": "not an id"}},
+        context=Context(),
+    )
+    _notify(hass, "mobile_app_phone", "After it", Context())
+    await async_wait_recording_done(hass)
+
+    entry = await _setup(hass)
+
+    assert [r.message for r in await _records(entry)] == ["After it"]
+    assert "could not be read" not in caplog.text
+
+
 async def test_a_newer_journal_stays_when_the_integration_is_removed(
     recorder_mock, hass: HomeAssistant, config_dir: Path
 ) -> None:

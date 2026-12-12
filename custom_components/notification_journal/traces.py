@@ -122,14 +122,13 @@ class RunWatcher:
             self._checking.pop(entity_id, None)
 
     async def _check_run(self, entity_id: str, run: TraceRun, waiting: _Waiting) -> None:
-        trace: dict[str, Any] | None
         try:
             # Home Assistant declares the trace's values as BaseTrace, but returns them as plain values.
             trace = cast(dict[str, Any], await async_get_trace(self._hass, *run))
         except KeyError:
-            trace = None
-        self._claim(waiting, _failed_steps((trace or {}).get("trace", {})))
-        if trace is None or trace.get("state") == "stopped":
+            trace = {}
+        self._claim(waiting, _failed_steps(trace.get("trace", {})))
+        if not trace or trace.get("state") == "stopped":
             self._drop(entity_id, run)
 
     def fail_untraced(
