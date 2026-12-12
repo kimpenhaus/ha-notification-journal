@@ -34,6 +34,3 @@ addopts = "-p no:respx"
 [tool.coverage.run]
 source = ["custom_components/notification_journal"]
 branch = true
-
-[tool.coverage.report]
-sort = "cover"
