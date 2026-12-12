@@ -300,7 +300,7 @@ async def ws_statistics(hass: HomeAssistant, connection: websocket_api.ActiveCon
     """Return the statistics of a day, week, month or year, offset periods back, in the caller's time zone.
 
     A week starts on first_weekday (Monday 0 to Sunday 6). Origins carry their current name, else the one stored with
-    their newest notification the caller sees; origins without a name of their own come without one.
+    their newest notification the user of the view sees; origins without a name of their own come without one.
     """
     if (scope := _store_and_scope(hass, connection, msg)) is None:
         return
