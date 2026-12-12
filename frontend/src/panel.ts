@@ -834,7 +834,8 @@ export class NotificationJournalPanel extends LitElement {
 
   /**
    * Counts the days just loaded by the notifications they hold: their count can be off, as after an archive in another
-   * window, which sends no event, and a day whose count its notifications do not reach would load again and again.
+   * window, which sends no event, and a day whose count does not match the notifications it holds would load again and
+   * again.
    */
   private _recount(span: string[]): void {
     const held = this._recordsByDay();
