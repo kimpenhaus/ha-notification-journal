@@ -18,6 +18,7 @@ from homeassistant.const import ATTR_ENTITY_ID, ATTR_NAME
 from homeassistant.core import CALLBACK_TYPE, Context, Event, EventStateChangedData, HomeAssistant, callback
 from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.helpers.trace import trace_get, trace_id_get
+from homeassistant.util.event_type import EventType
 from homeassistant.util.hass_dict import HassKey
 
 from .const import DOMAIN
@@ -25,7 +26,10 @@ from .models import OriginKind
 
 _LOGGER = logging.getLogger(__name__)
 
-STARTED = {"automation_triggered": OriginKind.AUTOMATION, "script_started": OriginKind.SCRIPT}
+STARTED: dict[EventType[Any] | str, OriginKind] = {
+    "automation_triggered": OriginKind.AUTOMATION,
+    "script_started": OriginKind.SCRIPT,
+}
 """The events Home Assistant fires in the context of a run as it starts, the kind of each."""
 ATTR_ITEM_ID = "item_id"
 ATTR_RUN_ID = "run_id"

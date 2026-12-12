@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import time
+from collections.abc import Mapping
 from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import datetime
+from typing import Any
 
 from homeassistant.components import persistent_notification
 from homeassistant.components.persistent_notification import Notification, UpdateType
@@ -143,5 +145,5 @@ class PersistentNotificationSource:
 
 
 @callback
-def _is_relevant(event_data: dict[str, str]) -> bool:
+def _is_relevant(event_data: Mapping[str, Any]) -> bool:
     return event_data.get("domain") in (PN_DOMAIN, NOTIFY_DOMAIN)

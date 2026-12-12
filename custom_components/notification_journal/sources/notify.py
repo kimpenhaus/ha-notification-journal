@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from collections import Counter, deque
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from contextvars import ContextVar
 from copy import deepcopy
 from dataclasses import dataclass
@@ -232,12 +232,12 @@ class NotifySource:
         )
         phones = None if phone_calls is None else [call.channel for call in phone_calls]
         group_calls = None if phones is not None else self._group_calls(service, channels, data)
-        one_group = group_calls is not None and (service != SEND_MESSAGE or len(channels) == 1)
+        one_group = group_calls if group_calls is not None and (service != SEND_MESSAGE or len(channels) == 1) else None
         members = (
             phones
             if phones is not None
-            else self._with_phones(list(group_calls.calls), service, data)
-            if one_group
+            else self._with_phones(list(one_group.calls), service, data)
+            if one_group is not None
             else None
         )
         # Several targets with a group among them still reach the phones it reaches.
@@ -287,7 +287,7 @@ class NotifySource:
         closes = self._close_tags(event, tags, withdraw=withdraw, record=record)
         record_id = record.id if record is not None else None
         attached, command_only = self._attached(
-            group_calls if one_group and record is not None else None,
+            one_group if record is not None else None,
             service,
             channels,
             data,
@@ -637,5 +637,5 @@ def _track(
 
 
 @callback
-def _is_notify(event_data: dict[str, Any]) -> bool:
+def _is_notify(event_data: Mapping[str, Any]) -> bool:
     return event_data.get("domain") == NOTIFY_DOMAIN

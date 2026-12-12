@@ -9,7 +9,7 @@ from dataclasses import replace
 from datetime import date, datetime, time, timedelta, tzinfo
 from typing import Any
 
-import voluptuous as vol
+import probatio as vol
 from homeassistant.auth.models import User
 from homeassistant.components import websocket_api
 from homeassistant.components.group.notify import add_defaults
@@ -19,6 +19,7 @@ from homeassistant.core import Context, HomeAssistant, State, callback
 from homeassistant.exceptions import Unauthorized
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
+from homeassistant.helpers.typing import VolDictType
 from homeassistant.util import dt as dt_util
 
 from .const import CONF_NON_ADMIN_VISIBILITY, DEFAULT_OPTIONS, DOMAIN, SIGNAL_CHANGED, Visibility
@@ -52,7 +53,7 @@ def async_register(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_send)
 
 
-FILTERS = {
+FILTERS: VolDictType = {
     vol.Optional("text"): cv.string,
     vol.Optional("channel"): cv.string,
     vol.Optional("origin"): cv.string,
@@ -89,7 +90,7 @@ def loaded_entry(hass: HomeAssistant) -> ConfigEntry | None:
 
 def non_admins_see_nothing(entry: ConfigEntry) -> bool:
     """Return whether users who are no administrators may see nothing of the journal."""
-    return {**DEFAULT_OPTIONS, **entry.options}[CONF_NON_ADMIN_VISIBILITY] == Visibility.NONE
+    return bool({**DEFAULT_OPTIONS, **entry.options}[CONF_NON_ADMIN_VISIBILITY] == Visibility.NONE)
 
 
 def scope_of(entry: ConfigEntry, user: User, context: Context | None = None) -> str | None:
@@ -277,9 +278,9 @@ async def ws_facets(hass: HomeAssistant, connection: websocket_api.ActiveConnect
     if (scope := _store_and_scope(hass, connection, msg)) is None:
         return
     store, user_id = scope
-    facets = await store.async_facets(user_id)
+    stored = await store.async_facets(user_id)
     names = OriginNames(hass)
-    origins = [{"id": o["id"], "name": names.name(o["id"], o["name"])} for o in facets["origins"]]
+    origins = [{"id": key, "name": names.name(key, name)} for key, name in stored.items()]
     origins.sort(key=lambda o: (o["name"] or o["id"] or "").casefold())
     connection.send_result(msg["id"], {"origins": origins})
 

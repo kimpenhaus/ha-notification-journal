@@ -21,7 +21,7 @@ ATTR_TAG = "tag"
 
 def timed_out(error: str | None) -> bool:
     """Whether an error is the Companion app's timeout waiting for its push server, which may have sent the push."""
-    return bool(error) and error.startswith(PUSH_TIMEOUT)
+    return error is not None and error.startswith(PUSH_TIMEOUT)
 
 
 ABSENT = "Referenced entities "

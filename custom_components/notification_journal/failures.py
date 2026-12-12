@@ -89,9 +89,9 @@ class _GroupFailureLog(logging.Handler):
         self._resolver = RecipientResolver(hass, excluded=excluded)
 
     def emit(self, record: logging.LogRecord) -> None:
-        if (found := GROUP_FAILURE.fullmatch(record.getMessage())) is None:
+        if (failure := GROUP_FAILURE.fullmatch(record.getMessage())) is None:
             return
-        member, group, error = found.groups()
+        member, group, error = failure.groups()
         # The group's own call, as the notify source left it where the group runs; else its latest recorded call.
         if (call := current_call.get()) is None or call.channel != group:
             call = next(
@@ -156,7 +156,7 @@ def _names(message: str, title: str | None) -> bool:
 
 def _named_phones(hass: HomeAssistant, phones: tuple[str, ...], message: str) -> list[str]:
     """Return the phones whose device a message names by the longest name that fits; several when they share it."""
-    titles = {phone: title for phone in phones if _names(message, title := _title(hass, phone))}
+    titles = {phone: title for phone in phones if (title := _title(hass, phone)) is not None and _names(message, title)}
     longest = max(map(len, titles.values()), default=0)
     return [phone for phone, title in titles.items() if len(title) == longest]
 

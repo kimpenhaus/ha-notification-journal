@@ -203,7 +203,7 @@ def _restate(db: sqlite3.Connection, where: str, *, before_10: bool) -> None:
     marked first, and every failed, partial and mixed row counts as failed, as it did then; from version 10 on, a group
     whose devices were each sent is sent, and a row counts by `counts_as`.
     """
-    uncounted = []
+    uncounted: list[tuple[str, int, str]] = []
     rows = db.execute(
         f"SELECT rowid, time, origin_key, status, error, unconfirmed, inner_calls, {USERS_OF_ROW} FROM notifications n "
         f"WHERE {where}"
@@ -297,7 +297,7 @@ def _migration_copy(database: Path) -> re.Pattern[str]:
 
 
 def _user_version(connection: sqlite3.Connection) -> int:
-    return connection.execute("PRAGMA user_version").fetchone()[0]
+    return int(connection.execute("PRAGMA user_version").fetchone()[0])
 
 
 def remove_database(path: str) -> None:
@@ -768,7 +768,7 @@ class NotificationStore:
         """Return the records of a source that are still open, as {source_ref: (record id, time)}."""
         return await self._read(self._open_records, source)
 
-    async def async_facets(self, user_id: str | None) -> dict[str, list[dict[str, str | None]]]:
+    async def async_facets(self, user_id: str | None) -> dict[str, str | None]:
         """Return the origins that sent notifications, by key, limited to a user's records if given.
 
         Each comes with the name stored with its newest notification (SQLite takes the bare column from the row of max).
@@ -828,7 +828,7 @@ class NotificationStore:
             if self._closing:
                 return
             self._resume.clear()
-            self._checkpointed = checkpointed = Future()
+            self._checkpointed = checkpointed = Future[None]()
         self._executor.submit(self._pause, checkpointed)
         await asyncio.wrap_future(checkpointed)
 
@@ -963,6 +963,7 @@ class NotificationStore:
                 raise
             _LOGGER.info("Migrated %s to schema version %s", self._path, step)
         connection.executescript(SCHEMA)
+        return False
 
     def _close(self) -> None:
         if self._connection is not None:
@@ -1186,8 +1187,8 @@ class NotificationStore:
                     if not _ended_at(after, close):
                         unlinked.add(before.id)
             later = self._later_end(close, phone)
-            wanted = close.record_id is not None and (unlinked or later is not None)
-            newer = self._get(close.record_id) if wanted else None
+            wanted = unlinked or later is not None
+            newer = self._get(close.record_id) if close.record_id is not None and wanted else None
             if newer is not None and unlinked & set(newer.replaces):
                 self._write_replaces(db, newer.id, [r for r in newer.replaces if r not in unlinked])
                 changed.append(newer.id)
@@ -1249,7 +1250,7 @@ class NotificationStore:
         )
         sent = answer.time.timestamp()
         newest = " ORDER BY time DESC, rowid DESC LIMIT 1"
-        row = None
+        row: tuple[int, str] | None = None
         if answer.user_id is not None:
             row = db.execute(
                 f"{offered} AND rowid IN (SELECT notification FROM notification_users WHERE user_id = ?){newest}",
@@ -1437,14 +1438,13 @@ class NotificationStore:
         )
         return dict(rows.fetchall())
 
-    def _facets(self, user_id: str | None) -> dict[str, list[dict[str, str | None]]]:
+    def _facets(self, user_id: str | None) -> dict[str, str | None]:
         keys = "SELECT DISTINCT origin_key AS key FROM notifications"
-        names = (
+        return (
             self._stored_names(f"{keys} WHERE {VISIBLE_TO_USER}", [user_id])
             if user_id
             else self._stored_names(keys, [])
         )
-        return {"origins": [{"id": key, "name": name} for key, name in names.items()]}
 
     def _statistics(
         self, user_id: str | None, current: tuple[float, float], compared: tuple[float, float]

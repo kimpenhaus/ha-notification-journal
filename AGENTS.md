@@ -15,6 +15,7 @@
 |------|---------|
 | Install tools | `python3 -m pip install -r requirements-dev.txt` |
 | Lint and format check (as in CI) | `ruff check . && ruff format --check .` |
+| Type check of the integration (as in CI) | `mypy` |
 | Tests (installs the frontend wheel the tests need) | `scripts/install-test-requirements.sh && python3 -m pytest` |
 | Test coverage of the integration (as in CI) | `scripts/install-test-requirements.sh && python3 -m pytest --cov --cov-report=html`, then open `htmlcov/index.html` |
 | Panel: type check, format check, build, unit tests with coverage (as in CI) | `cd frontend && npm ci && npm run check && npm run build && npm run coverage` |

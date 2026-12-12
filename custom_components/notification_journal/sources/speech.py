@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
 
 from homeassistant.const import ATTR_ENTITY_ID, EVENT_CALL_SERVICE
@@ -80,5 +81,5 @@ class SpeechSource:
 
 
 @callback
-def _is_speech(event_data: dict[str, Any]) -> bool:
+def _is_speech(event_data: Mapping[str, Any]) -> bool:
     return (event_data.get("domain"), event_data.get("service")) in SERVICES

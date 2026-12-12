@@ -25,6 +25,8 @@ jobs:
       - name: Lint
         if: matrix.home-assistant == 'pinned'
         run: ruff check . && ruff format --check .
+      - name: Type check
+        run: mypy
       - name: Tests
         id: tests
         run: >-

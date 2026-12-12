@@ -20,10 +20,10 @@ import asyncio
 import logging
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
-from typing import Any
+from typing import Any, cast
 
 from homeassistant.components.trace.util import async_get_trace
-from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
+from homeassistant.core import CALLBACK_TYPE, Event, EventStateChangedData, HomeAssistant, callback
 from homeassistant.helpers.event import async_track_state_change_event, async_track_time_interval
 from homeassistant.helpers.trace import trace_get
 from homeassistant.util import dt as dt_util
@@ -106,7 +106,7 @@ class RunWatcher:
             )
 
     @callback
-    def _state_changed(self, event: Event) -> None:
+    def _state_changed(self, event: Event[EventStateChangedData]) -> None:
         entity_id = event.data["entity_id"]
         self._due.add(entity_id)
         if entity_id not in self._checking:
@@ -122,8 +122,10 @@ class RunWatcher:
             self._checking.pop(entity_id, None)
 
     async def _check_run(self, entity_id: str, run: TraceRun, waiting: _Waiting) -> None:
+        trace: dict[str, Any] | None
         try:
-            trace = await async_get_trace(self._hass, *run)
+            # Home Assistant declares the trace's values as BaseTrace, but returns them as plain values.
+            trace = cast(dict[str, Any], await async_get_trace(self._hass, *run))
         except KeyError:
             trace = None
         self._claim(waiting, _failed_steps((trace or {}).get("trace", {})))
@@ -225,7 +227,7 @@ def _sent_by(records: list[NotificationRecord], params: dict[str, Any]) -> Notif
     A notification's channel is the action that sent it, except for notify.send_message, whose channel holds the
     notify entities it targets.
     """
-    domain, service = params.get("domain"), params.get("service")
+    domain, service = params.get("domain", ""), params.get("service", "")
     action = f"{domain}.{service}"
     field = TEXT_FIELDS.get(service, ATTR_MESSAGE) if domain == TELEGRAM_DOMAIN else ATTR_MESSAGE
     text = str((params.get("service_data") or {}).get(field) or "").strip()

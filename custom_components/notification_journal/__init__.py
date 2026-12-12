@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
+from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
-from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.dispatcher import async_dispatcher_send
@@ -69,7 +71,7 @@ class RuntimeData:
     store: NotificationStore
     counts: TodayCounts
     """Today's counts for the sensors."""
-    stop: list[CALLBACK_TYPE] = field(default_factory=list)
+    stop: list[Callable[[], object]] = field(default_factory=list)
     """What feeds the store: the sources, the import, the purge timer and the change forwarding, stopped before it
     closes."""
 
@@ -155,7 +157,7 @@ async def _import(
     entry: NotificationJournalConfigEntry,
     sources: list[EventSource],
     before: datetime,
-    options: dict,
+    options: dict[str, Any],
 ) -> None:
     """Import from the recorder once and purge; an import cut short starts over. Open panels reload once at the end."""
     store = entry.runtime_data.store
@@ -168,7 +170,7 @@ async def _import(
     )
 
 
-def _purge_limits(options: dict) -> tuple[int, int, int]:
+def _purge_limits(options: dict[str, Any]) -> tuple[int, int, int]:
     """Return how long and how many notifications are kept, and for how many years the counts."""
     return int(options[CONF_RETENTION_DAYS]), int(options[CONF_MAX_ENTRIES]), int(options[CONF_STATISTICS_YEARS])
 
@@ -177,8 +179,8 @@ def _start(
     hass: HomeAssistant,
     entry: NotificationJournalConfigEntry,
     store: NotificationStore,
-    stop: list[CALLBACK_TYPE],
-    options: dict,
+    stop: list[Callable[[], object]],
+    options: dict[str, Any],
 ) -> list[EventSource]:
     """Start the purge, the forwarding of changes to subscribers and the event sources; return the sources."""
     limits = _purge_limits(options)

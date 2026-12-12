@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
@@ -107,5 +108,5 @@ class TelegramSource:
 
 
 @callback
-def _is_telegram(event_data: dict[str, Any]) -> bool:
+def _is_telegram(event_data: Mapping[str, Any]) -> bool:
     return event_data.get("domain") == TELEGRAM_DOMAIN and event_data.get("service") in TEXT_FIELDS
