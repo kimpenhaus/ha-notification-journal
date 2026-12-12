@@ -185,11 +185,11 @@ async def test_archive_is_per_user(store: NotificationStore) -> None:
     store.add(_record("two", "b", [], age=timedelta(minutes=1)))
     await store.async_flush()
 
-    assert await store.async_set_archived(["one", "missing"], "anna", archived=True, visible_to=None) == 1
+    assert await store.async_set_archived(["one", "missing"], "anna", archived=True, visible_to=None) == ["one"]
     assert await _ids(store, archive_user_id="anna") == ["two"]
     assert await _ids(store, archive_user_id="anna", archived=True) == ["one"]
     assert await _ids(store, archive_user_id="ben") == ["two", "one"]
-    assert await store.async_set_archived(["one"], "anna", archived=False, visible_to=None) == 1
+    assert await store.async_set_archived(["one"], "anna", archived=False, visible_to=None) == ["one"]
     assert await _ids(store, archive_user_id="anna") == ["two", "one"]
 
 

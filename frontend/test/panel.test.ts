@@ -1,7 +1,7 @@
 import { afterEach, expect, test, vi } from "vitest";
 
 import "../src/panel";
-import type { Day, NotificationRecord } from "../src/types";
+import type { Day, NotificationRecord, RecordEvent } from "../src/types";
 import { record } from "./records";
 
 const DAY = 86_400_000;
@@ -16,9 +16,10 @@ interface Message {
   days?: boolean;
 }
 
-/** A made-up Home Assistant whose journal holds `records` and counts its days as `days` says. */
+/** A made-up Home Assistant whose journal holds `records` and counts its days as `days` says; `send` sends an event. */
 function home(records: NotificationRecord[], days: Day[]) {
   const lists: Message[] = [];
+  let received: (event: RecordEvent) => void = () => undefined;
   const connection = {
     sendMessagePromise: async (message: Message) => {
       await new Promise((resolve) => setTimeout(resolve, 1));
@@ -31,10 +32,13 @@ function home(records: NotificationRecord[], days: Day[]) {
       return {
         records: matching.slice(offset, offset + (message.limit ?? 50)),
         total: matching.length,
-        ...(message.days ? { days } : {}),
+        ...(message.days ? { days: days.map((known) => ({ ...known })) } : {}),
       };
     },
-    subscribeMessage: async () => async () => {},
+    subscribeMessage: async (callback: (event: RecordEvent) => void) => {
+      received = callback;
+      return async () => {};
+    },
     addEventListener() {},
     removeEventListener() {},
   };
@@ -46,7 +50,7 @@ function home(records: NotificationRecord[], days: Day[]) {
     config: { time_zone: "UTC" },
     states: {},
   };
-  return { hass, lists };
+  return { hass, lists, send: (event: RecordEvent) => received(event) };
 }
 
 function day(start: number, count: number): Day {
@@ -60,7 +64,7 @@ function day(start: number, count: number): Day {
 
 afterEach(() => document.body.replaceChildren());
 
-// A count can be off when a notification was archived or restored in another window, which sends no event.
+// A count can be off, as when what a day holds changed between reading its count and loading it.
 test.each([
   { counted: 3, held: 2 },
   { counted: 1, held: 2 },
@@ -92,4 +96,67 @@ test.each([
   // Long enough for a day that keeps reloading to ask again, as it did every few milliseconds.
   await new Promise((resolve) => setTimeout(resolve, 50));
   expect(lists.length - before).toBe(1);
+});
+
+/** The panel on the timeline of `records`, all of today, with what it shows and the cards it lists. */
+async function timeline(records: NotificationRecord[], days: Day[]) {
+  const made = home(records, days);
+  const panel = document.createElement("notification-journal-panel") as HTMLElement & { hass: unknown };
+  panel.hass = made.hass;
+  document.body.append(panel);
+  const root = panel.shadowRoot!;
+  const shown = () =>
+    [...root.querySelectorAll<HTMLElement>("notification-journal-record")].map((card) => card.dataset.id);
+  const counts = () =>
+    [...root.querySelectorAll("button.section.day")].map((header) => header.querySelector(".group-count")?.textContent);
+  const count = () => counts()[0];
+  return { ...made, shown, count, counts };
+}
+
+test("notifications archived in another window leave the list with their day's count", async () => {
+  const at = (offset: number) => new Date(TODAY + offset).toISOString();
+  const today = [record({ id: "b", time: at(2000) }), record({ id: "a", time: at(1000) })];
+  const { send, shown, count } = await timeline(today, [day(TODAY, 2)]);
+  await vi.waitFor(() => expect(shown()).toEqual(["b", "a"]));
+
+  send({ change: "archived", record_ids: ["b"] });
+
+  await vi.waitFor(() => expect(shown()).toEqual(["a"]));
+  expect(count()).toBe("1");
+});
+
+test("a notification archived in another window from a day not loaded leaves that day's count", async () => {
+  const at = (offset: number) => new Date(TODAY + offset).toISOString();
+  // A first page full of today, so yesterday's notification is not loaded.
+  const today = Array.from({ length: 50 }, (_, index) => record({ id: `t${index}`, time: at(60_000 - index * 1000) }));
+  const yesterday = record({ id: "y", time: at(1000 - DAY) });
+  const records = [...today, yesterday];
+  const days = [day(TODAY, 50), day(TODAY - DAY, 1)];
+  const { send, shown, counts } = await timeline(records, days);
+  await vi.waitFor(() => expect(shown()).toHaveLength(50));
+  expect(counts()).toEqual(["50", "1"]);
+
+  records.splice(0, 1);
+  records.pop();
+  days.splice(0, 2, day(TODAY, 49));
+  send({ change: "archived", record_ids: ["t0", "y"] });
+
+  await vi.waitFor(() => expect(counts()).toEqual(["49"]));
+  expect(shown()).not.toContain("t0");
+});
+
+test("notifications restored in another window load into the list", async () => {
+  const at = (offset: number) => new Date(TODAY + offset).toISOString();
+  const restored = record({ id: "b", time: at(2000) });
+  const records = [record({ id: "a", time: at(1000) })];
+  const days = [day(TODAY, 1)];
+  const { send, shown, count } = await timeline(records, days);
+  await vi.waitFor(() => expect(shown()).toEqual(["a"]));
+
+  records.unshift(restored);
+  days[0] = day(TODAY, 2);
+  send({ change: "restored", record_ids: ["b"] });
+
+  await vi.waitFor(() => expect(shown()).toEqual(["b", "a"]));
+  expect(count()).toBe("2");
 });

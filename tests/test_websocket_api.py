@@ -345,6 +345,46 @@ async def test_archive_changes_only_the_callers_view(
     assert (await _call(reader, type=f"{DOMAIN}/list"))["result"]["total"] == 2
 
 
+async def test_archiving_reaches_the_users_other_windows_only(
+    hass: HomeAssistant,
+    hass_ws_client: WebSocketGenerator,
+    hass_admin_user: User,
+    hass_read_only_user: User,
+    hass_read_only_access_token: str,
+) -> None:
+    runtime = await _setup(hass)
+    await _fill(runtime, hass_admin_user, hass_read_only_user)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    reader = await hass_ws_client(hass, hass_read_only_access_token)
+    other_window = await hass_ws_client(hass, hass_read_only_access_token)
+    admin = await hass_ws_client(hass)
+    for client in (reader, other_window, admin):
+        assert (await _call(client, type=f"{DOMAIN}/subscribe"))["success"]
+
+    async def archive(**msg) -> list[dict[str, Any]]:
+        """What the archiving window receives, in order: its own event before the answer, which its panel relies on."""
+        await reader.send_json_auto_id({"type": f"{DOMAIN}/archive", **msg})
+        received = [await reader.receive_json()]
+        while received[-1]["type"] != "result":
+            received.append(await reader.receive_json())
+        return [message.get("event", message.get("result")) for message in received]
+
+    # The reader may not see "admin", and archives "family" twice: only what changed is sent.
+    archived = {"change": "archived", "record_ids": ["family"]}
+    assert await archive(record_ids=["family", "admin"]) == [archived, {"changed": 1}]
+    assert await archive(record_ids=["family"]) == [{"changed": 0}]
+    restored = {"change": "restored", "record_ids": ["family"]}
+    assert await archive(record_ids=["family"], archived=False) == [restored, {"changed": 1}]
+
+    assert (await other_window.receive_json())["event"] == archived
+    assert (await other_window.receive_json())["event"] == restored
+    runtime.store.add(_record("later", "Later", [_person(hass_admin_user, "Anna")]))
+    await runtime.store.async_flush()
+    await hass.async_block_till_done(wait_background_tasks=True)
+    event = (await admin.receive_json())["event"]
+    assert (event["change"], event["record"]["id"]) == ("added", "later")
+
+
 async def test_subscription_survives_a_reload_of_the_entry(
     hass: HomeAssistant, hass_ws_client: WebSocketGenerator, hass_admin_user: User
 ) -> None:

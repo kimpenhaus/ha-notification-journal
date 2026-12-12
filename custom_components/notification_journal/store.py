@@ -707,8 +707,9 @@ class NotificationStore:
 
     async def async_set_archived(
         self, record_ids: list[str], user_id: str, *, archived: bool, visible_to: str | None
-    ) -> int:
-        """Archive records for one user, or restore them; only records visible_to that user count, if given."""
+    ) -> list[str]:
+        """Archive records for one user, or restore them; only records visible_to that user count, if given. Return the
+        IDs of those that changed."""
         return await self._run(self._set_archived, record_ids, user_id, archived, visible_to)
 
     async def async_delete(self, record_id: str) -> bool:
@@ -1311,27 +1312,30 @@ class NotificationStore:
             ),
         )
 
-    def _set_archived(self, record_ids: list[str], user_id: str, archived: bool, visible_to: str | None) -> int:
+    def _set_archived(self, record_ids: list[str], user_id: str, archived: bool, visible_to: str | None) -> list[str]:
         db = self._db()
         marks = _marks(record_ids)
         scope = f" AND {VISIBLE_TO_USER}" if visible_to else ""
         rows = db.execute(
-            f"SELECT rowid FROM notifications WHERE id IN ({marks}){scope}",
+            f"SELECT rowid, id FROM notifications WHERE id IN ({marks}){scope}",
             [*record_ids, *([visible_to] if visible_to else [])],
         ).fetchall()
+        now = dt_util.utcnow().timestamp()
+        changed = []
         with db:
-            if archived:
-                now = dt_util.utcnow().timestamp()
-                cursor = db.executemany(
-                    "INSERT OR IGNORE INTO notification_archive (notification, user_id, time) VALUES (?, ?, ?)",
-                    [(rowid, user_id, now) for (rowid,) in rows],
-                )
-            else:
-                cursor = db.executemany(
-                    "DELETE FROM notification_archive WHERE notification = ? AND user_id = ?",
-                    [(rowid, user_id) for (rowid,) in rows],
-                )
-        return cursor.rowcount
+            for rowid, record_id in rows:
+                if archived:
+                    cursor = db.execute(
+                        "INSERT OR IGNORE INTO notification_archive (notification, user_id, time) VALUES (?, ?, ?)",
+                        (rowid, user_id, now),
+                    )
+                else:
+                    cursor = db.execute(
+                        "DELETE FROM notification_archive WHERE notification = ? AND user_id = ?", (rowid, user_id)
+                    )
+                if cursor.rowcount:
+                    changed.append(record_id)
+        return changed
 
     def _delete(self, record_id: str) -> bool:
         db = self._db()

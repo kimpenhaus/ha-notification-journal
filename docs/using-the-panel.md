@@ -113,7 +113,7 @@ Archiving moves notifications out of your view, as in Home Assistant's own lists
 2. Tap the cards to archive, or the circle beside a day for all of its notifications.
 3. Choose *Archive …*, which names how many you picked.
 
-The tab *Archive* shows them again, where *Select* and *Restore …* bring them back.
+The tab *Archive* shows them again, where *Select* and *Restore …* bring them back. The panel shows the change at once in your other open windows and on your other devices.
 
 > [!NOTE]
 > The archive is per person: others keep seeing what you archived.
