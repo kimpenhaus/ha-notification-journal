@@ -583,6 +583,70 @@ async def test_user_sees_no_webhook_id_of_a_phone(
     )
 
 
+async def test_a_user_sees_not_who_sent_what_replaced_their_notification(
+    hass: HomeAssistant,
+    hass_ws_client: WebSocketGenerator,
+    hass_admin_user: User,
+    hass_read_only_user: User,
+    hass_read_only_access_token: str,
+) -> None:
+    runtime = await _setup(hass)
+    anna, ben = _person(hass_admin_user, "Anna"), _person(hass_read_only_user, "Ben")
+    ended = dt_util.utcnow()
+    # The newer call with the same tag went to Anna's phone only, so Ben cannot see it.
+    runtime.store.add(
+        _record(
+            "door",
+            "Door open",
+            [],
+            group="notify.family",
+            channel="notify.family",
+            data={"data": {"tag": "door"}},
+            status=Status.REPLACED,
+            status_time=ended,
+            status_by=GARAGE,
+            age=timedelta(minutes=2),
+            inner_calls=[
+                Call("notify.phone_anna", [anna], "c1", ended=Status.REPLACED, ended_time=ended, ended_by=GARAGE),
+                Call("notify.phone_ben", [ben], "c1", ended=Status.REPLACED, ended_time=ended, ended_by=GARAGE),
+            ],
+        )
+    )
+    # The bell is everyone's, and so is who dismissed a notification there.
+    bell = Recipient(kind=RecipientKind.EVERYONE, id="persistent_notification", name="Notifications")
+    anna_dismissed = Origin(kind=OriginKind.USER, name="Anna", user_id=hass_admin_user.id)
+    runtime.store.add(
+        replace(
+            _record("bell", "Update available", [bell], status=Status.DISMISSED, status_time=ended),
+            source="persistent_notification",
+            status_by=anna_dismissed,
+        )
+    )
+    await runtime.store.async_flush()
+
+    async def by(client) -> dict[str, Any]:
+        listed = (await _call(client, type=f"{DOMAIN}/list"))["result"]["records"]
+        got = (await _call(client, type=f"{DOMAIN}/get", record_id="door"))["result"]
+        door = next(record for record in listed if record["id"] == "door")
+        assert got["status_by"] == door["status_by"]
+        bell = next(record for record in listed if record["id"] == "bell")
+        # When it ended stays for everyone who sees it.
+        assert door["status_time"] == ended.isoformat()
+        assert [call["ended_time"] for call in door["inner_calls"]] == [ended.isoformat()] * 2
+        return {
+            "door": (door["status_by"], [call["ended_by"] for call in door["inner_calls"]]),
+            "bell": bell["status_by"]["name"],
+        }
+
+    garage = (await by(await hass_ws_client(hass)))["door"]
+    assert garage[0]["name"] == "Garage door"
+    assert [call["name"] for call in garage[1]] == ["Garage door", "Garage door"]
+    assert await by(await hass_ws_client(hass, hass_read_only_access_token)) == {
+        "door": (None, [None, None]),
+        "bell": "Anna",
+    }
+
+
 async def test_each_device_carries_its_state(
     hass: HomeAssistant, hass_ws_client: WebSocketGenerator, hass_admin_user: User, hass_read_only_user: User
 ) -> None:

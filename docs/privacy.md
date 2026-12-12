@@ -7,7 +7,7 @@ Everything stays in your Home Assistant. This page lists who sees what, what the
 | Who | Sees |
 |-----|------|
 | Administrators | Everything, and everyone's answers to buttons. |
-| Everybody else | The notifications sent to them, the bell and spoken announcements, and their own answers to buttons. Telegram chats belong to no Home Assistant user, so only administrators see those. The data and errors of a notification are shown without the webhook IDs of the phones, which the Companion app's own notify action (usually `notify.notify`) uses as its `target`: with one, another user could act as that phone's user. |
+| Everybody else | The notifications sent to them, the bell and spoken announcements, and their own answers to buttons. Telegram chats belong to no Home Assistant user, so only administrators see those. The data and errors of a notification are shown without the webhook IDs of the phones, which the Companion app's own notify action (usually `notify.notify`) uses as its `target`: with one, another user could act as that phone's user. When a newer notification with the same tag replaced or withdrew one of theirs, they see when, but not which automation, script or user sent the newer one, as it may have gone to others only. |
 
 With the option *Access* set to nothing, the panel is for administrators only (see [Configuration](configuration.md)). Archiving changes only your own view; others keep seeing what you archived.
 
