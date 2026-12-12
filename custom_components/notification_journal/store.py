@@ -771,7 +771,7 @@ class NotificationStore:
     async def async_origin_names(self, user_id: str | None) -> dict[str, str | None]:
         """Return the origins that sent notifications, by key, limited to a user's records if given.
 
-        Each comes with the name stored with its newest notification (SQLite takes the bare column from the row of max).
+        Each comes with the name stored with its newest notification.
         """
         return await self._read(self._origin_names, user_id)
 
