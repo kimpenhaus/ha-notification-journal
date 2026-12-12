@@ -227,7 +227,7 @@ def _sent_by(records: list[NotificationRecord], params: dict[str, Any]) -> Notif
     A notification's channel is the action that sent it, except for notify.send_message, whose channel holds the
     notify entities it targets.
     """
-    domain, service = params.get("domain", ""), params.get("service", "")
+    domain, service = params.get("domain"), params.get("service", "")
     action = f"{domain}.{service}"
     field = TEXT_FIELDS.get(service, ATTR_MESSAGE) if domain == TELEGRAM_DOMAIN else ATTR_MESSAGE
     text = str((params.get("service_data") or {}).get(field) or "").strip()

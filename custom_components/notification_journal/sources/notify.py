@@ -232,7 +232,7 @@ class NotifySource:
         )
         phones = None if phone_calls is None else [call.channel for call in phone_calls]
         group_calls = None if phones is not None else self._group_calls(service, channels, data)
-        one_group = group_calls if group_calls is not None and (service != SEND_MESSAGE or len(channels) == 1) else None
+        one_group = group_calls if service != SEND_MESSAGE or len(channels) == 1 else None
         members = (
             phones
             if phones is not None

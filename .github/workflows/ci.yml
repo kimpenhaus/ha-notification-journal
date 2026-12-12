@@ -25,13 +25,14 @@ jobs:
       - name: Lint
         if: matrix.home-assistant == 'pinned'
         run: ruff check . && ruff format --check .
-      - name: Type check
-        run: mypy
       - name: Tests
         id: tests
         run: >-
           python -m pytest ${{ matrix.home-assistant == 'pinned'
           && '--cov --cov-report=term --cov-report=html --cov-report=markdown:coverage.md' || '' }}
+      - name: Type check
+        if: "!cancelled()"
+        run: mypy
       - name: Coverage summary
         if: "!cancelled() && hashFiles('coverage.md') != ''"
         run: cat coverage.md >> "$GITHUB_STEP_SUMMARY"
