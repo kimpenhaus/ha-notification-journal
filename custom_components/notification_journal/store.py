@@ -396,7 +396,7 @@ class CountedRows:
     kept_since: float | None
     """When the oldest notification still kept was sent."""
     names: dict[str, str | None]
-    """The name stored with the newest notification of each origin in rows, where one is kept."""
+    """The name stored with the newest notification of each origin in rows that the user sees, where one is kept."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -771,7 +771,7 @@ class NotificationStore:
     async def async_origin_names(self, user_id: str | None) -> dict[str, str | None]:
         """Return the origins that sent notifications, by key, limited to a user's records if given.
 
-        Each comes with the name stored with its newest notification.
+        Each comes with the name stored with its newest of those notifications.
         """
         return await self._read(self._origin_names, user_id)
 
@@ -1428,23 +1428,23 @@ class NotificationStore:
                 self._apply(db, record, difference(counts_of(record), {}))
             db.execute("DELETE FROM notifications WHERE json_extract(origin, '$.imported')")
 
-    def _stored_names(self, keys: str, params: list[Any]) -> dict[str, str | None]:
-        """Return the name stored with the newest notification of each origin key the query `keys` selects."""
+    def _stored_names(self, keys: str, params: list[Any], user_id: str | None) -> dict[str, str | None]:
+        """Return the name stored with the newest notification of each origin key the query `keys` selects, of the
+        notifications a user sees if given."""
+        scope, scope_params = (f" AND {VISIBLE_TO_USER}", [user_id]) if user_id else ("", [])
         rows = self._db().execute(
             f"""SELECT k.key, (SELECT json_extract(origin, '$.name') FROM notifications
-                                WHERE origin_key = k.key ORDER BY time DESC LIMIT 1)
+                                WHERE origin_key = k.key{scope} ORDER BY time DESC, rowid DESC LIMIT 1)
                 FROM ({keys}) k""",
-            params,
+            [*scope_params, *params],
         )
         return dict(rows.fetchall())
 
     def _origin_names(self, user_id: str | None) -> dict[str, str | None]:
         keys = "SELECT DISTINCT origin_key AS key FROM notifications"
-        return (
-            self._stored_names(f"{keys} WHERE {VISIBLE_TO_USER}", [user_id])
-            if user_id
-            else self._stored_names(keys, [])
-        )
+        if user_id:
+            return self._stored_names(f"{keys} WHERE {VISIBLE_TO_USER}", [user_id], user_id)
+        return self._stored_names(keys, [], None)
 
     def _statistics(
         self, user_id: str | None, current: tuple[float, float], compared: tuple[float, float]
@@ -1471,7 +1471,7 @@ class NotificationStore:
             oldest=db.execute(f"SELECT min(slot) FROM notification_counts WHERE {view}", users).fetchone()[0],
             counting_since=db.execute("SELECT min(slot) FROM notification_counts").fetchone()[0],
             kept_since=db.execute("SELECT min(time) FROM notifications").fetchone()[0],
-            names=self._stored_names("SELECT value AS key FROM json_each(?)", [json.dumps(keys)]),
+            names=self._stored_names("SELECT value AS key FROM json_each(?)", [json.dumps(keys)], user_id),
         )
 
     def _counts_since(self, slot: int) -> Counts:
