@@ -8,7 +8,14 @@ from collections import Counter
 
 import pytest
 
-OUTCOMES = {"failed": "failed", "error": "failed", "xfailed": "expected", "passed": "passed", "xpassed": "passed"}
+OUTCOMES = {
+    "failed": "failed",
+    "error": "failed",
+    "xfailed": "expected",
+    "passed": "passed",
+    "xpassed": "passed",
+    "skipped": "skipped",
+}
 """What each outcome pytest reports counts as, the first that a test has in this order deciding."""
 
 
@@ -36,10 +43,10 @@ def pytest_terminal_summary(terminalreporter: pytest.TerminalReporter) -> None:
         return
     tests: dict[str, str] = {}
     failed_files: set[str] = set()
-    for outcome in [*OUTCOMES, "skipped"]:
+    for outcome, counts_as in OUTCOMES.items():
         for report in terminalreporter.stats.get(outcome, []):
             if isinstance(report, pytest.TestReport):
-                tests.setdefault(report.nodeid, OUTCOMES.get(outcome, "skipped"))
+                tests.setdefault(report.nodeid, counts_as)
             elif outcome == "error":
                 failed_files.add(_file(report.nodeid))
     failed_files |= {_file(nodeid) for nodeid, outcome in tests.items() if outcome == "failed"}

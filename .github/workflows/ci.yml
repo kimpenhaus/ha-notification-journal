@@ -40,7 +40,7 @@ jobs:
         working-directory: custom_components/notification_journal
         run: |
           test -f ../../.coverage || exit 0
-          table="$(coverage report --rcfile=../../pyproject.toml --data-file=../../.coverage)"
+          table="$(coverage report --rcfile=../../pyproject.toml --data-file=../../.coverage --ignore-errors)"
           { printf '\n### Coverage\n\n```text\n'; printf '%s\n' "$table"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - name: Upload the coverage report
         if: "!cancelled() && matrix.home-assistant == 'pinned' && steps.tests.outcome != 'skipped'"
