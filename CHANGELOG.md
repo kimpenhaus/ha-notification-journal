@@ -1,5 +1,42 @@
 # Changelog
 
+## [0.8.0](https://github.com/kimpenhaus/ha-notification-journal/compare/v0.7.0...v0.8.0) (2026-12-12)
+
+
+### ⚠ BREAKING CHANGES
+
+* **store:** rename partly failed to mixed ([#256](https://github.com/kimpenhaus/ha-notification-journal/issues/256))
+
+### New
+
+* **deps:** require home assistant 2026.12 ([#253](https://github.com/kimpenhaus/ha-notification-journal/issues/253)) ([5e7c736](https://github.com/kimpenhaus/ha-notification-journal/commit/5e7c7369c40c21bc2f55548653b9751ee0ed6a9e))
+* **failures:** mark timed-out pushes unconfirmed ([#201](https://github.com/kimpenhaus/ha-notification-journal/issues/201)) ([214a181](https://github.com/kimpenhaus/ha-notification-journal/commit/214a181c73c165015074caf9051fcc8ce284f3b0))
+* **i18n:** add Italian ([ab1a9b4](https://github.com/kimpenhaus/ha-notification-journal/commit/ab1a9b46c69fa5cfa2afbd5e6d65b3e3c671ffe6))
+* **panel:** show device states and link tags ([#267](https://github.com/kimpenhaus/ha-notification-journal/issues/267)) ([c7fe264](https://github.com/kimpenhaus/ha-notification-journal/commit/c7fe264bb89a2796bbbad9eaf8252d3c9be0ab6e)), closes [#246](https://github.com/kimpenhaus/ha-notification-journal/issues/246) [#207](https://github.com/kimpenhaus/ha-notification-journal/issues/207) [#247](https://github.com/kimpenhaus/ha-notification-journal/issues/247)
+* **panel:** show each status as an icon ([#257](https://github.com/kimpenhaus/ha-notification-journal/issues/257)) ([627bf8a](https://github.com/kimpenhaus/ha-notification-journal/commit/627bf8a6f3d92b5ee05be8c22ea708502d829bf5))
+* **store:** rename partly failed to mixed ([#256](https://github.com/kimpenhaus/ha-notification-journal/issues/256)) ([b0f8122](https://github.com/kimpenhaus/ha-notification-journal/commit/b0f8122fd35d1fba4514e5b12deff4b61518b362))
+
+
+### Fixed
+
+* **origin:** credit the automation that sent it ([#172](https://github.com/kimpenhaus/ha-notification-journal/issues/172)) ([d35ef9d](https://github.com/kimpenhaus/ha-notification-journal/commit/d35ef9d7169a9285ee25a0c12f4e2b22a8898807))
+* **origin:** name automations without an id ([#270](https://github.com/kimpenhaus/ha-notification-journal/issues/270)) ([fc2f8eb](https://github.com/kimpenhaus/ha-notification-journal/commit/fc2f8ebdd8f3629fa3ae04e9c57307c8d270553c))
+* **panel:** hide phone webhook IDs from users ([#251](https://github.com/kimpenhaus/ha-notification-journal/issues/251)) ([9efb7d4](https://github.com/kimpenhaus/ha-notification-journal/commit/9efb7d47f6443739b0f17467c75d95faa22f159a))
+* **panel:** stop reloading a day counted wrong ([#294](https://github.com/kimpenhaus/ha-notification-journal/issues/294)) ([f82ac95](https://github.com/kimpenhaus/ha-notification-journal/commit/f82ac95c100c29b21948c2c9cc7ff21d491017c4))
+* **sources:** act on each phone a tag reaches ([#264](https://github.com/kimpenhaus/ha-notification-journal/issues/264)) ([8cbeae5](https://github.com/kimpenhaus/ha-notification-journal/commit/8cbeae55b4182960d316d34fee728833ef723b11))
+* **sources:** fail named entities that are absent ([#261](https://github.com/kimpenhaus/ha-notification-journal/issues/261)) ([41095a3](https://github.com/kimpenhaus/ha-notification-journal/commit/41095a386e5601ef26b021dcd4b5c7209e346836))
+* **sources:** leave out only excluded targets ([#226](https://github.com/kimpenhaus/ha-notification-journal/issues/226)) ([89846ff](https://github.com/kimpenhaus/ha-notification-journal/commit/89846ffaf0bbf78d56bd5959d7b2a77851530fba))
+* **sources:** match calls that arrive after they ran ([#184](https://github.com/kimpenhaus/ha-notification-journal/issues/184)) ([023dc44](https://github.com/kimpenhaus/ha-notification-journal/commit/023dc44d6e8e4c556d907533fa1ac79c76a727dc))
+* **sources:** match each group member call once ([#222](https://github.com/kimpenhaus/ha-notification-journal/issues/222)) ([072556c](https://github.com/kimpenhaus/ha-notification-journal/commit/072556c05b676903ae4814b7fc24ddd0602c1cf3)), closes [#204](https://github.com/kimpenhaus/ha-notification-journal/issues/204)
+* **sources:** read targets as home assistant does ([#260](https://github.com/kimpenhaus/ha-notification-journal/issues/260)) ([94cdb11](https://github.com/kimpenhaus/ha-notification-journal/commit/94cdb11569ac74e72c6accbe176415d23f743b5e))
+* **sources:** record every call a notify group makes ([#262](https://github.com/kimpenhaus/ha-notification-journal/issues/262)) ([026e9b2](https://github.com/kimpenhaus/ha-notification-journal/commit/026e9b2b1e571ecf2ebf008497a156997e3f5493))
+* **sources:** record notify.notify for every phone ([#220](https://github.com/kimpenhaus/ha-notification-journal/issues/220)) ([874b36e](https://github.com/kimpenhaus/ha-notification-journal/commit/874b36e89085f8fd6ddbe9314c3aa9fd95a23d31)), closes [#203](https://github.com/kimpenhaus/ha-notification-journal/issues/203)
+* **store:** give each device its own state ([#258](https://github.com/kimpenhaus/ha-notification-journal/issues/258)) ([856072d](https://github.com/kimpenhaus/ha-notification-journal/commit/856072d03d8ed0eda1f57ecdfe6e704af78a0d2d))
+* **store:** harden the pause during a backup ([#277](https://github.com/kimpenhaus/ha-notification-journal/issues/277)) ([054a773](https://github.com/kimpenhaus/ha-notification-journal/commit/054a773d308960f41af473570c0660bbe1ee55ff))
+* **store:** keep what a later tag call ended ([#274](https://github.com/kimpenhaus/ha-notification-journal/issues/274)) ([a836ab5](https://github.com/kimpenhaus/ha-notification-journal/commit/a836ab5e88b38e72f6a0aff8bf71cfcd71ac5600))
+* **store:** name origins as the user sees them ([#289](https://github.com/kimpenhaus/ha-notification-journal/issues/289)) ([acc1eac](https://github.com/kimpenhaus/ha-notification-journal/commit/acc1eac31b3faece89dfdd5d0bb7a644b873e7bb))
+* **store:** read during a backup ([#276](https://github.com/kimpenhaus/ha-notification-journal/issues/276)) ([494816b](https://github.com/kimpenhaus/ha-notification-journal/commit/494816b927d5f10e6d6fca362b6bed0085e0cdaf))
+
 ## [0.7.0](https://github.com/kimpenhaus/ha-notification-journal/compare/v0.6.0...v0.7.0) (2026-11-29)
 
 
