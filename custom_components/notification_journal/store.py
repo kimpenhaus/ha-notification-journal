@@ -1431,7 +1431,7 @@ class NotificationStore:
     def _stored_names(self, keys: str, params: list[Any], user_id: str | None) -> dict[str, str | None]:
         """Return the name stored with the newest notification of each origin key the query `keys` selects, of the
         notifications a user sees if given."""
-        scope, scope_params = (f" AND {VISIBLE_TO_USER}", [user_id]) if user_id else ("", [])
+        scope, scope_params = (f" AND {VISIBLE_TO_USER}", [user_id]) if user_id is not None else ("", [])
         rows = self._db().execute(
             f"""SELECT k.key, (SELECT json_extract(origin, '$.name') FROM notifications
                                 WHERE origin_key = k.key{scope} ORDER BY time DESC, rowid DESC LIMIT 1)
@@ -1442,7 +1442,7 @@ class NotificationStore:
 
     def _origin_names(self, user_id: str | None) -> dict[str, str | None]:
         keys = "SELECT DISTINCT origin_key AS key FROM notifications"
-        if user_id:
+        if user_id is not None:
             return self._stored_names(f"{keys} WHERE {VISIBLE_TO_USER}", [user_id], user_id)
         return self._stored_names(keys, [], None)
 
