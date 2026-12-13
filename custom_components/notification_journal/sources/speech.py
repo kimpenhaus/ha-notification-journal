@@ -10,7 +10,7 @@ from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers import target
 
 from ..models import RecipientKind
-from ..recipients import entity_group_members, entity_recipient
+from ..recipients import entity_group_leaves, entity_recipient
 from ..store import NotificationStore
 from . import ATTR_MESSAGE, TARGET_KEYS, Listener, as_list, new_record
 
@@ -52,7 +52,7 @@ class SpeechSource:
             targets = {key: data[key] for key in TARGET_KEYS if key in data}
             ignored = {ATTR_MESSAGE, *TARGET_KEYS}
         speakers = self._speakers(targets, SERVICES[(domain, service)])
-        if not speakers or self._excluded.intersection({channel, *speakers}):
+        if not speakers or channel in self._excluded:
             return
         extra = {key: value for key, value in data.items() if key not in ignored}
         recipients = [entity_recipient(self._hass, entity_id, RecipientKind.SPEAKER) for entity_id in speakers]
@@ -63,21 +63,11 @@ class SpeechSource:
         )
 
     def _speakers(self, targets: dict[str, Any], domain: str) -> list[str]:
-        """Return the players or satellites a call reaches: areas, devices and labels resolved, groups expanded."""
+        """Return the players or satellites a call reaches: areas, devices and labels resolved, groups expanded; those
+        under *Do not record* left out, a group with what it alone reaches."""
         selected = target.async_extract_referenced_entity_ids(self._hass, target.TargetSelection(targets))
-        pending = sorted(selected.referenced | selected.indirectly_referenced)
-        seen: set[str] = set()
-        found: list[str] = []
-        while pending:
-            entity_id = pending.pop(0)
-            if entity_id in seen:
-                continue
-            seen.add(entity_id)
-            if (members := entity_group_members(self._hass, entity_id)) is not None:
-                pending.extend(members)
-            elif entity_id.startswith(f"{domain}."):
-                found.append(entity_id)
-        return found
+        reached = sorted(selected.referenced | selected.indirectly_referenced)
+        return [e for e in entity_group_leaves(self._hass, reached, self._excluded) if e.startswith(f"{domain}.")]
 
 
 @callback

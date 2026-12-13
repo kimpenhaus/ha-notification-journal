@@ -1,6 +1,7 @@
 """The made-up home the tests of what notify calls record run in, with Home Assistant's own notify, notify groups,
 group entities and target resolution. Stood in for: the Companion app (it needs a phone), another integration's
-action (the pager), the notify entities (on a test integration) and the old-style group (a state)."""
+action (the pager), the notify entities (on a test integration), the old-style group (a state), and the speakers, the
+speaker group and the Telegram bot with its actions."""
 
 import logging
 from collections.abc import Callable, Mapping, Sequence
@@ -8,7 +9,7 @@ from types import SimpleNamespace
 from typing import Any
 
 from homeassistant.components.notify import NotifyEntity
-from homeassistant.config_entries import ConfigEntry, ConfigFlow
+from homeassistant.config_entries import ConfigEntry, ConfigFlow, ConfigSubentryData
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.exceptions import HomeAssistantError
@@ -68,6 +69,17 @@ GROUP_ENTITIES = {
 """The notify group entities and their members."""
 OLD_GROUPS = {"group.screens": ["notify.kitchen_display", "light.hall"]}
 """The old-style groups and their members."""
+SPEAKERS = {
+    "media_player.kitchen": None,
+    "media_player.living_room": None,
+    "assist_satellite.hall": "Upstairs",
+    "assist_satellite.office": "Upstairs",
+}
+"""The media players and voice satellites, with their area."""
+SPEAKER_GROUPS = {"media_player.downstairs": ["media_player.kitchen", "media_player.living_room"]}
+"""The speaker groups and their members."""
+CHATS = {"notify.telegram_alex": ("Alex", 1001), "notify.telegram_sam": ("Sam", 1002)}
+"""The Telegram bot's chats: the notify entity of each, with its name and chat ID."""
 FAILED = "Error sending notification to {}"
 TIMEOUT = "Timeout sending notification to {}"
 
@@ -225,6 +237,44 @@ async def async_setup_home(
     for entity_id, members in OLD_GROUPS.items():
         hass.states.async_set(entity_id, "on", {"entity_id": members})
     await hass.async_block_till_done()
+
+
+def setup_speakers_and_chats(hass: HomeAssistant) -> None:
+    """The speakers, the speaker group and the Telegram bot with its chats, which the examples of the page get; apart
+    from `async_setup_home`, as the chats' notify entities would be among `entity_id: all` of the combinations."""
+    for action in ("tts.speak", "assist_satellite.announce"):
+        hass.services.async_register(*action.split("."), lambda call: None)
+    for entity_id, area in SPEAKERS.items():
+        domain, object_id = entity_id.split(".")
+        entry = er.async_get(hass).async_get_or_create(domain, "test", object_id, suggested_object_id=object_id)
+        if area:
+            area_id = (ar.async_get(hass).async_get_area_by_name(area) or ar.async_get(hass).async_create(area)).id
+            er.async_get(hass).async_update_entity(entry.entity_id, area_id=area_id)
+        hass.states.async_set(entity_id, "idle")
+    for entity_id, members in SPEAKER_GROUPS.items():
+        hass.states.async_set(entity_id, "idle", {"entity_id": members})
+    hass.services.async_register("telegram_bot", "send_message", lambda call: None)
+    bot = MockConfigEntry(
+        domain="telegram_bot",
+        subentries_data=[
+            ConfigSubentryData(
+                data={"chat_id": chat_id}, subentry_type="allowed_chat_ids", title=name, unique_id=str(chat_id)
+            )
+            for name, chat_id in CHATS.values()
+        ],
+    )
+    bot.add_to_hass(hass)
+    chats = {subentry.data["chat_id"]: subentry.subentry_id for subentry in bot.subentries.values()}
+    for entity_id, (name, chat_id) in CHATS.items():
+        er.async_get(hass).async_get_or_create(
+            "notify",
+            "telegram_bot",
+            f"bot_{chat_id}",
+            config_entry=bot,
+            config_subentry_id=chats[chat_id],
+            suggested_object_id=entity_id.removeprefix("notify."),
+        )
+        hass.states.async_set(entity_id, "unknown", {"friendly_name": name})
 
 
 async def async_setup_journal(hass: HomeAssistant, skipped: Sequence[str] = ()) -> RuntimeData:

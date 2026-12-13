@@ -57,8 +57,8 @@ class TelegramSource:
         if not message:
             return
         channel = f"{TELEGRAM_DOMAIN}.{service}"
-        chats = self._chats(data)
-        if not chats or self._excluded.intersection({channel, *(chat.id for chat in chats)}):
+        chats = [chat for chat in self._chats(data) if chat.id not in self._excluded]
+        if not chats or channel in self._excluded:
             return
         ignored = {text_field, ATTR_TITLE, ATTR_CHAT_ID, ATTR_CONFIG_ENTRY_ID, *TARGET_KEYS}
         extra = {key: value for key, value in data.items() if key not in ignored}
