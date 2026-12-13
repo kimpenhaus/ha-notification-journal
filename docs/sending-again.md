@@ -60,12 +60,7 @@ The status filter on *Failed*: a group notification that reached one phone and n
 3. Choose *Next*: it shows what each recipient receives.
 4. Choose *Send to … recipients*.
 
-Sending a notification again to a phone and a kitchen speaker, with what each recipient receives:
-
-<picture>
-  <source media="(prefers-color-scheme: light)" srcset="screenshots/send-default-light.png">
-  <img src="screenshots/send-default-dark.png" alt="Send to dialog" width="720">
-</picture>
+Every recipient stands in the section of its kind (*Companion app*, *Notification services*, …), which says what it receives:
 
 | Recipient | Receives |
 |-----------|----------|
@@ -78,6 +73,26 @@ Sending a notification again to a phone and a kitchen speaker, with what each re
 - A command to the Companion app (`clear_notification`, `request_location_update` and the like) is not sent again.
 - All recipients are sent to at once. When some fail, the dialog keeps only those, with their errors, to try again.
 - Every send is recorded like *Send again*, except to a recipient the journal does not record (*Do not record* in the [configuration](configuration.md)).
+
+### Groups
+
+A notify group or notify group entity lists the recipients it sends to below it, and the groups within it with theirs; those recipients also stand in their own section.
+
+- Below a group, a recipient that receives something other than the group's section says what it receives when picked on its own, as a phone below a notify group does for a notification that went through the Companion app.
+- Choosing a group ticks its recipients and greys them out, wherever they stand: they get it through the group and cannot be picked on their own as well. One picked before is no longer picked.
+- *Search recipients* shows a recipient it finds with the groups above it, and a group it finds with all below it.
+- When the notification went through a group that still exists, *Original* marks the group, not the recipients it sends to; a recipient that has left the group since is marked on its own, and once the group is gone, its recipients are.
+- The Companion app's own action (usually `notify.notify`) is not listed: pick the phones. Below a notify group that sends to it, the phones it reaches from there stand in its place, and a notification it sent marks the phones it reached.
+
+Sending a notification again to a notify group and a kitchen speaker; the group's phones are ticked and greyed out in *Companion app* and below the group, where they say what they receive:
+
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="screenshots/send-default-light.png">
+  <img src="screenshots/send-default-dark.png" alt="Send to dialog with a notify group chosen" width="720">
+</picture>
+
+> [!NOTE]
+> A recipient in two groups you choose gets the notification from each.
 
 ---
 

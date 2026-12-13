@@ -12,7 +12,7 @@ from pytest_homeassistant.common import MockConfigEntry
 from pytest_homeassistant.typing import WebSocketGenerator
 
 from custom_components.notification_journal import RuntimeData, send
-from custom_components.notification_journal.const import DEFAULT_OPTIONS, DOMAIN
+from custom_components.notification_journal.const import CONF_EXCLUDED_CHANNELS, DEFAULT_OPTIONS, DOMAIN
 from custom_components.notification_journal.models import NotificationRecord, OriginKind, Status
 from custom_components.notification_journal.store import Query
 
@@ -32,12 +32,12 @@ def _service(hass: HomeAssistant, domain: str, name: str, error: str | None = No
     return received
 
 
-async def _setup(hass: HomeAssistant) -> RuntimeData:
+async def _setup(hass: HomeAssistant, **options: object) -> RuntimeData:
     hass.states.async_set("notify.kitchen_display", "unknown", {"friendly_name": "Kitchen display"})
     hass.states.async_set("media_player.kitchen", "idle", {"friendly_name": "Kitchen speaker"})
     hass.states.async_set("assist_satellite.office", "idle", {"friendly_name": "Office satellite"})
     hass.states.async_set("tts.cloud", "unknown", {"friendly_name": "Cloud"})
-    entry = MockConfigEntry(domain=DOMAIN, options=DEFAULT_OPTIONS)
+    entry = MockConfigEntry(domain=DOMAIN, options={**DEFAULT_OPTIONS, **options})
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done(wait_background_tasks=True)
@@ -199,7 +199,9 @@ async def test_the_targets_are_listed_by_kind(hass: HomeAssistant, hass_ws_clien
 
     assert result["same_medium"] is False
     assert result["notify_entity"] == [{"entity_id": "notify.kitchen_display", "name": "Kitchen display"}]
-    assert result["notify_action"] == [{"service": "mobile_app_anna", "name": "mobile_app_anna", "companion": True}]
+    assert result["notify_action"] == [
+        {"service": "mobile_app_anna", "name": "mobile_app_anna", "companion": True, "broadcast": False}
+    ]
     assert result["engines"] == [{"entity_id": "tts.cloud", "name": "Cloud"}]
     assert result["speak"] == [{"entity_id": "media_player.kitchen", "name": "Kitchen speaker"}]
     assert result["announce"] == [{"entity_id": "assist_satellite.office", "name": "Office satellite"}]
@@ -235,8 +237,8 @@ async def test_a_phone_is_listed_once_by_its_companion_action_named_like_its_dev
         result = (await client.receive_json())["result"]
 
     assert result["notify_action"] == [
-        {"service": "mobile_app_anna", "name": "Anna's phone", "companion": True},
-        {"service": "mobile_app_ben", "name": "Ben's phone", "companion": True},
+        {"service": "mobile_app_anna", "name": "Anna's phone", "companion": True, "broadcast": False},
+        {"service": "mobile_app_ben", "name": "Ben's phone", "companion": True, "broadcast": False},
     ]
     assert result["notify_entity"] == [{"entity_id": "notify.kitchen_display", "name": "Kitchen display"}]
 
@@ -289,6 +291,313 @@ async def test_a_group_counts_as_original_without_its_members(
     result = (await client.receive_json())["result"]
 
     assert result["original"] == ["notify_action family"]
+
+
+async def test_a_group_entity_counts_as_original_without_its_members(
+    hass: HomeAssistant, hass_ws_client: WebSocketGenerator
+) -> None:
+    _service(hass, "notify", "send_message")
+    runtime = await _setup(hass)
+    for entity_id, name in (("notify.anna", "Anna's phone"), ("notify.ben", "Ben's phone")):
+        hass.states.async_set(entity_id, "unknown", {"friendly_name": name})
+    hass.states.async_set(
+        "notify.family", "unknown", {"friendly_name": "Family", "entity_id": ["notify.anna", "notify.ben"]}
+    )
+    everyone = {"friendly_name": "Everyone", "entity_id": ["notify.family", "notify.kitchen_display"]}
+    hass.states.async_set("notify.everyone", "unknown", everyone)
+    for entity_ids in (
+        ["notify.family"],
+        ["notify.family", "notify.kitchen_display"],
+        ["notify.everyone", "notify.family"],
+    ):
+        await hass.services.async_call(
+            "notify", "send_message", {"message": "Dinner", "entity_id": entity_ids}, blocking=True
+        )
+    alone, among_others, with_its_parent = await _records(hass, runtime)
+    client = await hass_ws_client(hass)
+
+    async def original(record: NotificationRecord) -> list[str]:
+        await client.send_json_auto_id({"type": f"{DOMAIN}/targets", "record_id": record.id})
+        return (await client.receive_json())["result"]["original"]
+
+    assert await original(alone) == ["notify_entity notify.family"]
+    assert await original(among_others) == ["notify_entity notify.family", "notify_entity notify.kitchen_display"]
+    assert await original(with_its_parent) == ["notify_entity notify.everyone"]
+    # Once the group entity is gone, its members count instead.
+    hass.states.async_remove("notify.family")
+    assert await original(among_others) == [
+        "notify_entity notify.anna",
+        "notify_entity notify.ben",
+        "notify_entity notify.kitchen_display",
+    ]
+
+
+async def test_a_target_not_recorded_still_counts_as_original(
+    hass: HomeAssistant, hass_ws_client: WebSocketGenerator
+) -> None:
+    _service(hass, "notify", "send_message")
+    runtime = await _setup(hass, **{CONF_EXCLUDED_CHANNELS: ["notify.kitchen_display"]})
+    for entity_id, name in (("notify.anna", "Anna's phone"), ("notify.ben", "Ben's phone")):
+        hass.states.async_set(entity_id, "unknown", {"friendly_name": name})
+    data = {"message": "Dinner", "entity_id": ["notify.anna", "notify.ben", "notify.kitchen_display"]}
+    await hass.services.async_call("notify", "send_message", data, blocking=True)
+    [dinner] = await _records(hass, runtime)
+    client = await hass_ws_client(hass)
+
+    await client.send_json_auto_id({"type": f"{DOMAIN}/targets", "record_id": dinner.id})
+    result = (await client.receive_json())["result"]
+
+    assert result["original"] == [
+        "notify_entity notify.anna",
+        "notify_entity notify.ben",
+        "notify_entity notify.kitchen_display",
+    ]
+
+
+async def test_each_group_lists_the_targets_it_sends_to(
+    hass: HomeAssistant, hass_ws_client: WebSocketGenerator
+) -> None:
+    _service(hass, "notify", "mobile_app_anna")
+    _service(hass, "notify", "mobile_app_ben")
+    _service(hass, "notify", "send_message")
+    groups = [
+        {
+            "platform": "group",
+            "name": "family",
+            "services": [{"action": "mobile_app_anna"}, {"action": "mobile_app_ben"}],
+        },
+        {
+            "platform": "group",
+            "name": "everyone",
+            "services": [
+                {"action": "family"},
+                {"action": "send_message", "data": {"entity_id": "notify.kitchen_display"}},
+            ],
+        },
+    ]
+    assert await async_setup_component(hass, "notify", {"notify": groups})
+    await hass.async_block_till_done()
+    await _setup(hass)
+    anna = MockConfigEntry(domain="mobile_app", title="Anna's phone", data={"device_id": "phone-1"})
+    anna.add_to_hass(hass)
+    er.async_get(hass).async_get_or_create(
+        "notify", "mobile_app", "phone-1", config_entry=anna, suggested_object_id="anna"
+    )
+    hass.states.async_set("notify.anna", "unknown", {"friendly_name": "Anna's phone"})
+    upstairs = {"friendly_name": "Upstairs", "entity_id": ["notify.anna", "notify.kitchen_display", "notify.gone"]}
+    hass.states.async_set("notify.upstairs", "unknown", upstairs)
+    client = await hass_ws_client(hass)
+
+    with (
+        patch.object(send, "companion_channels", return_value=COMPANION),
+        patch.object(
+            send, "mobile_app_entry", side_effect=lambda _, service: anna if service == "mobile_app_anna" else None
+        ),
+    ):
+        await client.send_json_auto_id({"type": f"{DOMAIN}/targets"})
+        result = (await client.receive_json())["result"]
+
+    assert result["members"] == {
+        "notify_action everyone": ["notify_action family", "notify_entity notify.kitchen_display"],
+        "notify_action family": ["notify_action mobile_app_anna", "notify_action mobile_app_ben"],
+        "notify_entity notify.upstairs": ["notify_action mobile_app_anna", "notify_entity notify.kitchen_display"],
+    }
+
+
+async def _targets(client, record_id: str | None = None) -> dict:
+    await client.send_json_auto_id({"type": f"{DOMAIN}/targets", **({"record_id": record_id} if record_id else {})})
+    return (await client.receive_json())["result"]
+
+
+def _phones(hass: HomeAssistant) -> None:
+    """Anna's and Ben's phones with the Companion app, and its own action notify that sends to them."""
+    _service(hass, "notify", "mobile_app_anna")
+    _service(hass, "notify", "mobile_app_ben")
+    _service(hass, "notify", "notify")
+    hass.data.setdefault("notify_services", {}).setdefault("mobile_app", []).append(
+        SimpleNamespace(
+            registered_targets={"mobile_app_anna": "webhook-anna", "mobile_app_ben": "webhook-ben"},
+            _service_name="notify",
+        )
+    )
+
+
+async def test_the_companion_apps_own_action_counts_as_the_phones_it_reached(
+    hass: HomeAssistant, hass_ws_client: WebSocketGenerator
+) -> None:
+    _phones(hass)
+    groups = [
+        {"platform": "group", "name": "all_phones", "services": [{"action": "notify"}]},
+        {
+            "platform": "group",
+            "name": "annas",
+            "services": [{"action": "notify", "data": {"target": ["webhook-anna"]}}],
+        },
+    ]
+    assert await async_setup_component(hass, "notify", {"notify": groups})
+    await hass.async_block_till_done()
+    runtime = await _setup(hass)
+    data = {"message": "Door open", "data": {"tag": "door"}}
+    await hass.services.async_call("notify", "notify", data, blocking=True)
+    await hass.services.async_call("notify", "notify", {**data, "target": ["webhook-anna"]}, blocking=True)
+    await hass.services.async_call("notify", "all_phones", data, blocking=True)
+    to_all, to_anna, through_group = await _records(hass, runtime)
+    client = await hass_ws_client(hass)
+
+    everyone = await _targets(client, to_all.id)
+    anna = await _targets(client, to_anna.id)
+    group_call = await _targets(client, through_group.id)
+
+    phones = ["notify_action mobile_app_anna", "notify_action mobile_app_ben"]
+    assert {"service": "notify", "name": "notify", "companion": False, "broadcast": True} in everyone["notify_action"]
+    assert everyone["members"] == {"notify_action all_phones": phones, "notify_action annas": phones[:1]}
+    assert anna["members"] == everyone["members"]
+    assert (everyone["original"], anna["original"]) == (phones, phones[:1])
+    assert group_call["original"] == ["notify_action all_phones"]
+
+
+async def test_the_phones_a_companion_broadcast_reached_stay_original_when_phones_change(
+    hass: HomeAssistant, hass_ws_client: WebSocketGenerator
+) -> None:
+    _phones(hass)
+    runtime = await _setup(hass)
+    await hass.services.async_call("notify", "notify", {"message": "Door open"}, blocking=True)
+    await hass.services.async_call(
+        "notify", "notify", {"message": "Door open", "target": "webhook-anna"}, blocking=True
+    )
+    to_all, to_anna = await _records(hass, runtime)
+    hass.services.async_remove("notify", "mobile_app_anna")
+    _service(hass, "notify", "mobile_app_carl")
+    [broadcast] = hass.data["notify_services"]["mobile_app"]
+    broadcast.registered_targets = {"mobile_app_ben": "webhook-ben", "mobile_app_carl": "webhook-carl"}
+    client = await hass_ws_client(hass)
+
+    assert (await _targets(client, to_all.id))["original"] == ["notify_action mobile_app_ben"]
+    assert (await _targets(client, to_anna.id))["original"] == []
+
+
+async def test_a_member_counts_as_what_its_group_names_while_it_is_a_target(
+    hass: HomeAssistant, hass_ws_client: WebSocketGenerator
+) -> None:
+    _service(hass, "notify", "mobile_app_anna")
+    _service(hass, "notify", "send_message")
+    _service(hass, "notify", "kitchen")
+    members = [
+        {"action": "kitchen"},
+        {"action": "send_message", "data": {"entity_id": ["notify.anna", "notify.hallway", "notify.cellar"]}},
+    ]
+    group = {"platform": "group", "name": "family", "services": members}
+    assert await async_setup_component(hass, "notify", {"notify": [group]})
+    await hass.async_block_till_done()
+    await _setup(hass)
+    anna = MockConfigEntry(domain="mobile_app", title="Anna's phone", data={"device_id": "phone-1"})
+    anna.add_to_hass(hass)
+    er.async_get(hass).async_get_or_create(
+        "notify", "mobile_app", "phone-1", config_entry=anna, suggested_object_id="anna"
+    )
+    hass.states.async_set("notify.anna", "unknown", {"friendly_name": "Anna's phone"})
+    hass.states.async_set("notify.kitchen", "unknown", {"friendly_name": "Kitchen"})
+    hass.states.async_set("notify.hallway", "unavailable", {"friendly_name": "Hallway"})
+    hass.services.async_remove("notify", "kitchen")
+    client = await hass_ws_client(hass)
+
+    with (
+        patch.object(send, "companion_channels", return_value=COMPANION),
+        patch.object(
+            send, "mobile_app_entry", side_effect=lambda _, service: anna if service == "mobile_app_anna" else None
+        ),
+    ):
+        result = await _targets(client)
+
+    # The action kitchen is gone, not the entity of that name; the hallway is unavailable, the cellar unknown.
+    assert result["members"] == {"notify_action family": ["notify_action mobile_app_anna"]}
+
+
+async def test_a_group_within_a_group_counts_as_original_through_the_outer_one(
+    hass: HomeAssistant, hass_ws_client: WebSocketGenerator
+) -> None:
+    _service(hass, "notify", "phone_anna")
+    _service(hass, "notify", "phone_ben")
+    groups = [
+        {"platform": "group", "name": "family", "services": [{"action": "phone_anna"}]},
+        {"platform": "group", "name": "everyone", "services": [{"action": "family"}, {"action": "phone_ben"}]},
+    ]
+    assert await async_setup_component(hass, "notify", {"notify": groups})
+    await hass.async_block_till_done()
+    runtime = await _setup(hass)
+    await hass.services.async_call("notify", "everyone", {"message": "Dinner"}, blocking=True)
+    [dinner] = await _records(hass, runtime)
+
+    result = await _targets(await hass_ws_client(hass), dinner.id)
+
+    assert result["original"] == ["notify_action everyone"]
+
+
+async def test_a_member_that_left_its_group_counts_as_original_on_its_own(
+    hass: HomeAssistant, hass_ws_client: WebSocketGenerator
+) -> None:
+    _service(hass, "notify", "send_message")
+    runtime = await _setup(hass)
+    for entity_id, name in (("notify.anna", "Anna's phone"), ("notify.ben", "Ben's phone")):
+        hass.states.async_set(entity_id, "unknown", {"friendly_name": name})
+    family = {"friendly_name": "Family", "entity_id": ["notify.anna", "notify.ben"]}
+    hass.states.async_set("notify.family", "unknown", family)
+    await hass.services.async_call(
+        "notify", "send_message", {"message": "Dinner", "entity_id": "notify.family"}, blocking=True
+    )
+    [dinner] = await _records(hass, runtime)
+    hass.states.async_set("notify.family", "unknown", {**family, "entity_id": ["notify.anna"]})
+
+    result = await _targets(await hass_ws_client(hass), dinner.id)
+
+    assert result["original"] == ["notify_entity notify.ben", "notify_entity notify.family"]
+
+
+async def test_of_groups_that_send_to_each_other_the_first_by_key_counts_as_original(
+    hass: HomeAssistant, hass_ws_client: WebSocketGenerator
+) -> None:
+    _service(hass, "notify", "send_message")
+    runtime = await _setup(hass)
+    hass.states.async_set(
+        "notify.upstairs", "unknown", {"friendly_name": "Upstairs", "entity_id": ["notify.downstairs"]}
+    )
+    downstairs = {"friendly_name": "Downstairs", "entity_id": ["notify.upstairs", "notify.kitchen_display"]}
+    hass.states.async_set("notify.downstairs", "unknown", downstairs)
+    data = {"message": "Dinner", "entity_id": ["notify.upstairs", "notify.downstairs"]}
+    await hass.services.async_call("notify", "send_message", data, blocking=True)
+    [dinner] = await _records(hass, runtime)
+
+    result = await _targets(await hass_ws_client(hass), dinner.id)
+
+    assert result["original"] == ["notify_entity notify.downstairs"]
+    assert result["members"] == {
+        "notify_entity notify.downstairs": ["notify_entity notify.upstairs", "notify_entity notify.kitchen_display"],
+        "notify_entity notify.upstairs": ["notify_entity notify.downstairs"],
+    }
+
+
+async def test_a_legacy_group_and_a_group_entity_of_one_name_keep_their_own_members(
+    hass: HomeAssistant, hass_ws_client: WebSocketGenerator
+) -> None:
+    _service(hass, "notify", "phone_anna")
+    _service(hass, "notify", "send_message")
+    group = {"platform": "group", "name": "family", "services": [{"action": "phone_anna"}]}
+    assert await async_setup_component(hass, "notify", {"notify": [group]})
+    await hass.async_block_till_done()
+    runtime = await _setup(hass)
+    hass.states.async_set(
+        "notify.family", "unknown", {"friendly_name": "Family", "entity_id": ["notify.kitchen_display"]}
+    )
+    await hass.services.async_call("notify", "family", {"message": "Dinner"}, blocking=True)
+    [dinner] = await _records(hass, runtime)
+
+    result = await _targets(await hass_ws_client(hass), dinner.id)
+
+    assert result["members"] == {
+        "notify_action family": ["notify_action phone_anna"],
+        "notify_entity notify.family": ["notify_entity notify.kitchen_display"],
+    }
+    assert result["original"] == ["notify_action family", "notify_entity notify.family"]
 
 
 async def test_the_members_count_once_their_group_is_gone(

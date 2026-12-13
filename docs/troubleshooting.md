@@ -45,6 +45,10 @@ The phone removes a notification by itself, after its `timeout`, when it is tapp
 
 The journal follows a tag only on the Companion app's phones, and only where the newer notification arrived: a phone the newer call failed for still shows the earlier one. Other notify services show no tags and keep their state, so a notification that also reached one is *By device* once its phones are replaced. See [Tags](how-it-records.md#tags) for every rule.
 
+## *Send to …* does not list `notify.notify`
+
+The Companion app's own action sends to every phone, so the dialog lists the phones instead: pick them, or a notify group that sends to it, which shows them below it. See [Groups](sending-again.md#groups).
+
 ## The origin shows as unknown
 
 What the first setup imports from the recorder shows as unknown when an integration sent it; see [Import from the recorder](how-it-records.md#import-from-the-recorder).
