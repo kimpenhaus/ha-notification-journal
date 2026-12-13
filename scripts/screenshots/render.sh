@@ -1,6 +1,6 @@
 #!/bin/sh
 # Renders, in headless Chromium, the screenshots of the README and the user docs and the repository's social preview
-# from made-up data, and the data model of DEVELOPMENT.md; needs Docker and a built panel, also for the data model alone.
+# from made-up data, and the data model of docs/development/database.md; needs Docker and a built panel, also for the data model alone.
 # Names given (`render.sh send statistics`) render only the pictures whose names start with them; the pictures are
 # listed in shots.mjs.
 set -eu
