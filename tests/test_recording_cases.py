@@ -16,6 +16,7 @@ from custom_components.notification_journal.failures import MOBILE_APP_LOGGER
 from custom_components.notification_journal.models import DEVICE_RANK, Call, NotificationRecord, RecipientKind, Status
 
 from .home import (
+    CHATS,
     FAILED,
     PHONES,
     TAG,
@@ -28,6 +29,7 @@ from .home import (
     device_name,
     ending,
     recipient_name,
+    setup_speakers_and_chats,
 )
 
 ROOT = Path(__file__).parent.parent
@@ -36,6 +38,9 @@ NONE = "\N{EN DASH}"
 NOT_RECORDED = "not recorded"
 DESCRIBING = ("Reaches", "Alex's phone shows", "Sam's phone shows")
 CARD = ("Channel", "Under the group", "Recipients", "Status")
+SPOKEN_CARD = ("Channel", "Recipients", "Status")
+"""The card of a spoken announcement or Telegram message, which has no group."""
+CARDS = (CARD, SPOKEN_CARD)
 NOTIFICATIONS = tuple(f"{nth} notification" for nth in ("First", "Second", "Third"))
 """The columns of a tag table, from the first to the last notification of its examples."""
 PANEL_TEXTS = json.loads((ROOT / "frontend" / "src" / "translations" / "en.json").read_text(encoding="utf-8"))
@@ -64,10 +69,10 @@ def _notifications(columns: list[str]) -> tuple[str, ...]:
 
 
 def _examples() -> list[Example]:
-    """The examples of the page's tables. A table is an example table by its last columns: `CARD`, one row a call
-    and its notification, or the first of `NOTIFICATIONS`, one row a call and what every notification of the example
-    shows after it. A row starting with `then` is a later call of the example above; the other columns, apart from
-    `DESCRIBING`, name the example."""
+    """The examples of the page's tables. A table is an example table by its last columns: `CARD` or `SPOKEN_CARD`,
+    one row a call and its notification, or the first of `NOTIFICATIONS`, one row a call and what every notification
+    of the example shows after it. A row starting with `then` is a later call of the example above; the other columns,
+    apart from `DESCRIBING`, name the example."""
     examples: list[Example] = []
     columns: list[str] | None = None
     for line in DOC.read_text(encoding="utf-8").splitlines():
@@ -75,20 +80,20 @@ def _examples() -> list[Example]:
             columns = None
         elif columns is None:
             columns = _cells(line)
-            results = CARD if tuple(columns[-len(CARD) :]) == CARD else _notifications(columns)
+            results = next((card for card in CARDS if tuple(columns[-len(card) :]) == card), _notifications(columns))
             if not results:
                 assert not {*CARD[:3], *NOTIFICATIONS} & {*columns}, f"an example table this test does not read: {line}"
                 columns = []
         elif columns and not line.startswith("|-"):
             row = dict(zip(columns, _cells(line), strict=True))
-            tags = results != CARD
+            tags = results not in CARDS
             name = " \N{MIDDLE DOT} ".join(
                 row[column] for column in columns[: -len(results)] if column not in DESCRIBING
             )
             if tags:
                 shown = [(row[column],) for column in results if row[column] not in (NONE, NOT_RECORDED)]
             else:
-                shown = [] if row["Channel"] == NOT_RECORDED else [tuple(row[column] for column in CARD)]
+                shown = [] if row["Channel"] == NOT_RECORDED else [tuple(row.get(column, NONE) for column in CARD)]
             if name.startswith("then "):
                 earlier = examples.pop()
                 if not tags:
@@ -150,6 +155,20 @@ def _send_message(
 
         return run
     return partial(async_action, action="notify.send_message", **target)
+
+
+def _speak(*players: str) -> Step:
+    return partial(async_action, action="tts.speak", entity_id="tts.home", media_player_entity_id=list(players))
+
+
+def _announce(*satellites: str, area: str | None = None) -> Step:
+    target = {"area": area} if area else {"entity_id": list(satellites)}
+    return partial(async_action, action="assist_satellite.announce", **target)
+
+
+def _telegram(*chats: str, by_id: bool = False) -> Step:
+    target = {"chat_id": [CHATS[chat][1] for chat in chats]} if by_id else {"entity_id": list(chats)}
+    return partial(async_action, action="telegram_bot.send_message", **target)
 
 
 def _tapped(service: str) -> Step:
@@ -305,6 +324,34 @@ CASES = {
     ),
     "`notify.notify` · an error for Sam's phone, Alex taps the button": Case(
         _tapped("notify"), failing={SAMS_PHONE: FAILED}
+    ),
+    # Spoken announcements and Telegram
+    "`tts.speak` on `media_player.kitchen` and `media_player.living_room` · the living room": Case(
+        _speak("media_player.kitchen", "media_player.living_room"), skipped=["media_player.living_room"]
+    ),
+    "`tts.speak` on `media_player.downstairs` · the living room": Case(
+        _speak("media_player.downstairs"), skipped=["media_player.living_room"]
+    ),
+    "`tts.speak` on `media_player.downstairs` · the group": Case(
+        _speak("media_player.downstairs"), skipped=["media_player.downstairs"]
+    ),
+    "`tts.speak` on `media_player.kitchen` · the kitchen": Case(
+        _speak("media_player.kitchen"), skipped=["media_player.kitchen"]
+    ),
+    "`assist_satellite.announce` on `assist_satellite.hall` and `assist_satellite.office` · the office": Case(
+        _announce("assist_satellite.hall", "assist_satellite.office"), skipped=["assist_satellite.office"]
+    ),
+    "`assist_satellite.announce` on the area *Upstairs* · the office": Case(
+        _announce(area="Upstairs"), skipped=["assist_satellite.office"]
+    ),
+    "`telegram_bot.send_message` to `notify.telegram_alex` and `notify.telegram_sam` · Sam's chat": Case(
+        _telegram("notify.telegram_alex", "notify.telegram_sam"), skipped=["notify.telegram_sam"]
+    ),
+    "`telegram_bot.send_message` to the chat IDs of Alex and Sam · Sam's chat": Case(
+        _telegram("notify.telegram_alex", "notify.telegram_sam", by_id=True), skipped=["notify.telegram_sam"]
+    ),
+    "`telegram_bot.send_message` to `notify.telegram_sam` · Sam's chat": Case(
+        _telegram("notify.telegram_sam"), skipped=["notify.telegram_sam"]
     ),
     # Tags
     "`notify.family` with *Door open* / then `notify.mobile_app_alex` with *Door closed*": Case(
@@ -466,6 +513,7 @@ def test_every_example_is_run_and_every_case_documented() -> None:
 async def test_the_example_records_what_the_table_says(hass: HomeAssistant, example: str) -> None:
     case, documented = CASES[example], DOCUMENTED[example]
     await async_setup_home(hass, unavailable=case.unavailable, failing=case.failing)
+    setup_speakers_and_chats(hass)
     runtime = await async_setup_journal(hass, case.skipped)
 
     for row, (step, expected) in enumerate(zip(case.steps, documented.after, strict=True), start=1):

@@ -119,8 +119,8 @@ def entity_group_members(hass: HomeAssistant, entity_id: str) -> list[str] | Non
 
 
 def entity_group_leaves(hass: HomeAssistant, entity_ids: Iterable[str], excluded: Iterable[str] = ()) -> list[str]:
-    """The entities, each notify group entity replaced by its members, nested ones too, each once and in order; those
-    in `excluded` left out with what they reach."""
+    """The entities, each group entity (a notify group, a speaker group) replaced by its members, nested ones too, each
+    once and in order; those in `excluded` left out with what they reach."""
     found: list[str] = []
     pending, seen = list(reversed(list(entity_ids))), set(excluded)
     while pending:

@@ -8,8 +8,8 @@ Notification Journal records what your home sends as it goes out, without changi
 |--------|-----------------|
 | **Notify actions** | The Companion app, notify groups, notify entities and every other notify integration; what the Companion app speaks on Android (`message: TTS`) with the spoken text. Each call is recorded by the rules under [Notify calls](#notify-calls). |
 | **The bell** | Home Assistant's own notifications under the bell in the sidebar (discovered devices, failed logins, `persistent_notification.create`), including when and by whom they were dismissed. |
-| **Spoken announcements** | Announcements with text: `tts.speak` on media players and `assist_satellite.announce` on voice satellites. |
-| **Telegram** | Messages, captioned photos, videos and files, and polls sent with the Telegram bot's own actions, named after the chats. |
+| **Spoken announcements** | Announcements with text: `tts.speak` on media players and `assist_satellite.announce` on voice satellites; see [Spoken announcements and Telegram](#spoken-announcements-and-telegram). |
+| **Telegram** | Messages, captioned photos, videos and files, and polls sent with the Telegram bot's own actions, named after the chats; see [Spoken announcements and Telegram](#spoken-announcements-and-telegram). |
 
 Each source can be turned off in the [configuration](configuration.md); *Do not record* skips single channels of any source.
 
@@ -226,6 +226,26 @@ The same through a group, where only the push to Sam's phone fails:
 | then `notify.family` with *Door closed*, its error for Sam's phone reported later | *Door closed* | *Door open* | Alex, Sam: *Replaced* | Alex, Sam: *Sent* | – |
 | then `notify.family` with *Door locked* | *Door locked* | *Door locked* | Alex, Sam: *Replaced* | Alex, Sam: *Replaced* | Alex, Sam: *Sent* |
 | then the error of *Door closed* is reported | *Door locked* | *Door locked* | Alex, Sam: *Replaced* | Alex: *Replaced*, Sam: *Failed* | Alex, Sam: *Sent* |
+
+## Spoken announcements and Telegram
+
+A spoken announcement goes to every speaker it reaches: the media players of `tts.speak`, also through a speaker group, and the voice satellites of `assist_satellite.announce`, also through an area or a label. A Telegram message goes to every chat it names, by its notify entity or its chat ID, or to the bot's first chat when it names none. Each of them is a recipient; the channel is the action.
+
+*Do not record* leaves out a speaker, satellite or chat (by its notify entity) as it does a notify action: it is no recipient, and neither is what the call reaches only through a skipped speaker group. A call is not recorded when nothing of it is left.
+
+The examples assume the media players `media_player.kitchen` and `media_player.living_room` and the speaker group `media_player.downstairs` over both, the voice satellites `assist_satellite.hall` and `assist_satellite.office` in the area *Upstairs*, and a Telegram bot with Alex's and Sam's chats, whose notify entities are `notify.telegram_alex` and `notify.telegram_sam`:
+
+| Call | Skipped | Reaches | Channel | Recipients | Status |
+|------|---------|---------|---------|------------|--------|
+| `tts.speak` on `media_player.kitchen` and `media_player.living_room` | the living room | the kitchen, the living room | `tts.speak` | `media_player.kitchen` | *Sent* |
+| `tts.speak` on `media_player.downstairs` | the living room | the kitchen, the living room | `tts.speak` | `media_player.kitchen` | *Sent* |
+| `tts.speak` on `media_player.downstairs` | the group | the kitchen, the living room | not recorded | – | – |
+| `tts.speak` on `media_player.kitchen` | the kitchen | the kitchen | not recorded | – | – |
+| `assist_satellite.announce` on `assist_satellite.hall` and `assist_satellite.office` | the office | the hall, the office | `assist_satellite.announce` | `assist_satellite.hall` | *Sent* |
+| `assist_satellite.announce` on the area *Upstairs* | the office | the hall, the office | `assist_satellite.announce` | `assist_satellite.hall` | *Sent* |
+| `telegram_bot.send_message` to `notify.telegram_alex` and `notify.telegram_sam` | Sam's chat | Alex's chat, Sam's chat | `telegram_bot.send_message` | `notify.telegram_alex` | *Sent* |
+| `telegram_bot.send_message` to the chat IDs of Alex and Sam | Sam's chat | Alex's chat, Sam's chat | `telegram_bot.send_message` | `notify.telegram_alex` | *Sent* |
+| `telegram_bot.send_message` to `notify.telegram_sam` | Sam's chat | Sam's chat | not recorded | – | – |
 
 ## Import from the recorder
 
