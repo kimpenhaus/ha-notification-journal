@@ -41,6 +41,11 @@ const replaced = async (page) => {
     item?.scrollIntoView({ block: "start" });
   });
 };
+const withdrawn = async (page) => {
+  const card = page.locator("notification-journal-record", { hasText: "Doorbell" });
+  await card.locator("button.more.details").click();
+  await card.evaluate((element) => element.scrollIntoView({ block: "start" }));
+};
 const sendMenu = async (page) => {
   await page.locator(".more-targets").first().click();
   await page.getByRole("menuitem", { name: "To the same recipients" }).waitFor();
@@ -88,6 +93,7 @@ export const shots = {
   failed: { viewport: { width: 1280, height: 1500 }, actions: failed },
   unconfirmed: { viewport: { width: 1280, height: 1250 }, actions: unconfirmed },
   replaced: { viewport: { width: 1280, height: 900 }, actions: replaced },
+  withdrawn: { viewport: { width: 1280, height: 1000 }, actions: withdrawn },
   send: { viewport: { width: 1280, height: 1000 }, actions: sendTo, bottom: null },
   "send-menu": { viewport: { width: 1280, height: 1250 }, actions: sendMenu },
   "send-confirm": { viewport: { width: 1280, height: 1250 }, actions: sendConfirm },
@@ -103,7 +109,7 @@ export const shots = {
  */
 export const pictures = [
   { name: "hero-default", layout: "hero", a: "timeline", b: "mobile" },
-  ...["timeline", "automations", "failed", "unconfirmed", "replaced", "send", "send-menu", "send-confirm", "menu", "select", "statistics"].map(
+  ...["timeline", "automations", "failed", "unconfirmed", "replaced", "withdrawn", "send", "send-menu", "send-confirm", "menu", "select", "statistics"].map(
     (view) => ({
       name: `${view}-default`,
       layout: "window",
