@@ -1,0 +1,316 @@
+<!doctype html>
+<!--
+  The data model in DEVELOPMENT.md (Database, Data model), drawn as cards: `?view=tables|record|example&theme=light|dark`.
+  tests/test_data_model.py checks the cards against the schema and the classes of a record.
+-->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500&family=Roboto+Mono:wght@400&display=block" />
+    <style>
+      body {
+        --blue: #009ac7; --blue-deep: #007aa0; --ink: #141414; --mute: #5e5e5e; --line: #9aa3ad; --page: #fafafa;
+        --card: #ffffff; --edge: rgba(0, 0, 0, 0.08); --side: #5f6b7a; --side-deep: #46505d;
+        --key-bg: #fff3d6; --key: #8a5a00; --json-bg: #ece6ff; --json: #5b3fb5;
+        --sent: #43a047; --failed: #db4437; --mixed: #ffa600;
+        margin: 0; background: var(--page); color: var(--ink); font-family: Roboto, sans-serif;
+      }
+      body.dark {
+        --ink: #e1e1e1; --mute: #9b9b9b; --line: #6f7781; --page: #111111; --card: #1c1c1c; --edge: rgba(255, 255, 255, 0.06);
+        --side: #4a5563; --side-deep: #39424e; --key-bg: #5a3d00; --key: #ffd98a; --json-bg: #3b2a78; --json: #d9ceff;
+      }
+      #stage { position: relative; margin: 24px; }
+      .card { position: absolute; background: var(--card); border: 1px solid var(--edge); border-radius: 14px; overflow: hidden;
+        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06), 0 6px 18px rgba(16, 24, 40, 0.1); }
+      .card header { display: flex; align-items: baseline; gap: 8px; padding: 10px 14px; color: #fff; font-weight: 500; font-size: 15px;
+        background: linear-gradient(135deg, var(--blue), var(--blue-deep)); }
+      .card.side header { background: linear-gradient(135deg, var(--side), var(--side-deep)); }
+      .card header small { margin-left: auto; font-weight: 400; font-size: 12px; opacity: 0.85; }
+      .part { padding: 6px 14px 8px; border-top: 1px solid var(--edge); }
+      .part:first-of-type { border-top: 0; }
+      .part h4 { margin: 4px 0; font-size: 10.5px; font-weight: 500; letter-spacing: 0.08em; text-transform: uppercase; color: var(--mute); }
+      .row { display: flex; align-items: center; gap: 8px; padding: 2.5px 0; font-size: 13px; }
+      code { font-family: "Roboto Mono", monospace; font-size: 12.5px; }
+      .row .note { margin-left: auto; color: var(--mute); font-family: "Roboto Mono", monospace; font-size: 11px; }
+      .chip { padding: 1px 6px; border-radius: 999px; font-size: 10px; font-weight: 500; line-height: 15px; }
+      .chip.key { background: var(--key-bg); color: var(--key); }
+      .chip.json { background: var(--json-bg); color: var(--json); }
+      .chip.derived { margin-left: auto; border: 1px solid var(--line); color: var(--mute); }
+      .chip.derived + .state { margin-left: 0; }
+      .state { margin-left: auto; padding: 1px 8px; border-radius: 999px; color: #fff; font-size: 11px; font-weight: 500; }
+      .state.sent { background: var(--sent); } .state.failed { background: var(--failed); } .state.mixed { background: var(--mixed); }
+      svg { position: absolute; inset: 0; overflow: visible; pointer-events: none; }
+      svg path.wire { fill: none; stroke: var(--line); stroke-width: 1.6; }
+      svg path.dashed { stroke-dasharray: 5 4; }
+      .label, .count { position: absolute; transform: translate(-50%, -50%); white-space: nowrap; color: var(--mute);
+        font-family: "Roboto Mono", monospace; }
+      .label { padding: 1px 6px; border-radius: 6px; background: var(--page); font-size: 11.5px; }
+      .count { font-size: 12px; }
+    </style>
+  </head>
+  <body>
+    <div id="stage"></div>
+
+    <template data-view="tables">
+      <div class="card" id="notifications" style="left: 280px; top: 20px; width: 360px">
+        <header>notifications<small>one row per notification</small></header>
+        <div class="part"><h4>Key</h4>
+          <div class="row"><code>rowid</code><span class="chip key">PK</span><span class="note">INTEGER</span></div>
+          <div class="row"><code>id</code><span class="chip key">UNIQUE</span><span class="note">TEXT · ULID</span></div></div>
+        <div class="part"><h4>What was sent</h4>
+          <div class="row"><code>time</code><span class="note">REAL</span></div>
+          <div class="row"><code>source</code><span class="note">notify, speech, …</span></div>
+          <div class="row"><code>channel</code><span class="note">as called</span></div>
+          <div class="row"><code>title · message</code></div>
+          <div class="row"><code>data</code><span class="chip json">JSON</span></div></div>
+        <div class="part"><h4>Who</h4>
+          <div class="row"><code>recipients</code><span class="chip json">JSON</span><span class="note">Recipient[]</span></div>
+          <div class="row"><code>origin</code><span class="chip json">JSON</span><span class="note">Origin</span></div>
+          <div class="row"><code>origin_kind · origin_entity_id</code></div>
+          <div class="row"><code>origin_key</code><span class="note">origin filter, statistics</span></div>
+          <div class="row"><code>context_id</code></div></div>
+        <div class="part"><h4>Group</h4>
+          <div class="row"><code>grp</code><span class="note">group called</span></div>
+          <div class="row"><code>inner_calls</code><span class="chip json">JSON</span><span class="note">Call[]</span></div></div>
+        <div class="part"><h4>State</h4>
+          <div class="row"><code>status · error · unconfirmed</code></div>
+          <div class="row"><code>counts_as</code><span class="note">failed, unconfirmed</span></div>
+          <div class="row"><code>status_time</code></div>
+          <div class="row"><code>status_by</code><span class="chip json">JSON</span><span class="note">Origin</span></div>
+          <div class="row"><code>answers</code><span class="chip json">JSON</span><span class="note">Answer[]</span></div></div>
+        <div class="part"><h4>Links</h4>
+          <div class="row"><code>resent_from</code><span class="note">id</span></div>
+          <div class="row"><code>replaces</code><span class="chip json">JSON</span><span class="note">id[]</span></div>
+          <div class="row"><code>source_ref</code><span class="note">the bell</span></div></div>
+      </div>
+      <div class="card side" id="notification_users" style="left: 920px; top: 20px; width: 280px">
+        <header>notification_users<small>who may see it</small></header>
+        <div class="part">
+          <div class="row"><code>notification</code><span class="chip key">PK</span><span class="chip key">FK</span></div>
+          <div class="row"><code>user_id</code><span class="chip key">PK</span></div></div>
+      </div>
+      <div class="card side" id="notification_archive" style="left: 920px; top: 170px; width: 280px">
+        <header>notification_archive<small>per user</small></header>
+        <div class="part">
+          <div class="row"><code>notification</code><span class="chip key">PK</span><span class="chip key">FK</span></div>
+          <div class="row"><code>user_id</code><span class="chip key">PK</span></div>
+          <div class="row"><code>time</code></div></div>
+      </div>
+      <div class="card side" id="notifications_fts" style="left: 920px; top: 350px; width: 280px">
+        <header>notifications_fts<small>full-text search</small></header>
+        <div class="part">
+          <div class="row"><code>rowid</code><span class="note">= notifications</span></div>
+          <div class="row"><code>title · message · channel</code></div>
+          <div class="row"><code>people · origin</code></div></div>
+      </div>
+      <div class="card side" id="notification_counts" style="left: 920px; top: 540px; width: 300px">
+        <header>notification_counts<small>statistics</small></header>
+        <div class="part">
+          <div class="row"><code>user_id</code><span class="chip key">PK</span><span class="note">view</span></div>
+          <div class="row"><code>slot</code><span class="chip key">PK</span><span class="note">quarter hour</span></div>
+          <div class="row"><code>origin</code><span class="chip key">PK</span><span class="note">origin_key</span></div>
+          <div class="row"><code>notifications · with_buttons</code></div>
+          <div class="row"><code>answered · failed</code></div></div>
+      </div>
+      <script type="application/json">
+        [
+          ["notifications", "r", 0.06, "notification_users", "l", 0.5, "is seen by", { "ends": ["1", "n"] }],
+          ["notifications", "r", 0.1, "notification_archive", "l", 0.5, "is archived by", { "ends": ["1", "n"] }],
+          ["notifications", "r", 0.14, "notifications_fts", "l", 0.5, "is searched in", { "ends": ["1", "1"] }],
+          ["notifications", "r", 0.3, "notification_counts", "l", 0.5, "counted in", { "dashed": true, "start": "dot" }],
+          ["notifications", "l", 0.93, "notifications", "l", 0.86, "replaces · resent_from",
+            { "bend": 170, "dashed": true, "start": "dot", "end": "arrow" }]
+        ]
+      </script>
+    </template>
+
+    <template data-view="record">
+      <div class="card" id="record" style="left: 390px; top: 20px; width: 300px">
+        <header>NotificationRecord<small>a row</small></header>
+        <div class="part"><h4>What was sent</h4>
+          <div class="row"><code>id</code><span class="note">ULID</span></div>
+          <div class="row"><code>time</code></div>
+          <div class="row"><code>source</code><span class="note">notify, speech, …</span></div>
+          <div class="row"><code>channel</code><span class="note">as called</span></div>
+          <div class="row"><code>group</code></div>
+          <div class="row"><code>title · message · data</code></div></div>
+        <div class="part"><h4>How it went</h4>
+          <div class="row"><code>status · error</code></div>
+          <div class="row"><code>unconfirmed</code></div>
+          <div class="row"><code>status_time</code></div></div>
+        <div class="part"><h4>Links</h4>
+          <div class="row"><code>resent_from</code><span class="note">id</span></div>
+          <div class="row"><code>replaces</code><span class="note">id list</span></div>
+          <div class="row"><code>source_ref</code><span class="note">the bell</span></div>
+          <div class="row"><code>context_id</code></div></div>
+      </div>
+      <div class="card" id="call" style="left: 860px; top: 20px; width: 270px">
+        <header>Call<small>inner_calls</small></header>
+        <div class="part">
+          <div class="row"><code>channel</code></div>
+          <div class="row"><code>parent</code><span class="note">the group that called it</span></div>
+          <div class="row"><code>group</code><span class="note">has calls of its own</span></div>
+          <div class="row"><code>error · unconfirmed</code></div>
+          <div class="row"><code>ended · ended_time</code><span class="note">by a tag</span></div>
+          <div class="row"><code>context_id</code></div></div>
+      </div>
+      <div class="card side" id="recipient" style="left: 880px; top: 430px; width: 230px">
+        <header>Recipient</header>
+        <div class="part">
+          <div class="row"><code>kind</code><span class="note">person, entity, …</span></div>
+          <div class="row"><code>id · name</code></div>
+          <div class="row"><code>user_id</code></div>
+          <div class="row"><code>picture</code></div></div>
+      </div>
+      <div class="card side" id="origin" style="left: 415px; top: 560px; width: 250px">
+        <header>Origin</header>
+        <div class="part">
+          <div class="row"><code>kind</code><span class="note">automation, …</span></div>
+          <div class="row"><code>entity_id · name</code></div>
+          <div class="row"><code>trace_key · run_id</code></div>
+          <div class="row"><code>user_id · integration</code></div>
+          <div class="row"><code>imported</code></div></div>
+      </div>
+      <div class="card side" id="answer" style="left: 20px; top: 200px; width: 230px">
+        <header>Answer</header>
+        <div class="part">
+          <div class="row"><code>action</code></div>
+          <div class="row"><code>time</code></div>
+          <div class="row"><code>user_id</code></div>
+          <div class="row"><code>reply_text</code></div></div>
+      </div>
+      <script type="application/json">
+        [
+          ["record", "r", 0.92, "recipient", "l", 0.5, "recipients", { "ends": ["1", "n"], "at": 0.3 }],
+          ["record", "l", 0.4, "answer", "r", 0.5, "answers", { "ends": ["1", "n"] }],
+          ["record", "b", 0.4, "origin", "t", 0.35, "origin", { "ends": ["1", "1"] }],
+          ["record", "b", 0.75, "origin", "t", 0.75, "status_by", { "ends": ["1", "0..1"] }],
+          ["record", "r", 0.2, "call", "l", 0.3, "inner_calls", { "ends": ["1", "n"] }],
+          ["call", "b", 0.6, "recipient", "t", 0.6, "recipients", { "ends": ["1", "n"] }],
+          ["call", "b", 0.12, "origin", "r", 0.75, "ended_by", { "ends": ["1", "0..1"], "at": 0.8, "bend": 140 }]
+        ]
+      </script>
+    </template>
+
+    <template data-view="example">
+      <div class="card" id="sent" style="left: 20px; top: 186px; width: 280px">
+        <header>NotificationRecord</header>
+        <div class="part">
+          <div class="row"><code>channel</code><span class="note">notify.everyone</span></div>
+          <div class="row"><code>group</code><span class="note">notify.everyone</span></div>
+          <div class="row"><code>status</code><span class="state mixed">mixed</span></div></div>
+      </div>
+      <div class="card" id="broadcast" style="left: 480px; top: 60px; width: 340px">
+        <header>Call<small>notify.notify</small></header>
+        <div class="part">
+          <div class="row"><code>parent</code><span class="note">notify.everyone</span></div>
+          <div class="row"><code>group</code><span class="note">true</span></div></div>
+      </div>
+      <div class="card" id="alex" style="left: 480px; top: 186px; width: 340px">
+        <header>Call<small>notify.mobile_app_alex</small></header>
+        <div class="part">
+          <div class="row"><code>parent</code><span class="note">notify.notify</span></div>
+          <div class="row"><code>state</code><span class="chip derived">derived</span><span class="state sent">sent</span></div></div>
+      </div>
+      <div class="card" id="sam" style="left: 480px; top: 312px; width: 340px">
+        <header>Call<small>notify.mobile_app_sam</small></header>
+        <div class="part">
+          <div class="row"><code>parent</code><span class="note">notify.notify</span></div>
+          <div class="row"><code>error</code><span class="note">Device not registered</span></div>
+          <div class="row"><code>state</code><span class="chip derived">derived</span><span class="state failed">failed</span></div></div>
+      </div>
+      <script type="application/json">
+        [
+          ["sent", "r", 0.5, "broadcast", "l", 0.5, "", { "start": "dot", "end": "arrow" }],
+          ["sent", "r", 0.5, "alex", "l", 0.5, "inner_calls", { "start": "dot", "end": "arrow", "at": 0.45 }],
+          ["sent", "r", 0.5, "sam", "l", 0.5, "", { "start": "dot", "end": "arrow" }],
+          ["broadcast", "t", 0.12, "sent", "t", 0.5, "parent", { "bend": 110, "dashed": true, "start": "dot", "end": "arrow" }],
+          ["alex", "r", 0.5, "broadcast", "r", 0.65, "parent", { "bend": 60, "dashed": true, "start": "dot", "end": "arrow" }],
+          ["sam", "r", 0.5, "broadcast", "r", 0.35, "parent", { "bend": 130, "dashed": true, "start": "dot", "end": "arrow" }]
+        ]
+      </script>
+    </template>
+
+    <script>
+      const query = new URLSearchParams(location.search);
+      if (query.get("theme") === "dark") document.body.classList.add("dark");
+      const template = document.querySelector(`template[data-view="${query.get("view") ?? "tables"}"]`);
+      const stage = document.getElementById("stage");
+      stage.append(template.content.cloneNode(true));
+      const wires = JSON.parse(stage.querySelector("script").textContent);
+
+      const SVG = "http://www.w3.org/2000/svg";
+      const svg = document.createElementNS(SVG, "svg");
+      svg.innerHTML = `<defs>
+        <marker id="diamond" viewBox="0 0 16 10" refX="15" refY="5" markerWidth="16" markerHeight="10" orient="auto-start-reverse">
+          <path d="M1,5 L8,1 L15,5 L8,9 Z" fill="var(--blue-deep)" /></marker>
+        <marker id="dot" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="8" markerHeight="8">
+          <circle cx="5" cy="5" r="4" fill="var(--blue-deep)" /></marker>
+        <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" orient="auto">
+          <path d="M1,1 L9,5 L1,9" fill="none" stroke="var(--line)" stroke-width="1.6" /></marker></defs>`;
+      stage.prepend(svg);
+
+      const SIDES = { l: [-1, 0], r: [1, 0], t: [0, -1], b: [0, 1] };
+      /** The point on a card's side, `share` of the way along it. */
+      function point(id, side, share) {
+        const card = document.getElementById(id);
+        const [x, y, w, h] = [card.offsetLeft, card.offsetTop, card.offsetWidth, card.offsetHeight];
+        return { l: [x, y + h * share], r: [x + w, y + h * share], t: [x + w * share, y], b: [x + w * share, y + h] }[side];
+      }
+      function note(className, text, x, y) {
+        const element = document.createElement("div");
+        Object.assign(element, { className, textContent: text });
+        Object.assign(element.style, { left: `${x}px`, top: `${y}px` });
+        stage.append(element);
+        return element;
+      }
+      function draw() {
+        for (const line of wires) wire(...line);
+        fit();
+        document.body.setAttribute("data-ready", "");
+      }
+      /** Sizes the stage to what is drawn on it, with the margin the cards keep to its top and left. */
+      function fit() {
+        const origin = stage.getBoundingClientRect();
+        const lines = svg.getBBox();
+        const boxes = [...stage.querySelectorAll(".card, .label, .count")].map((element) => element.getBoundingClientRect());
+        const left = Math.min(lines.x, ...boxes.map((box) => box.left - origin.left));
+        const top = Math.min(lines.y, ...boxes.map((box) => box.top - origin.top));
+        if (left < 0 || top < 0) throw new Error(`the ${template.dataset.view} view is drawn outside its stage`);
+        const right = Math.max(lines.x + lines.width, ...boxes.map((box) => box.right - origin.left));
+        const bottom = Math.max(lines.y + lines.height, ...boxes.map((box) => box.bottom - origin.top));
+        Object.assign(stage.style, { width: `${Math.ceil(right) + 20}px`, height: `${Math.ceil(bottom) + 20}px` });
+      }
+      function wire(from, fromSide, fromShare, to, toSide, toShare, label, options) {
+        const [x1, y1] = point(from, fromSide, fromShare);
+        const [x2, y2] = point(to, toSide, toShare);
+        const bend = options.bend ?? Math.max(60, Math.hypot(x2 - x1, y2 - y1) / 2.5);
+        const [dx1, dy1] = SIDES[fromSide], [dx2, dy2] = SIDES[toSide];
+        const path = document.createElementNS(SVG, "path");
+        path.setAttribute("d", `M${x1},${y1} C${x1 + dx1 * bend},${y1 + dy1 * bend} ${x2 + dx2 * bend},${y2 + dy2 * bend} ${x2},${y2}`);
+        path.setAttribute("class", options.dashed ? "wire dashed" : "wire");
+        path.setAttribute("marker-start", `url(#${options.start ?? "diamond"})`);
+        if (options.end) path.setAttribute("marker-end", `url(#${options.end})`);
+        svg.append(path);
+        const length = path.getTotalLength();
+        const middle = path.getPointAtLength(length * (options.at ?? 0.5));
+        if (label) note("label", label, middle.x, middle.y);
+        if (options.ends) {
+          // Past the diamond at its start, and just before its end.
+          end(options.ends[0], path.getPointAtLength(26), dx1, dy1);
+          end(options.ends[1], path.getPointAtLength(length - 16), dx2, dy2);
+        }
+      }
+      /** A cardinality beside a line near a card: to its right where it meets a top or bottom, above it otherwise. */
+      function end(text, at, dx, dy) {
+        const count = note("count", text, at.x, at.y);
+        count.style.left = `${at.x + (dy ? count.offsetWidth / 2 + 6 : 0)}px`;
+        count.style.top = `${at.y - (dx ? count.offsetHeight / 2 + 4 : 0)}px`;
+      }
+      // The cards take their size from the fonts, so the lines wait for them; laying the cards out first makes the page
+      // ask for the fonts, or they might count as ready before they are loaded.
+      stage.getBoundingClientRect();
+      document.fonts.ready.then(draw);
+    </script>
+  </body>
+</html>

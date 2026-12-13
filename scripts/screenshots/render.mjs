@@ -56,12 +56,15 @@ async function shot(name, query, viewport, actions = async () => {}, bottom = la
   await page.close();
 }
 
-// Quantised to a palette to keep the repository small; the default scale is sharp enough for the README's retina display.
-async function frame(name, query, deviceScaleFactor = 1.25) {
+// The #stage of a page once it is ready, quantised to a palette to keep the repository small; an error of the page
+// stops the run at once, as the page would never get ready.
+async function frame(name, url, deviceScaleFactor = 1.25) {
   const page = await browser.newPage({ viewport: { width: 1800, height: 1400 }, deviceScaleFactor });
   watch(page, name);
-  await page.goto(`http://localhost:8080/frame.html?${query}`);
-  await page.waitForSelector("body[data-ready]");
+  const failed = new Promise((_, reject) => page.once("pageerror", (error) => reject(new Error(`${name}: ${error.message}`))));
+  failed.catch(() => {});
+  await page.goto(`http://localhost:8080/${url}`);
+  await Promise.race([page.waitForSelector("body[data-ready]"), failed]);
   const png = await page.locator("#stage").screenshot({ omitBackground: true });
   await sharp(png).png({ palette: true, quality: 90, effort: 10 }).toFile(`${root}/out/${name}.png`);
   await page.close();
@@ -80,7 +83,9 @@ const selected = new Set([
   ...pictures.filter((picture) => matches(picture.name)).flatMap((picture) => [picture.a, picture.b]),
 ]);
 selected.delete(undefined);
-const wanted = pictures.filter((picture) => selected.has(picture.a) || selected.has(picture.b));
+const wanted = pictures.filter(
+  (picture) => matches(picture.name) || selected.has(picture.a) || selected.has(picture.b),
+);
 if (!wanted.length) {
   const names = [...pictures.map((picture) => picture.name), ...Object.keys(shots)];
   console.error(`no picture or shot matches ${only.join(" ")}; the names are: ${names.join(" ")}`);
@@ -100,10 +105,10 @@ for (const theme of themes) {
       bottom,
     );
   }
-  for (const { name, layout, a, b, scale } of made) {
+  for (const { name, page, layout, a, b, scale } of made) {
     await frame(
       `${name}-${theme}`,
-      `theme=${theme}&layout=${layout}&a=${a}-${theme}${b ? `&b=${b}-${theme}` : ""}`,
+      `${page ?? `frame.html?layout=${layout}&a=${a}-${theme}${b ? `&b=${b}-${theme}` : ""}`}&theme=${theme}`,
       scale,
     );
   }

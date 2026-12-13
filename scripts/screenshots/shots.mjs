@@ -98,8 +98,8 @@ export const shots = {
 };
 
 /**
- * Each picture: a layout of frame.html with its shots (`a`, `b`), the themes it is made in (both by default) and its
- * scale (1.25 by default, sharp enough for a retina display).
+ * Each picture: a layout of frame.html with its shots (`a`, `b`), or a `page` of its own drawn without shots, the themes
+ * it is made in (both by default) and its scale (1.25 by default, sharp enough for a retina display).
  */
 export const pictures = [
   { name: "hero-default", layout: "hero", a: "timeline", b: "mobile" },
@@ -114,4 +114,10 @@ export const pictures = [
   // hand, under Settings → General; dark, as every picture where the reader's scheme cannot choose; rendered at
   // twice that size, as the hero is scaled down to well under half in it and would blur.
   { name: "social-preview-default", layout: "social", a: "timeline", b: "mobile", themes: ["dark"], scale: 2 },
+  // The data model in DEVELOPMENT.md; its small monospace names need the larger scale to stay sharp at its width there.
+  ...["tables", "record", "example"].map((view) => ({
+    name: `data-model-${view}-default`,
+    page: `data-model.html?view=${view}`,
+    scale: 1.5,
+  })),
 ];
