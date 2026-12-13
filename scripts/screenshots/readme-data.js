@@ -15,7 +15,7 @@
   const system = { kind: "system", entity_id: null, name: null, trace_key: null, run_id: null, user_id: null };
   const everyone = { kind: "everyone", id: "persistent_notification", name: "Home Assistant", picture: null, user_id: null };
   const speaker = (id, name) => ({ kind: "speaker", id: `media_player.${id}`, name, picture: null, user_id: null });
-  const base = { data: null, error: null, group: null, inner_calls: [], trace_path: "/config/automation/trace/x", source_ref: null, status_time: null, status_by: null, status: "sent", context_id: "c", answers: [] };
+  const base = { data: null, error: null, group: null, inner_calls: [], trace_path: "/config/automation/trace/x", source_ref: null, status_time: null, status_by: null, status: "sent", answers: [] };
   const integration = (domain, name) => ({ kind: "integration", entity_id: null, name, integration: domain, trace_key: null, run_id: null, user_id: null });
   const byHand = (userId) => ({ kind: "user", entity_id: null, name: null, trace_key: null, run_id: null, user_id: userId });
   const family = {
@@ -58,6 +58,8 @@
     { ...base, ...family, id: "r30", time: at(-1, 7, 12), source: "notify", channel: "notify.family", status: "mixed", inner_calls: [family.inner_calls[0], { ...family.inner_calls[1], error: "Timeout sending notification to Sam's phone", unconfirmed: true }], title: "Garage", message: "The garage door is still open.", origin: automation("garage_open_too_long", "Garage: open too long") },
     { ...base, ...toSam, id: "r14", time: at(-1, 6, 48), source: "notify", status: "unconfirmed", unconfirmed: true, error: "Timeout sending notification to Sam's phone", title: "Visitor in the garden", message: "A cat is sitting on the terrace.", origin: garden, data: { data: { tag: "garden_animal" } } },
   ];
+  // Context IDs as Home Assistant writes them (ULIDs), one per notification.
+  for (const [index, record] of records.entries()) record.context_id = `01KAQ${String(index + 1).padStart(2, "0")}M7X4V9B2D6F8H3J5K0N`;
   window.MOCK = {
     records,
     facets: {

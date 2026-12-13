@@ -29,7 +29,7 @@ Two views show the same notifications:
 
 Both sort *Newest first* or oldest first, and every day and group can be folded. With a filter set, every day is expanded and the list loads page by page.
 
-The timeline: a notification shows its picture, the buttons and who tapped them, and whom a group reached. Below it, what a phone spoke aloud, and a notification withdrawn from the phones by its tag.
+The timeline: a notification shows its picture, the buttons and who tapped them; below it, what a phone spoke aloud.
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="screenshots/timeline-default-light.png">
@@ -64,6 +64,13 @@ In detail:
 | **What replaced what** | Under the tag, a chip for each earlier notification this one replaced or withdrew and each newer one that replaced or withdrew it, with its title and time: an arrow to the left for an earlier one, to the right for a newer one, beside the icon of *Replaced* or *Withdrawn*; pointing at it says it in words, for example *Replaced by “Car outside” at 01:24 PM*. A click scrolls to that card, opens its details and highlights it for a moment; when it is not in the list, the filters are cleared and it is loaded. You see only the ones you may see, and only within the list you are in: in *Archive* the archived ones, else the others. |
 | **What failed** | Beside *Details* while they are closed, how many of its devices failed or are unconfirmed, for example *1 of 2 devices failed*; open, Home Assistant's error at each device that failed. A push the push server did not confirm in time shows a note in place of the error, grey once a newer notification replaced it. Administrators send it again; see [Sending again](sending-again.md). |
 | **Technical** | Under *Details*: when it was sent, the source, the IDs, and the data it was sent with, which *Show data* opens with its parts in colour. |
+
+A notification to the notify group *family* with its details open: *Delivery* shows whom the group reached, and below its tag, when and by which automation `clear_notification` withdrew it from the phones:
+
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="screenshots/withdrawn-default-light.png">
+  <img src="screenshots/withdrawn-default-dark.png" alt="A card with its details open: the group family with Alex's and Sam's phones, the tag doorbell and the line Withdrawn 03:03 PM by Doorbell: door opened" width="720">
+</picture>
 
 A click on the chip *Car outside* that points to the left expanded *Yesterday*, opened the details of the card it replaced and highlights it; under its tag, its chip points to the right, to what replaced it:
 
