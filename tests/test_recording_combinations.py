@@ -1,4 +1,4 @@
-"""Every combination of the building blocks of a notify call (DEVELOPMENT.md, *Recording tests*), each checked against
+"""Every combination of the building blocks of a notify call (docs/development/recording-tests.md), each checked against
 what the rules of docs/how-it-records.md (*Notify calls*) make of it; how deviations are kept: AGENTS.md."""
 
 import itertools

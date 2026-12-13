@@ -114,7 +114,7 @@ export const pictures = [
   // hand, under Settings → General; dark, as every picture where the reader's scheme cannot choose; rendered at
   // twice that size, as the hero is scaled down to well under half in it and would blur.
   { name: "social-preview-default", layout: "social", a: "timeline", b: "mobile", themes: ["dark"], scale: 2 },
-  // The data model in DEVELOPMENT.md; its small monospace names need the larger scale to stay sharp at its width there.
+  // The data model in docs/development/database.md; its small monospace names need the larger scale to stay sharp at its width there.
   ...["tables", "record", "example"].map((view) => ({
     name: `data-model-${view}-default`,
     page: `data-model.html?view=${view}`,

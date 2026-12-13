@@ -1,5 +1,5 @@
-"""The data model drawn in DEVELOPMENT.md has a card for every table of a new database and every class of a record,
-and each card names exactly the columns or fields of its own, so a change to either has to draw it again."""
+"""The data model drawn in docs/development/database.md has a card for every table of a new database and every class
+of a record, and each card names exactly the columns or fields of its own, so a change to either draws it again."""
 
 import json
 import re
