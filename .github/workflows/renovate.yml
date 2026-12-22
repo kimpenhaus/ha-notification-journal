@@ -14,7 +14,7 @@ jobs:
   renovate:
     runs-on: ubuntu-latest
     container:
-      image: renovate/renovate:45.47.5@sha256:bf9f8722d3296f8cddfad862c35c58a5f187526fa3793058fa3fd75fe01c557a
+      image: renovate/renovate:45.48.3@sha256:98fb74b537d1e94fe8d599af5f27ef04d64e592d642356f03a45e45bda1afea0
       options: --user root
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
