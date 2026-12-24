@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.9.0](https://github.com/kimpenhaus/ha-notification-journal/compare/v0.8.0...v0.9.0) (2026-12-24)
+
+
+### New
+
+* **i18n:** add 7 languages ([#219](https://github.com/kimpenhaus/ha-notification-journal/issues/219)) ([a3c4d53](https://github.com/kimpenhaus/ha-notification-journal/commit/a3c4d53b16fa1c3677c78fe065c0914153241792))
+
 ## [0.8.0](https://github.com/kimpenhaus/ha-notification-journal/compare/v0.7.0...v0.8.0) (2026-12-18)
 
 
