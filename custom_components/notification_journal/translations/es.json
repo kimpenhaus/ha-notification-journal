@@ -1,0 +1,154 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Diario de Notificaciones",
+        "description": "Registra cada notificación que envía Home Assistant, junto con sus destinatarios, la automatización o script que la envió y su estado. Puedes cambiar qué se conserva y durante cuánto tiempo en las opciones."
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "El Diario de Notificaciones ya está configurado."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Diario de Notificaciones",
+        "sections": {
+          "sources": {
+            "name": "Fuentes",
+            "description": "Lo que se registra. Una fuente desactivada ya no registra nada más; lo que ya está en el diario permanece.",
+            "data": {
+              "record_notify": "Notificaciones",
+              "record_persistent_notifications": "Notificaciones de Home Assistant",
+              "record_speech": "Anuncios de voz",
+              "record_telegram": "Telegram",
+              "excluded_channels": "No registrar"
+            },
+            "data_description": {
+              "record_notify": "Llamadas a acciones notify: aplicación Companion, grupos y cualquier otra acción notify.",
+              "record_persistent_notifications": "La campana de la barra lateral, con cuándo y por quién se descartaron las notificaciones. Como en Home Assistant, las ven todos los usuarios.",
+              "record_speech": "tts.speak en reproductores multimedia y assist_satellite.announce en satélites de voz, con el texto. Los ven todos los usuarios.",
+              "record_telegram": "Mensajes, fotos, vídeos y archivos con pie, y encuestas enviadas con las acciones propias del bot de Telegram. Solo los administradores los ven.",
+              "excluded_channels": "Canales excluidos del diario, de cualquier fuente: una acción o entidad notify, un reproductor multimedia o un satélite de voz. Una notificación enviada a ellos y a otros se registra para los otros."
+            }
+          },
+          "retention": {
+            "name": "Conservación",
+            "data": {
+              "retention_days": "Conservar durante",
+              "max_entries": "Como máximo",
+              "statistics_years": "Conservar estadísticas durante (años)"
+            },
+            "data_description": {
+              "retention_days": "Las entradas más antiguas se eliminan una vez al día.",
+              "max_entries": "Cuando hay más, las más antiguas se eliminan primero.",
+              "statistics_years": "Recuentos por cuarto de hora para las estadísticas, sin ningún texto; años naturales completos, al menos dos para comparar un año con el anterior, y nunca menos tiempo que las notificaciones."
+            }
+          },
+          "access": {
+            "name": "Acceso",
+            "data": {
+              "non_admin_visibility": "Los usuarios sin derechos de administrador ven"
+            },
+            "data_description": {
+              "non_admin_visibility": "Los administradores siempre ven todo."
+            }
+          },
+          "sidebar": {
+            "name": "Barra lateral",
+            "data": {
+              "show_in_sidebar": "Mostrar en la barra lateral",
+              "panel_title": "Título",
+              "panel_icon": "Icono"
+            },
+            "data_description": {
+              "show_in_sidebar": "Cuando está oculto, el diario sigue accesible en /notification-journal.",
+              "panel_title": "Vacío: el nombre en el idioma de Home Assistant.",
+              "panel_icon": "Vacío: el icono de la integración."
+            }
+          }
+        }
+      }
+    }
+  },
+  "selector": {
+    "non_admin_visibility": {
+      "options": {
+        "own": "Las notificaciones que se les envían y la campana",
+        "none": "Nada"
+      }
+    },
+    "query_status": {
+      "options": {
+        "failed": "Fallido",
+        "unconfirmed": "No confirmado",
+        "answered": "Respondido"
+      }
+    }
+  },
+  "device": {
+    "journal": {
+      "name": "Diario de Notificaciones"
+    }
+  },
+  "entity": {
+    "sensor": {
+      "notifications_today": {
+        "name": "Notificaciones hoy"
+      },
+      "failed_today": {
+        "name": "Fallidas hoy"
+      }
+    }
+  },
+  "exceptions": {
+    "not_loaded": {
+      "message": "El Diario de Notificaciones no está configurado."
+    }
+  },
+  "services": {
+    "query": {
+      "name": "Consultar",
+      "description": "Devuelve las notificaciones registradas que coinciden con los filtros como datos de respuesta, las más recientes primero salvo que se pida lo contrario. Un usuario que no es administrador recibe solo lo que le muestra el panel.",
+      "fields": {
+        "text": {
+          "name": "Texto",
+          "description": "Palabras en el título, mensaje, destinatarios u origen; cada palabra como inicio de una palabra."
+        },
+        "channel": {
+          "name": "Canal",
+          "description": "La acción notify, la entidad notify o el grupo al que se enviaron las notificaciones."
+        },
+        "origin": {
+          "name": "Origen",
+          "description": "La automatización o el script que las envió, `integration.` seguido del dominio de una integración, o `user`, `system` o `unknown`."
+        },
+        "status": {
+          "name": "Estado",
+          "description": "Solo las notificaciones fallidas (total o parcialmente), solo las no confirmadas (el servidor push no las confirmó a tiempo) o solo las respondidas."
+        },
+        "tag": {
+          "name": "Etiqueta",
+          "description": "La etiqueta de la app Companion con la que se enviaron las notificaciones."
+        },
+        "since": {
+          "name": "Desde",
+          "description": "Solo las notificaciones enviadas a partir de este momento."
+        },
+        "until": {
+          "name": "Hasta",
+          "description": "Solo las notificaciones enviadas antes de este momento."
+        },
+        "limit": {
+          "name": "Límite",
+          "description": "Cuántas notificaciones devolver, como máximo 200."
+        },
+        "newest_first": {
+          "name": "Más recientes primero",
+          "description": "Las notificaciones más recientes primero; desactivado para las más antiguas primero."
+        }
+      }
+    }
+  }
+}

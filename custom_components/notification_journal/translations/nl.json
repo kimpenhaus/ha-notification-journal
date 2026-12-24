@@ -1,0 +1,154 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Meldingenlogboek",
+        "description": "Legt elke melding vast die Home Assistant verstuurt, met de ontvangers, de automatisering of het script dat haar verstuurde en de status. Wat er wordt bewaard en hoe lang, kun je in de opties wijzigen."
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "Het Meldingenlogboek is al ingesteld."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Meldingenlogboek",
+        "sections": {
+          "sources": {
+            "name": "Bronnen",
+            "description": "Wat er wordt vastgelegd. Een uitgeschakelde bron legt niets meer vast; wat al in het logboek staat, blijft staan.",
+            "data": {
+              "record_notify": "Meldingen",
+              "record_persistent_notifications": "Meldingen van Home Assistant",
+              "record_speech": "Gesproken aankondigingen",
+              "record_telegram": "Telegram",
+              "excluded_channels": "Niet vastleggen"
+            },
+            "data_description": {
+              "record_notify": "Aanroepen van notify-acties: Companion-app, groepen en alle andere notify-acties.",
+              "record_persistent_notifications": "De bel in de zijbalk, met wanneer en door wie de meldingen zijn gesloten. Net als in Home Assistant ziet elke gebruiker ze.",
+              "record_speech": "tts.speak op mediaspelers en assist_satellite.announce op spraaksatellieten, met tekst. Elke gebruiker ziet ze.",
+              "record_telegram": "Berichten, foto's, video's en bestanden met bijschrift, en polls die met de eigen acties van de Telegram-bot zijn verzonden. Alleen beheerders zien ze.",
+              "excluded_channels": "Kanalen die uit het logboek worden weggelaten, van welke bron dan ook: een notify-actie of -entiteit, een mediaspeler of een spraaksatelliet. Een melding aan hen en aan anderen wordt voor de anderen vastgelegd."
+            }
+          },
+          "retention": {
+            "name": "Bewaartermijn",
+            "data": {
+              "retention_days": "Bewaren gedurende",
+              "max_entries": "Hooguit",
+              "statistics_years": "Statistieken bewaren gedurende (jaren)"
+            },
+            "data_description": {
+              "retention_days": "Oudere vermeldingen worden eenmaal per dag verwijderd.",
+              "max_entries": "Wanneer er meer zijn, worden de oudste als eerste verwijderd.",
+              "statistics_years": "Aantallen per kwartier voor de statistieken, zonder tekst; hele kalenderjaren, minstens twee om een jaar met het vorige te vergelijken, en nooit korter dan de meldingen."
+            }
+          },
+          "access": {
+            "name": "Toegang",
+            "data": {
+              "non_admin_visibility": "Gebruikers zonder beheerdersrechten zien"
+            },
+            "data_description": {
+              "non_admin_visibility": "Beheerders zien altijd alles."
+            }
+          },
+          "sidebar": {
+            "name": "Zijbalk",
+            "data": {
+              "show_in_sidebar": "Toon in de zijbalk",
+              "panel_title": "Titel",
+              "panel_icon": "Pictogram"
+            },
+            "data_description": {
+              "show_in_sidebar": "Ook verborgen blijft het logboek bereikbaar onder /notification-journal.",
+              "panel_title": "Leeg: de naam in de taal van Home Assistant.",
+              "panel_icon": "Leeg: het pictogram van de integratie."
+            }
+          }
+        }
+      }
+    }
+  },
+  "selector": {
+    "non_admin_visibility": {
+      "options": {
+        "own": "De meldingen die aan hen zijn verzonden en de bel",
+        "none": "Niets"
+      }
+    },
+    "query_status": {
+      "options": {
+        "failed": "Mislukt",
+        "unconfirmed": "Onbevestigd",
+        "answered": "Beantwoord"
+      }
+    }
+  },
+  "device": {
+    "journal": {
+      "name": "Meldingenlogboek"
+    }
+  },
+  "entity": {
+    "sensor": {
+      "notifications_today": {
+        "name": "Meldingen vandaag"
+      },
+      "failed_today": {
+        "name": "Vandaag mislukt"
+      }
+    }
+  },
+  "exceptions": {
+    "not_loaded": {
+      "message": "Het Meldingenlogboek is niet ingesteld."
+    }
+  },
+  "services": {
+    "query": {
+      "name": "Opvragen",
+      "description": "Geeft de vastgelegde meldingen die aan de filters voldoen terug als antwoordgegevens, de nieuwste eerst tenzij anders gevraagd. Een gebruiker zonder beheerdersrechten krijgt alleen wat het paneel laat zien.",
+      "fields": {
+        "text": {
+          "name": "Tekst",
+          "description": "Woorden in titel, bericht, ontvangers of oorsprong; elk woord als begin van een woord."
+        },
+        "channel": {
+          "name": "Kanaal",
+          "description": "De notify-actie, notify-entiteit of groep waaraan de meldingen zijn verzonden."
+        },
+        "origin": {
+          "name": "Oorsprong",
+          "description": "De automatisering of het script dat ze verstuurde, `integration.` gevolgd door het domein van een integratie, of `user`, `system` of `unknown`."
+        },
+        "status": {
+          "name": "Status",
+          "description": "Alleen mislukte meldingen (geheel of gedeeltelijk), alleen onbevestigde (de pushserver heeft ze niet op tijd bevestigd), of alleen beantwoorde."
+        },
+        "tag": {
+          "name": "Tag",
+          "description": "De tag van de Companion-app waarmee de meldingen werden verzonden."
+        },
+        "since": {
+          "name": "Sinds",
+          "description": "Alleen meldingen die op of na dit tijdstip zijn verzonden."
+        },
+        "until": {
+          "name": "Tot",
+          "description": "Alleen meldingen die vóór dit tijdstip zijn verzonden."
+        },
+        "limit": {
+          "name": "Limiet",
+          "description": "Hoeveel meldingen er worden teruggegeven, hoogstens 200."
+        },
+        "newest_first": {
+          "name": "Nieuwste eerst",
+          "description": "De nieuwste meldingen eerst; uit voor de oudste eerst."
+        }
+      }
+    }
+  }
+}
