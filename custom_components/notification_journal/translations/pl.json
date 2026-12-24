@@ -1,0 +1,154 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Dziennik powiadomień",
+        "description": "Rejestruje każde powiadomienie wysyłane przez Home Assistant, wraz z odbiorcami, automatyzacją lub skryptem, który je wysłał, oraz statusem. W opcjach możesz zmienić, co i jak długo jest przechowywane."
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "Dziennik powiadomień jest już skonfigurowany."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Dziennik powiadomień",
+        "sections": {
+          "sources": {
+            "name": "Źródła",
+            "description": "Co jest rejestrowane. Wyłączone źródło nie rejestruje już niczego; to, co jest już w dzienniku, pozostaje.",
+            "data": {
+              "record_notify": "Powiadomienia",
+              "record_persistent_notifications": "Powiadomienia Home Assistant",
+              "record_speech": "Ogłoszenia głosowe",
+              "record_telegram": "Telegram",
+              "excluded_channels": "Nie rejestruj"
+            },
+            "data_description": {
+              "record_notify": "Wywołania akcji notify: aplikacja Companion, grupy i wszystkie inne akcje notify.",
+              "record_persistent_notifications": "Dzwonek na pasku bocznym, z informacją, kiedy i przez kogo powiadomienia zostały odrzucone. Tak jak w Home Assistant, widzi je każdy użytkownik.",
+              "record_speech": "tts.speak na odtwarzaczach multimedialnych i assist_satellite.announce na satelitach głosowych, wraz z tekstem. Widzi je każdy użytkownik.",
+              "record_telegram": "Wiadomości, zdjęcia, filmy i pliki z podpisem oraz ankiety wysłane własnymi akcjami bota Telegrama. Widzą je tylko administratorzy.",
+              "excluded_channels": "Kanały pomijane w dzienniku, z dowolnego źródła: akcja lub encja notify, odtwarzacz multimedialny lub satelita głosowy. Powiadomienie wysłane do nich i do innych jest rejestrowane dla tych innych."
+            }
+          },
+          "retention": {
+            "name": "Przechowywanie",
+            "data": {
+              "retention_days": "Przechowuj przez",
+              "max_entries": "Co najwyżej",
+              "statistics_years": "Przechowuj statystyki przez (lata)"
+            },
+            "data_description": {
+              "retention_days": "Starsze wpisy są usuwane raz dziennie.",
+              "max_entries": "Gdy jest ich więcej, najstarsze są usuwane jako pierwsze.",
+              "statistics_years": "Liczby na kwadrans dla statystyk, bez żadnych tekstów; pełne lata kalendarzowe, co najmniej dwa, aby porównać rok z poprzednim, i nigdy krócej niż powiadomienia."
+            }
+          },
+          "access": {
+            "name": "Dostęp",
+            "data": {
+              "non_admin_visibility": "Użytkownicy bez praw administratora widzą"
+            },
+            "data_description": {
+              "non_admin_visibility": "Administratorzy zawsze widzą wszystko."
+            }
+          },
+          "sidebar": {
+            "name": "Pasek boczny",
+            "data": {
+              "show_in_sidebar": "Pokaż w pasku bocznym",
+              "panel_title": "Tytuł",
+              "panel_icon": "Ikona"
+            },
+            "data_description": {
+              "show_in_sidebar": "Gdy jest ukryty, dziennik pozostaje dostępny pod /notification-journal.",
+              "panel_title": "Puste: nazwa w języku Home Assistant.",
+              "panel_icon": "Puste: ikona integracji."
+            }
+          }
+        }
+      }
+    }
+  },
+  "selector": {
+    "non_admin_visibility": {
+      "options": {
+        "own": "Wysłane do nich powiadomienia i dzwonek",
+        "none": "Nic"
+      }
+    },
+    "query_status": {
+      "options": {
+        "failed": "Nieudane",
+        "unconfirmed": "Niepotwierdzone",
+        "answered": "Odpowiedziano"
+      }
+    }
+  },
+  "device": {
+    "journal": {
+      "name": "Dziennik powiadomień"
+    }
+  },
+  "entity": {
+    "sensor": {
+      "notifications_today": {
+        "name": "Powiadomienia dzisiaj"
+      },
+      "failed_today": {
+        "name": "Nieudane dzisiaj"
+      }
+    }
+  },
+  "exceptions": {
+    "not_loaded": {
+      "message": "Dziennik powiadomień nie jest skonfigurowany."
+    }
+  },
+  "services": {
+    "query": {
+      "name": "Zapytanie",
+      "description": "Zwraca zarejestrowane powiadomienia pasujące do filtrów jako dane odpowiedzi, od najnowszych, o ile nie zażądano inaczej. Użytkownik bez praw administratora otrzymuje tylko to, co pokazuje mu panel.",
+      "fields": {
+        "text": {
+          "name": "Tekst",
+          "description": "Słowa w tytule, wiadomości, odbiorcach lub pochodzeniu; każde słowo jako początek słowa."
+        },
+        "channel": {
+          "name": "Kanał",
+          "description": "Akcja notify, encja notify lub grupa, do której wysłano powiadomienia."
+        },
+        "origin": {
+          "name": "Pochodzenie",
+          "description": "Automatyzacja lub skrypt, który je wysłał, `integration.` z domeną integracji albo `user`, `system` lub `unknown`."
+        },
+        "status": {
+          "name": "Status",
+          "description": "Tylko nieudane powiadomienia (w całości lub częściowo), tylko niepotwierdzone (serwer push nie potwierdził ich na czas) lub tylko te, na które odpowiedziano."
+        },
+        "tag": {
+          "name": "Tag",
+          "description": "Tag aplikacji Companion, z którym wysyłano powiadomienia."
+        },
+        "since": {
+          "name": "Od",
+          "description": "Tylko powiadomienia wysłane w tym czasie lub później."
+        },
+        "until": {
+          "name": "Do",
+          "description": "Tylko powiadomienia wysłane przed tym czasem."
+        },
+        "limit": {
+          "name": "Limit",
+          "description": "Ile powiadomień zwrócić, maksymalnie 200."
+        },
+        "newest_first": {
+          "name": "Od najnowszych",
+          "description": "Najpierw najnowsze powiadomienia; wyłączone, aby zacząć od najstarszych."
+        }
+      }
+    }
+  }
+}

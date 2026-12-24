@@ -1,0 +1,154 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Diário de Notificações",
+        "description": "Regista todas as notificações que o Home Assistant envia, juntamente com os seus destinatários, a automação ou script que a enviou e o seu estado. Pode alterar o que é mantido e durante quanto tempo nas opções."
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "O Diário de Notificações já está configurado."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Diário de Notificações",
+        "sections": {
+          "sources": {
+            "name": "Fontes",
+            "description": "O que é registado. Uma fonte desativada não regista mais nada; o que já está no diário permanece.",
+            "data": {
+              "record_notify": "Notificações",
+              "record_persistent_notifications": "Notificações do Home Assistant",
+              "record_speech": "Anúncios de voz",
+              "record_telegram": "Telegram",
+              "excluded_channels": "Não registar"
+            },
+            "data_description": {
+              "record_notify": "Chamadas de ações notify: aplicação Companion, grupos e todas as outras ações notify.",
+              "record_persistent_notifications": "O sino na barra lateral, com quando e por quem as notificações foram dispensadas. Tal como no Home Assistant, todos os utilizadores as veem.",
+              "record_speech": "tts.speak em leitores multimédia e assist_satellite.announce em satélites de voz, com o texto. Todos os utilizadores os veem.",
+              "record_telegram": "Mensagens, fotografias, vídeos e ficheiros com legenda, e sondagens enviadas com as ações próprias do bot do Telegram. Só os administradores as veem.",
+              "excluded_channels": "Canais deixados de fora do diário, de qualquer fonte: uma ação ou entidade notify, um leitor multimédia ou um satélite de voz. Uma notificação para eles e para outros é registada para os outros."
+            }
+          },
+          "retention": {
+            "name": "Retenção",
+            "data": {
+              "retention_days": "Manter durante",
+              "max_entries": "No máximo",
+              "statistics_years": "Manter estatísticas durante (anos)"
+            },
+            "data_description": {
+              "retention_days": "As entradas mais antigas são eliminadas uma vez por dia.",
+              "max_entries": "Quando há mais, as mais antigas são eliminadas primeiro.",
+              "statistics_years": "Contagens por quarto de hora para as estatísticas, sem qualquer texto; anos civis completos, pelo menos dois para comparar um ano com o anterior, e nunca menos tempo do que as notificações."
+            }
+          },
+          "access": {
+            "name": "Acesso",
+            "data": {
+              "non_admin_visibility": "Os utilizadores sem direitos de administrador veem"
+            },
+            "data_description": {
+              "non_admin_visibility": "Os administradores veem sempre tudo."
+            }
+          },
+          "sidebar": {
+            "name": "Barra lateral",
+            "data": {
+              "show_in_sidebar": "Mostrar na barra lateral",
+              "panel_title": "Título",
+              "panel_icon": "Ícone"
+            },
+            "data_description": {
+              "show_in_sidebar": "Quando oculto, o diário permanece acessível em /notification-journal.",
+              "panel_title": "Vazio: o nome na língua do Home Assistant.",
+              "panel_icon": "Vazio: o ícone da integração."
+            }
+          }
+        }
+      }
+    }
+  },
+  "selector": {
+    "non_admin_visibility": {
+      "options": {
+        "own": "As notificações que lhes são enviadas e o sino",
+        "none": "Nada"
+      }
+    },
+    "query_status": {
+      "options": {
+        "failed": "Falhou",
+        "unconfirmed": "Não confirmado",
+        "answered": "Respondido"
+      }
+    }
+  },
+  "device": {
+    "journal": {
+      "name": "Diário de Notificações"
+    }
+  },
+  "entity": {
+    "sensor": {
+      "notifications_today": {
+        "name": "Notificações de hoje"
+      },
+      "failed_today": {
+        "name": "Falhadas hoje"
+      }
+    }
+  },
+  "exceptions": {
+    "not_loaded": {
+      "message": "O Diário de Notificações não está configurado."
+    }
+  },
+  "services": {
+    "query": {
+      "name": "Consultar",
+      "description": "Devolve as notificações registadas que correspondem aos filtros como dados de resposta, as mais recentes primeiro, salvo pedido em contrário. Um utilizador que não é administrador recebe apenas o que o painel lhe mostra.",
+      "fields": {
+        "text": {
+          "name": "Texto",
+          "description": "Palavras no título, mensagem, destinatários ou origem; cada palavra como início de uma palavra."
+        },
+        "channel": {
+          "name": "Canal",
+          "description": "A ação notify, a entidade notify ou o grupo para o qual as notificações foram enviadas."
+        },
+        "origin": {
+          "name": "Origem",
+          "description": "A automação ou o script que as enviou, `integration.` seguido do domínio de uma integração, ou `user`, `system` ou `unknown`."
+        },
+        "status": {
+          "name": "Estado",
+          "description": "Apenas notificações falhadas (no todo ou em parte), apenas as não confirmadas (o servidor push não as confirmou a tempo) ou apenas as respondidas."
+        },
+        "tag": {
+          "name": "Tag",
+          "description": "A etiqueta da aplicação Companion com a qual as notificações foram enviadas."
+        },
+        "since": {
+          "name": "Desde",
+          "description": "Apenas notificações enviadas a partir deste momento."
+        },
+        "until": {
+          "name": "Até",
+          "description": "Apenas notificações enviadas antes deste momento."
+        },
+        "limit": {
+          "name": "Limite",
+          "description": "Quantas notificações devolver, no máximo 200."
+        },
+        "newest_first": {
+          "name": "Mais recentes primeiro",
+          "description": "As notificações mais recentes primeiro; desativado para as mais antigas primeiro."
+        }
+      }
+    }
+  }
+}

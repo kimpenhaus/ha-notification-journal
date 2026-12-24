@@ -1,0 +1,154 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Aviseringsjournal",
+        "description": "Registrerar varje avisering Home Assistant skickar, med mottagare, automation eller skript som skickade den och dess status. Du kan ändra vad som sparas och hur länge i alternativen."
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "Aviseringsjournalen är redan konfigurerad."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Aviseringsjournal",
+        "sections": {
+          "sources": {
+            "name": "Källor",
+            "description": "Vad som registreras. En avstängd källa registrerar inget mer; det som redan finns i journalen blir kvar.",
+            "data": {
+              "record_notify": "Aviseringar",
+              "record_persistent_notifications": "Home Assistants aviseringar",
+              "record_speech": "Talade meddelanden",
+              "record_telegram": "Telegram",
+              "excluded_channels": "Registrera inte"
+            },
+            "data_description": {
+              "record_notify": "Anrop av notify-åtgärder: Companion-appen, grupper och alla andra notify-åtgärder.",
+              "record_persistent_notifications": "Klockan i sidofältet, med när och av vem aviseringarna avfärdades. Precis som i Home Assistant ser alla användare dem.",
+              "record_speech": "tts.speak på mediaspelare och assist_satellite.announce på röstsatelliter, med text. Alla användare ser dem.",
+              "record_telegram": "Meddelanden, foton, videor och filer med bildtext samt omröstningar som skickats med Telegram-botens egna åtgärder. Endast administratörer ser dem.",
+              "excluded_channels": "Kanaler som utelämnas från journalen, från vilken källa som helst: en notify-åtgärd eller -entitet, en mediaspelare eller en röstsatellit. En avisering till dem och till andra registreras för de andra."
+            }
+          },
+          "retention": {
+            "name": "Lagring",
+            "data": {
+              "retention_days": "Spara i",
+              "max_entries": "Högst",
+              "statistics_years": "Spara statistik i (år)"
+            },
+            "data_description": {
+              "retention_days": "Äldre poster raderas en gång om dagen.",
+              "max_entries": "När det finns fler tas de äldsta bort först.",
+              "statistics_years": "Antal per kvart för statistiken, utan någon text; hela kalenderår, minst två för att jämföra ett år med det föregående, och aldrig kortare än aviseringarna."
+            }
+          },
+          "access": {
+            "name": "Åtkomst",
+            "data": {
+              "non_admin_visibility": "Användare utan administratörsrättigheter ser"
+            },
+            "data_description": {
+              "non_admin_visibility": "Administratörer ser alltid allt."
+            }
+          },
+          "sidebar": {
+            "name": "Sidofält",
+            "data": {
+              "show_in_sidebar": "Visa i sidofältet",
+              "panel_title": "Titel",
+              "panel_icon": "Ikon"
+            },
+            "data_description": {
+              "show_in_sidebar": "När den är dold förblir journalen åtkomlig under /notification-journal.",
+              "panel_title": "Tomt: namnet på Home Assistants språk.",
+              "panel_icon": "Tomt: integrationens ikon."
+            }
+          }
+        }
+      }
+    }
+  },
+  "selector": {
+    "non_admin_visibility": {
+      "options": {
+        "own": "Aviseringarna som skickas till dem och klockan",
+        "none": "Ingenting"
+      }
+    },
+    "query_status": {
+      "options": {
+        "failed": "Misslyckad",
+        "unconfirmed": "Obekräftad",
+        "answered": "Besvarad"
+      }
+    }
+  },
+  "device": {
+    "journal": {
+      "name": "Aviseringsjournal"
+    }
+  },
+  "entity": {
+    "sensor": {
+      "notifications_today": {
+        "name": "Aviseringar idag"
+      },
+      "failed_today": {
+        "name": "Misslyckade idag"
+      }
+    }
+  },
+  "exceptions": {
+    "not_loaded": {
+      "message": "Aviseringsjournalen är inte konfigurerad."
+    }
+  },
+  "services": {
+    "query": {
+      "name": "Hämta",
+      "description": "Returnerar de registrerade aviseringarna som matchar filtren som svarsdata, de nyaste först om inget annat begärs. En användare som inte är administratör får bara det som panelen visar.",
+      "fields": {
+        "text": {
+          "name": "Text",
+          "description": "Ord i titeln, meddelandet, mottagarna eller ursprunget; varje ord som början på ett ord."
+        },
+        "channel": {
+          "name": "Kanal",
+          "description": "Notify-åtgärden, notify-entiteten eller gruppen som aviseringarna skickades till."
+        },
+        "origin": {
+          "name": "Ursprung",
+          "description": "Automationen eller skriptet som skickade dem, `integration.` följt av en integrations domän, eller `user`, `system` eller `unknown`."
+        },
+        "status": {
+          "name": "Status",
+          "description": "Endast misslyckade aviseringar (helt eller delvis), endast obekräftade (pushservern bekräftade dem inte i tid) eller endast besvarade."
+        },
+        "tag": {
+          "name": "Tag",
+          "description": "Companion-appens tagg som aviseringarna skickades med."
+        },
+        "since": {
+          "name": "Från",
+          "description": "Endast aviseringar som skickats vid eller efter denna tidpunkt."
+        },
+        "until": {
+          "name": "Till",
+          "description": "Endast aviseringar som skickats före denna tidpunkt."
+        },
+        "limit": {
+          "name": "Limit",
+          "description": "Hur många aviseringar som returneras, högst 200."
+        },
+        "newest_first": {
+          "name": "Nyaste först",
+          "description": "De nyaste aviseringarna först; av för de äldsta först."
+        }
+      }
+    }
+  }
+}

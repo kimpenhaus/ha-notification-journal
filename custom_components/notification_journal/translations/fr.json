@@ -1,0 +1,154 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Journal des notifications",
+        "description": "Enregistre chaque notification envoyée par Home Assistant, avec ses destinataires, l’automatisation ou le script qui l’a envoyée et son statut. Vous pouvez modifier ce qui est conservé et pendant combien de temps dans les options."
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "Le Journal des notifications est déjà configuré."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Journal des notifications",
+        "sections": {
+          "sources": {
+            "name": "Sources",
+            "description": "Ce qui est enregistré. Une source désactivée n’enregistre plus rien ; ce qui est déjà dans le journal y reste.",
+            "data": {
+              "record_notify": "Notifications",
+              "record_persistent_notifications": "Notifications de Home Assistant",
+              "record_speech": "Annonces vocales",
+              "record_telegram": "Telegram",
+              "excluded_channels": "Ne pas enregistrer"
+            },
+            "data_description": {
+              "record_notify": "Appels des actions notify : application Companion, groupes et toutes les autres actions notify.",
+              "record_persistent_notifications": "La cloche dans la barre latérale, avec quand et par qui les notifications ont été ignorées. Comme dans Home Assistant, tous les utilisateurs les voient.",
+              "record_speech": "tts.speak sur les lecteurs multimédias et assist_satellite.announce sur les satellites vocaux, avec le texte. Tous les utilisateurs les voient.",
+              "record_telegram": "Messages, photos, vidéos et fichiers avec légende, et sondages envoyés avec les actions propres au bot Telegram. Seuls les administrateurs les voient.",
+              "excluded_channels": "Canaux exclus du journal, quelle que soit la source : une action ou entité notify, un lecteur multimédia ou un satellite vocal. Une notification envoyée à la fois à ces canaux et à d’autres est enregistrée pour les autres."
+            }
+          },
+          "retention": {
+            "name": "Conservation",
+            "data": {
+              "retention_days": "Conserver pendant",
+              "max_entries": "Au plus",
+              "statistics_years": "Conserver les statistiques pendant (années)"
+            },
+            "data_description": {
+              "retention_days": "Les entrées plus anciennes sont supprimées une fois par jour.",
+              "max_entries": "S’il y en a plus, les plus anciennes sont supprimées en premier.",
+              "statistics_years": "Nombres par quart d’heure pour les statistiques, sans aucun texte ; des années civiles entières, au moins deux pour comparer une année à la précédente, et jamais moins longtemps que les notifications."
+            }
+          },
+          "access": {
+            "name": "Accès",
+            "data": {
+              "non_admin_visibility": "Les utilisateurs sans droits d’administrateur voient"
+            },
+            "data_description": {
+              "non_admin_visibility": "Les administrateurs voient toujours tout."
+            }
+          },
+          "sidebar": {
+            "name": "Barre latérale",
+            "data": {
+              "show_in_sidebar": "Afficher dans la barre latérale",
+              "panel_title": "Titre",
+              "panel_icon": "Icône"
+            },
+            "data_description": {
+              "show_in_sidebar": "Lorsqu’il est caché, le journal reste accessible sous /notification-journal.",
+              "panel_title": "Vide : le nom dans la langue de Home Assistant.",
+              "panel_icon": "Vide : l’icône de l’intégration."
+            }
+          }
+        }
+      }
+    }
+  },
+  "selector": {
+    "non_admin_visibility": {
+      "options": {
+        "own": "Les notifications qui leur sont envoyées et la cloche",
+        "none": "Rien"
+      }
+    },
+    "query_status": {
+      "options": {
+        "failed": "Échoué",
+        "unconfirmed": "Non confirmé",
+        "answered": "Répondu"
+      }
+    }
+  },
+  "device": {
+    "journal": {
+      "name": "Journal des notifications"
+    }
+  },
+  "entity": {
+    "sensor": {
+      "notifications_today": {
+        "name": "Notifications aujourd’hui"
+      },
+      "failed_today": {
+        "name": "Échecs aujourd’hui"
+      }
+    }
+  },
+  "exceptions": {
+    "not_loaded": {
+      "message": "Le Journal des notifications n’est pas configuré."
+    }
+  },
+  "services": {
+    "query": {
+      "name": "Interroger",
+      "description": "Renvoie les notifications enregistrées correspondant aux filtres comme données de réponse, les plus récentes d’abord sauf demande contraire. Un utilisateur qui n’est pas administrateur ne reçoit que ce que le panneau lui affiche.",
+      "fields": {
+        "text": {
+          "name": "Texte",
+          "description": "Les mots dans le titre, le message, les destinataires ou l’origine ; chaque mot comme début d’un mot."
+        },
+        "channel": {
+          "name": "Canal",
+          "description": "L’action notify, l’entité notify ou le groupe auquel les notifications ont été envoyées."
+        },
+        "origin": {
+          "name": "Origine",
+          "description": "L’automatisation ou le script qui les a envoyées, `integration.` suivi du domaine d’une intégration, ou `user`, `system` ou `unknown`."
+        },
+        "status": {
+          "name": "Statut",
+          "description": "Seulement les notifications échouées (en tout ou en partie), seulement celles non confirmées (le serveur push ne les a pas confirmées à temps), ou seulement celles qui ont reçu une réponse."
+        },
+        "tag": {
+          "name": "Tag",
+          "description": "Le tag de l’application Companion avec lequel les notifications ont été envoyées."
+        },
+        "since": {
+          "name": "Depuis",
+          "description": "Seulement les notifications envoyées à partir de ce moment."
+        },
+        "until": {
+          "name": "Jusqu’à",
+          "description": "Seulement les notifications envoyées avant ce moment."
+        },
+        "limit": {
+          "name": "Limite",
+          "description": "Combien de notifications renvoyer, au maximum 200."
+        },
+        "newest_first": {
+          "name": "Plus récentes d’abord",
+          "description": "Les notifications les plus récentes d’abord ; désactivé pour les plus anciennes d’abord."
+        }
+      }
+    }
+  }
+}
