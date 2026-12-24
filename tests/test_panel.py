@@ -83,7 +83,7 @@ async def test_panel_hidden_from_the_sidebar_stays_registered(
 
 @pytest.mark.parametrize(
     ("language", "title"),
-    [("de-CH", "Benachrichtigungsverlauf"), ("fr", "Notification Journal"), ("en-GB", "Notification Journal")],
+    [("de-CH", "Benachrichtigungsverlauf"), ("eo", "Notification Journal"), ("en-GB", "Notification Journal")],
 )
 async def test_panel_title_falls_back_to_the_base_language_then_english(
     hass: HomeAssistant, hass_ws_client: WebSocketGenerator, language: str, title: str
