@@ -16,7 +16,7 @@ People who run Home Assistant at home and installed the integration, or consider
 - Write paths as Home Assistant shows them, in italics with arrows: *Settings → Devices & services → Notification Journal → Configure*. Offer a My Home Assistant badge where one exists (`https://my.home-assistant.io/redirect/…`).
 - YAML examples use Home Assistant's current syntax (`triggers:`, `actions:`, `action:`), are complete enough to paste, and use made-up names.
 - Name the panel's controls with their English text from `frontend/src/translations/en.json`, and the options with theirs from `strings.json`, in italics: *Send again*, *Send to …*, *Keep for*. The statuses are *Sent*, *Open*, *Dismissed*, *Replaced*, *Withdrawn*, *Failed*, *By device*, *Unconfirmed*, *Answered*.
-- English only, as everything in the repository; the panel itself speaks the languages listed in `docs/using-the-panel.md` (*Languages*).
+- English only, as everything in the repository; the panel itself speaks English, German and every language approved on Crowdin.
 - Home Assistant installations differ: no names, entity IDs or addresses of a real home, also not in examples.
 
 ## Where what goes
@@ -107,4 +107,4 @@ Render again for every change users can see: the panel's look, a new control, a 
 
 ## Before a release
 
-Compare the release pull request's changelog with the docs: every feature is named in the README's features and explained on its page, every one users can see is on a screenshot, and nothing describes what the release changed or removed. The section *Languages* in `docs/using-the-panel.md` and the README's *Contributing* name every language in `frontend/src/translations/`, and the README's features and `CONTRIBUTING.md` give their number: the pull requests from Crowdin update no docs. Close the gaps by pull request before the release pull request is merged.
+Compare the release pull request's changelog with the docs: every feature is named in the README's features and explained on its page, every one users can see is on a screenshot, and nothing describes what the release changed or removed. *Languages* in `docs/using-the-panel.md` names every language in `frontend/src/translations/`, and the README's features give their number: the pull requests from Crowdin update no docs. Close the gaps by pull request before the release pull request is merged.
