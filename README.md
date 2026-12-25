@@ -77,7 +77,7 @@ More in [Getting started](https://github.com/kimpenhaus/ha-notification-journal/
 
 ## Contributing
 
-Questions and help with setup are welcome in the [discussions](https://github.com/kimpenhaus/ha-notification-journal/discussions/categories/q-a), bug reports and ideas as [issues](https://github.com/kimpenhaus/ha-notification-journal/issues); how to propose a change: [CONTRIBUTING.md](https://github.com/kimpenhaus/ha-notification-journal/blob/main/CONTRIBUTING.md). Notification Journal speaks English, German, French, Spanish, Italian and [more languages](https://github.com/kimpenhaus/ha-notification-journal/blob/main/docs/using-the-panel.md#languages); [your language is welcome too](https://github.com/kimpenhaus/ha-notification-journal/blob/main/CONTRIBUTING.md#translations), no code needed. How the integration is built, tested and released: [DEVELOPMENT.md](https://github.com/kimpenhaus/ha-notification-journal/blob/main/DEVELOPMENT.md).
+Questions and help with setup are welcome in the [discussions](https://github.com/kimpenhaus/ha-notification-journal/discussions/categories/q-a), bug reports and ideas as [issues](https://github.com/kimpenhaus/ha-notification-journal/issues); how to propose a change: [CONTRIBUTING.md](https://github.com/kimpenhaus/ha-notification-journal/blob/main/CONTRIBUTING.md). Notification Journal speaks Brazilian Portuguese, Dutch, English, French, German, Italian, Polish, Portuguese, Spanish and Swedish; [your language is welcome too](https://github.com/kimpenhaus/ha-notification-journal/blob/main/CONTRIBUTING.md#translations), no code needed. How the integration is built, tested and released: [DEVELOPMENT.md](https://github.com/kimpenhaus/ha-notification-journal/blob/main/DEVELOPMENT.md).
 
 ## How this project was made
 

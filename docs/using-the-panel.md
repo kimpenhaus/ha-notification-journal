@@ -143,20 +143,7 @@ The menu ⋮ saves the list as filtered, for evidence of alarm or care notificat
 
 ## Languages
 
-The panel, the setup and the options speak the language set in your Home Assistant profile, so everyone in the household can use their own:
-
-| Language | Code |
-|----------|------|
-| Brazilian Portuguese | `pt-BR` |
-| Dutch | `nl` |
-| English | `en` |
-| French | `fr` |
-| German | `de` |
-| Italian | `it` |
-| Polish | `pl` |
-| Portuguese | `pt` |
-| Spanish | `es` |
-| Swedish | `sv` |
+The panel, the setup and the options speak the language set in your Home Assistant profile, so everyone in the household can use their own: Brazilian Portuguese, Dutch, English, French, German, Italian, Polish, Portuguese, Spanish or Swedish.
 
 A regional variant, such as Latin American Spanish, shows the panel in its main language; any other language shows English. The notifications themselves stay as they were sent.
 
