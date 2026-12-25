@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.9.1](https://github.com/kimpenhaus/ha-notification-journal/compare/v0.9.0...v0.9.1) (2026-12-25)
+
+
+### Documentation
+
+* **i18n:** list the languages it speaks ([#355](https://github.com/kimpenhaus/ha-notification-journal/issues/355)) ([1266f34](https://github.com/kimpenhaus/ha-notification-journal/commit/1266f34f34aacef26c1983f0d2b3e11e3a927616))
+
 ## [0.9.0](https://github.com/kimpenhaus/ha-notification-journal/compare/v0.8.0...v0.9.0) (2026-12-24)
 
 
