@@ -27,7 +27,7 @@ People who run Home Assistant at home and installed the integration, or consider
 | `docs/README.md` | The index of the user docs. |
 | `docs/getting-started.md` | Installation, the first setup and its import from the recorder, who sees what in short. |
 | `docs/configuration.md` | Every option with its default. |
-| `docs/using-the-panel.md` | Views, what a card shows, statuses, search and filters, archive, export, during a backup. |
+| `docs/using-the-panel.md` | Views, what a card shows, statuses, search and filters, archive, export, languages, during a backup. |
 | `docs/sending-again.md` | *Send again*, *Send to …* and what each target receives. |
 | `docs/statistics.md` | The statistics view. |
 | `docs/automations.md` | Events, the query action, the sensors, with examples. |
@@ -107,4 +107,4 @@ Render again for every change users can see: the panel's look, a new control, a 
 
 ## Before a release
 
-Compare the release pull request's changelog with the docs: every feature is named in the README's features and explained on its page, every one users can see is on a screenshot, and nothing describes what the release changed or removed. Close the gaps by pull request before the release pull request is merged.
+Compare the release pull request's changelog with the docs: every feature is named in the README's features and explained on its page, every one users can see is on a screenshot, and nothing describes what the release changed or removed. *Languages* in `docs/using-the-panel.md` names every language in `frontend/src/translations/`, and the README's features give their number: the pull requests from Crowdin update no docs. Close the gaps by pull request before the release pull request is merged.
