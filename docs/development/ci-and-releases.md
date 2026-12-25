@@ -29,6 +29,8 @@ Renovate (`renovate.json`) keeps tools, images and actions current and merges on
 
 Languages other than English and German are translated on [Crowdin](https://crowdin.com/project/ha-notification-journal) (public, free plan). The workflow `crowdin` uploads `strings.json` and the panel's `en.json` and keeps one pull request (`l10n/crowdin`) with the approved translations; one that adds a language is titled `feat(i18n): add <language>`, so it reaches the release notes. It is opened with the release app's token, so the CI runs on it.
 
+That pull request changes no docs: a language it adds is entered in the user docs' [list of languages](../using-the-panel.md#languages) by a pull request of its own, before the release.
+
 | Secret | Holds |
 |--------|-------|
 | `CROWDIN_PROJECT_ID` | The project's number (*Settings → API*) |
