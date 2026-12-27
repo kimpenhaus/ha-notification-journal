@@ -1,4 +1,4 @@
-coverage==7.18.0
+coverage==7.18.1
 mypy==2.5.0
 pytest-cov==7.1.0
 pytest-homeassistant[bluetooth]==2026.12.3
