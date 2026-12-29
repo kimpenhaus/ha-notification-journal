@@ -1,6 +1,7 @@
 """Tests of the translations: English and German are complete, any other language may be partial.
 
 A text a language leaves out is shown in English, by Home Assistant for the integration and by the panel for its own.
+An empty one, as Crowdin sends for a text not translated yet, would show as such and is refused.
 """
 
 import json
@@ -30,6 +31,8 @@ def problems(source: dict[str, str], translation: dict[str, str], complete: bool
         text = translation[key]
         if not isinstance(text, str):
             found.append(f"{key} is no text")
+        elif not text.strip():
+            found.append(f"{key} is empty")
         elif set(PLACEHOLDER.findall(text)) != set(PLACEHOLDER.findall(source[key])):
             found.append(f"{key} has other placeholders than {source[key]!r}")
     return sorted(found)
@@ -58,11 +61,12 @@ def test_complete_languages_exist_for_both() -> None:
         assert (PANEL / f"{language}.json").is_file()
 
 
-def test_problems_finds_unknown_keys_and_wrong_placeholders() -> None:
+def test_problems_finds_unknown_keys_wrong_placeholders_and_empty_texts() -> None:
     source = {"a": "Send to {count} recipients", "b": "Cancel"}
     assert problems(source, {"a": "An {anzahl} senden", "c": "?"}, complete=False) == [
         "a has other placeholders than 'Send to {count} recipients'",
         "unknown key c",
     ]
+    assert problems(source, {"a": "", "b": " "}, complete=False) == ["a is empty", "b is empty"]
     assert problems(source, {"a": "An {count} senden"}, complete=True) == ["missing key b"]
     assert problems(source, {"a": "An {count} senden"}, complete=False) == []
