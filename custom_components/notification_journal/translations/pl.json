@@ -55,6 +55,18 @@
               "non_admin_visibility": "Administratorzy zawsze widzą wszystko."
             }
           },
+          "hidden": {
+            "name": "Ukryte teksty",
+            "description": "Widoczne w panelu jako ••••, dopóki ktoś, kto może zobaczyć powiadomienie, nie kliknie, aby je pokazać. W tym, co jest wysyłane, nic się nie zmienia, a baza danych zachowuje tekst.",
+            "data": {
+              "hide_secrets": "Ukryj wartości z secrets.yaml",
+              "hidden_texts": "Ukryj także"
+            },
+            "data_description": {
+              "hide_secrets": "Odczytywane przy uruchamianiu Home Assistant i przy zapisywaniu tych opcji. Wartości krótsze niż cztery znaki i same adresy serwerów pozostają widoczne.",
+              "hidden_texts": "Całe słowa lub wyrażenia regularne; wielkość liter nie ma znaczenia. Jeśli jest grupa, ukrywana jest tylko grupa: kod: (\\d+)"
+            }
+          },
           "sidebar": {
             "name": "Pasek boczny",
             "data": {
@@ -70,6 +82,9 @@
           }
         }
       }
+    },
+    "error": {
+      "invalid_text": "„{text}” nie jest prawidłowym wyrażeniem regularnym: {error}"
     }
   },
   "selector": {

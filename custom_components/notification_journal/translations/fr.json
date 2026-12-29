@@ -55,6 +55,18 @@
               "non_admin_visibility": "Les administrateurs voient toujours tout."
             }
           },
+          "hidden": {
+            "name": "Textes masqués",
+            "description": "Affichés sous la forme •••• dans le panneau jusqu’à ce que quelqu’un qui peut voir la notification clique pour les afficher. Rien ne change dans ce qui est envoyé, et la base de données conserve le texte.",
+            "data": {
+              "hide_secrets": "Masquer les valeurs de secrets.yaml",
+              "hidden_texts": "Masquer aussi"
+            },
+            "data_description": {
+              "hide_secrets": "Lues au démarrage de Home Assistant et à l’enregistrement de ces options. Les valeurs de moins de quatre caractères et les simples adresses de serveur restent visibles.",
+              "hidden_texts": "Mots entiers ou expressions régulières, sans distinction entre majuscules et minuscules. Avec un groupe, seul le groupe est masqué : code : (\\d+)"
+            }
+          },
           "sidebar": {
             "name": "Barre latérale",
             "data": {
@@ -70,6 +82,9 @@
           }
         }
       }
+    },
+    "error": {
+      "invalid_text": "« {text} » n’est pas une expression régulière valide : {error}"
     }
   },
   "selector": {

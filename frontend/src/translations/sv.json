@@ -107,6 +107,8 @@
   "link_withdrawn_by": "Återkallad av ”{name}” ({time})",
   "jump_missing": "Aviseringen finns inte i den här listan, till exempel för att den är arkiverad",
   "quoted": "”{text}”",
+  "show_hidden": "Visa dold text",
+  "hide_hidden": "Dölj text",
   "show_details": "Detaljer",
   "delivery": "Leverans",
   "tag": "Tag",

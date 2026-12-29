@@ -55,6 +55,18 @@
               "non_admin_visibility": "Administratörer ser alltid allt."
             }
           },
+          "hidden": {
+            "name": "Dolda texter",
+            "description": "Visas som •••• i panelen tills någon som får se aviseringen klickar för att visa dem. Inget ändras i det som skickas, och databasen behåller texten.",
+            "data": {
+              "hide_secrets": "Dölj värdena i secrets.yaml",
+              "hidden_texts": "Dölj även"
+            },
+            "data_description": {
+              "hide_secrets": "Läses när Home Assistant startar och när de här alternativen sparas. Värden som är kortare än fyra tecken och rena serveradresser förblir synliga.",
+              "hidden_texts": "Hela ord eller reguljära uttryck; stora och små bokstäver spelar ingen roll. Med en grupp döljs bara gruppen: kod: (\\d+)"
+            }
+          },
           "sidebar": {
             "name": "Sidofält",
             "data": {
@@ -70,6 +82,9 @@
           }
         }
       }
+    },
+    "error": {
+      "invalid_text": "”{text}” är inte ett giltigt reguljärt uttryck: {error}"
     }
   },
   "selector": {
