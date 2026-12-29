@@ -26,6 +26,7 @@ from custom_components.notification_journal.models import (
     OriginKind,
     RecipientKind,
     Status,
+    tag_of,
 )
 from custom_components.notification_journal.origin import replayed_origins
 from custom_components.notification_journal.store import Query
@@ -549,8 +550,9 @@ async def test_excluded_group_drops_its_member_calls_too(hass: HomeAssistant, ph
 GARAGE_BUTTONS = {"actions": [{"action": "CLOSE_GARAGE", "title": "Close"}, {"action": "REPLY", "title": "Reply"}]}
 
 
-async def _ask(hass: HomeAssistant, service: str, message: str) -> None:
-    await hass.services.async_call("notify", service, {"message": message, "data": GARAGE_BUTTONS}, blocking=True)
+async def _ask(hass: HomeAssistant, service: str, message: str, **data: object) -> None:
+    data = {**GARAGE_BUTTONS, **data}
+    await hass.services.async_call("notify", service, {"message": message, "data": data}, blocking=True)
 
 
 async def _answer(hass: HomeAssistant, user_id: str | None, **data: object) -> None:
@@ -583,6 +585,64 @@ async def test_answer_goes_to_the_latest_notification_of_the_user(hass: HomeAssi
 
     answered = {r.message: [a.user_id for a in r.answers] for r in await _records(runtime)}
     assert answered == {"first": [], "second": [anna], "for someone else": [None]}
+
+
+@pytest.mark.parametrize(
+    ("sent", "answered"),
+    [
+        ({"tag": "garage", "message": "tagged"}, "tagged"),
+        ({"tag": "garage", "message": "not recorded"}, "tagged"),
+        ({"tag": "garage", "message": "untagged"}, "untagged"),
+        ({"tag": "of a group", "message": "tagged"}, "tagged"),
+        ({"tag": "5", "message": "not recorded"}, "numbered"),
+        ({"tag": "of a group", "message": "listed"}, "listed"),
+        ({"tag": "of a group", "message": "not recorded"}, "untagged"),
+        ({"message": "tagged"}, "tagged"),
+        ({"message": "not recorded"}, "untagged"),
+        ({"tag": "", "message": ""}, "latest"),
+        ({"tag": ["garage"], "message": {"text": "tagged"}}, "latest"),
+        ({}, "latest"),
+    ],
+)
+async def test_answer_goes_to_the_notification_whose_tag_or_message_it_names(
+    hass: HomeAssistant, phones: list, anna: str, sent: dict[str, object], answered: str
+) -> None:
+    """Android sends a number back as text. A list is no tag, and one a group adds for some of its phones is not on
+    the record."""
+    runtime = await _setup(hass)
+    await _ask(hass, "phone_anna", "tagged", tag="garage")
+    await _ask(hass, "phone_anna", "numbered", tag=5)
+    await _ask(hass, "phone_anna", "listed", tag=["garage"])
+    await _ask(hass, "phone_anna", "untagged")
+    await _ask(hass, "phone_anna", "latest", tag="door")
+
+    await _answer(hass, anna, action="CLOSE_GARAGE", **sent)
+
+    assert [r.message for r in await _records(runtime) if r.answers] == [answered]
+
+
+async def test_answer_from_android_without_a_tag_goes_to_the_notification_without_one(
+    hass: HomeAssistant, phones: list, anna: str
+) -> None:
+    runtime = await _setup(hass)
+    await _ask(hass, "phone_anna", "Garage door is open")
+    await _ask(hass, "phone_anna", "Garage door is open", tag="garage")
+
+    await _answer(hass, anna, action="CLOSE_GARAGE", message="Garage door is open")
+
+    assert [tag_of(r.data) for r in await _records(runtime) if r.answers] == [None]
+
+
+async def test_answer_to_a_notification_that_is_not_recorded_is_dropped(
+    hass: HomeAssistant, phones: list, anna: str
+) -> None:
+    """It names another tag and another message than the one recorded has, as when the channel is skipped."""
+    runtime = await _setup(hass)
+    await _ask(hass, "phone_anna", "Garage door is open", tag="garage")
+
+    await _answer(hass, anna, action="CLOSE_GARAGE", tag="door", message="Front door is open")
+
+    assert (await _only(runtime)).answers == []
 
 
 async def test_answer_without_a_matching_button_is_dropped(hass: HomeAssistant, phones: list, anna: str) -> None:

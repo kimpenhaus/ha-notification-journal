@@ -72,6 +72,10 @@ USERS_OF_ROW = "(SELECT group_concat(user_id, char(31)) FROM notification_users 
 """Needs the row aliased as `n`; `_users_of` splits what it returns."""
 TAG_OF_ROW = "json_extract(data, '$.data.tag')"
 """The Companion app's tag of a stored row; a query must spell it the same to use the index on it."""
+TAG_SENT_BACK = (
+    f"CASE WHEN json_type(data, '$.data.tag') IN ('text', 'integer') THEN CAST({TAG_OF_ROW} AS TEXT) ELSE '' END"
+)
+"""The tag of a stored row as Android sends it back with an answer, a number as text; empty where it has none."""
 TAG_INDEX = (
     f"CREATE INDEX IF NOT EXISTS notifications_tag ON notifications ({TAG_OF_ROW}) WHERE {TAG_OF_ROW} IS NOT NULL"
 )
@@ -754,13 +758,18 @@ class NotificationStore:
         are ended by it instead, which links to them, as the phone shows that one."""
         self._submit(self._reopen_tagged, close, phone)
 
-    async def async_add_answer(self, source: str, answer: Answer) -> str | None:
-        """Attach an answer to the latest record of a source sent before it that offered its button; return its id.
+    async def async_add_answer(
+        self, source: str, answer: Answer, *, tag: str | None = None, message: str | None = None
+    ) -> str | None:
+        """Attach an answer to the record of a source sent before it that offered its button; return its id.
 
-        A record that reached the user who answered comes first; an action ID used by several
-        notifications belongs to the most recent one.
+        `tag` and `message` are those of the notification it came from, None where unknown; the tag is empty where it
+        had none. Several records may have offered the button, but none with both another tag and another message is
+        taken. Of those left, one with that message comes first, then one with that tag, then one without a tag, then
+        one that reached the user who answered, then the latest. The message comes before the tag, as notify groups
+        can give a phone another tag than the record has.
         """
-        record_id = await self._run(self._add_answer, source, answer)
+        record_id = await self._run(self._add_answer, source, answer, tag, message)
         if record_id is not None:
             self._notify("updated", record_id)
         return record_id
@@ -1243,24 +1252,36 @@ class NotificationStore:
     def _write_replaces(db: sqlite3.Connection, record_id: str, replaces: list[str]) -> None:
         db.execute("UPDATE notifications SET replaces = ? WHERE id = ?", (json.dumps(replaces), record_id))
 
-    def _add_answer(self, source: str, answer: Answer) -> str | None:
+    def _add_answer(self, source: str, answer: Answer, tag: str | None, message: str | None) -> str | None:
         db = self._db()
-        offered = (
-            "SELECT rowid, id FROM notifications WHERE source = ? AND time <= ? AND EXISTS "
+
+        def latest(where: str, params: list[Any]) -> tuple[int, str] | None:
+            found: tuple[int, str] | None = db.execute(
+                f"SELECT rowid, id FROM notifications WHERE {where} ORDER BY time DESC, rowid DESC LIMIT 1", params
+            ).fetchone()
+            return found
+
+        where = (
+            "source = ? AND time <= ? AND EXISTS "
             "(SELECT 1 FROM json_each(data, '$.data.actions') WHERE json_extract(value, '$.action') = ?)"
         )
-        sent = answer.time.timestamp()
-        newest = " ORDER BY time DESC, rowid DESC LIMIT 1"
-        row: tuple[int, str] | None = None
-        if answer.user_id is not None:
-            row = db.execute(
-                f"{offered} AND rowid IN (SELECT notification FROM notification_users WHERE user_id = ?){newest}",
-                (source, sent, answer.action, answer.user_id),
-            ).fetchone()
-        if row is None:
-            row = db.execute(offered + newest, (source, sent, answer.action)).fetchone()
-        if row is None:
+        params: list[Any] = [source, answer.time.timestamp(), answer.action]
+        if tag is not None:
+            where += f" AND ({TAG_SENT_BACK} IN ('', ?) OR message = ?)"
+            params += [tag, message]
+        if (row := latest(where, params)) is None:
             return None
+        for condition, value in (
+            ("message = ?", message),
+            (f"{TAG_SENT_BACK} = ?", tag),
+            (f"{TAG_SENT_BACK} IN ('', ?)", tag),
+            ("rowid IN (SELECT notification FROM notification_users WHERE user_id = ?)", answer.user_id),
+        ):
+            if value is None:
+                continue
+            narrowed = f"{where} AND {condition}"
+            if (closer := latest(narrowed, [*params, value])) is not None:
+                row, where, params = closer, narrowed, [*params, value]
         with db:
             before = self._get_by_rowid(db, row[0])
             db.execute(

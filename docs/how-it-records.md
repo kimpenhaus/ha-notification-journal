@@ -227,6 +227,39 @@ The same through a group, where only the push to Sam's phone fails:
 | then `notify.family` with *Door locked* | *Door locked* | *Door locked* | Alex, Sam: *Replaced* | Alex, Sam: *Replaced* | Alex, Sam: *Sent* |
 | then the error of *Door closed* is reported | *Door locked* | *Door locked* | Alex, Sam: *Replaced* | Alex: *Replaced*, Sam: *Failed* | Alex, Sam: *Sent* |
 
+## Answers
+
+An answer is a button tapped on a phone with the Companion app. It belongs to one of the notifications sent before it that have a button with the same `action`. When several have one, what the phone sends back decides:
+
+| Phone | What it sends back |
+|-------|--------------------|
+| Android | The `action`, the tag and the text of the notification. |
+| iPhone and iPad | Only the `action`, not the tag or the text. |
+
+1. An answer from Android never goes to a notification that has both another tag and another text. When it comes without a tag, every tag is another one.
+2. Of the others, one with the same text comes first, then one with the same tag, then one without a tag, then one that reached whoever tapped the button.
+3. Of those left, it is the latest.
+
+> [!TIP]
+> Give each notification an `action` of its own, as the [Companion app's docs](https://companion.home-assistant.io/docs/notifications/actionable-notifications/) recommend: then every answer finds its notification, also from an iPhone.
+
+In these examples, every notification has a button with the same `action`:
+
+| Calls | First notification | Second notification |
+|-------|--------------------|---------------------|
+| `notify.mobile_app_alex` with *Door open*, tag `door` | Alex: *Sent* | – |
+| then `notify.mobile_app_alex` with *Window open*, tag `window` | Alex: *Sent* | Alex: *Sent* |
+| then Alex taps the button of *Door open* on Android | Alex: *Answered* | Alex: *Sent* |
+| `notify.mobile_app_alex` with *Door open* | Alex: *Sent* | – |
+| then `notify.mobile_app_alex` with *Window open* | Alex: *Sent* | Alex: *Sent* |
+| then Alex taps the button of *Door open* on Android | Alex: *Answered* | Alex: *Sent* |
+| `notify.mobile_app_alex` with *Door open* | Alex: *Sent* | – |
+| then `notify.mobile_app_alex` with *Window open* | Alex: *Sent* | Alex: *Sent* |
+| then Alex taps the button of *Door open* on an iPhone | Alex: *Sent* | Alex: *Answered* |
+| `notify.mobile_app_alex` with *Door open*, tag `door` | Alex: *Sent* | – |
+| then `notify.mobile_app_sam` with *Door open*, tag `door` | Alex: *Sent* | Sam: *Sent* |
+| then Alex taps the button of *Door open* on Android | Alex: *Answered* | Sam: *Sent* |
+
 ## Spoken announcements and Telegram
 
 A spoken announcement goes to every speaker it reaches: the media players of `tts.speak`, also through a speaker group, and the voice satellites of `assist_satellite.announce`, also through an area or a label. A Telegram message goes to every chat it names, by its notify entity or its chat ID, or to the bot's first chat when it names none. Each of them is a recipient; the channel is the action.
@@ -271,6 +304,7 @@ Some of what happens to a notification never reaches Home Assistant, or reaches 
 | Two phones whose names give the same action (`Alex Phone` and `Alex-Phone`) | `notify.notify` reaches both, the journal lists the one the action belongs to. |
 | A critical notification on iOS, then a newer one or `clear_notification` with its tag | *Replaced* or *withdrawn*, although iOS keeps a critical notification and clears only the latest of a tag. |
 | The Companion app reports a failed push only in its log, which does not say which call it was, and the call it belongs to cannot be told from its run (it was dispatched after it ran) | The failure goes to the latest call to that phone in the 15 seconds before. With several calls to it in that time, a later one may get it, a `clear_notification` included, which then counts as not arrived there, while the notification whose push failed stays *sent*. |
+| A button is tapped on an iPhone, and several notifications have one with the same `action` | The latest of them that reached the user is *answered*: iOS does not send back which one it was, see [Answers](#answers). |
 | The phone removes a notification by itself: after its `timeout`, when it is tapped (unless `sticky`), snoozed or swiped away, or the app is removed | Its status stays as it was. |
 | Another notify integration set up without a name provides `notify.notify` instead of the Companion app | That integration's action; only when the journal cannot tell which one provides it, the Companion app's phones. |
 | A command to the Companion app with a value it does not accept, which the phone then shows as a notification | Nothing: commands are not recorded. |
