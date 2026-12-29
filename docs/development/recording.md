@@ -46,7 +46,7 @@ Its log lines name a phone at their end; `failures._named_phones` matches the lo
 
 ## Answers
 
-`mobile_app_notification_action` comes in the context of the user who tapped. The answer goes to the latest notify record that offered that action ID, preferring one that reached that user.
+`mobile_app_notification_action` comes in the context of the user who tapped. `store._add_answer` finds its notify record by the [rules for answers](../how-it-records.md#answers). Android's app puts all data of the push into the event, as text; iOS neither the tag nor the message.
 
 ## The bell, Telegram, speech
 

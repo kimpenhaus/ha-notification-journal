@@ -202,7 +202,14 @@ class NotifySource:
             user_id=event.context.user_id,
             reply_text=str(reply) if reply else None,
         )
-        await self._store.async_add_answer(self.name, answer)
+        # Android sends back what the notification was sent with, as text; iOS neither its tag nor its message.
+        tag, message = (
+            value if isinstance(value := event.data.get(key), str) and value else None
+            for key in (ATTR_TAG, ATTR_MESSAGE)
+        )
+        if message is not None and tag is None:
+            tag = ""  # From Android: the notification had none.
+        await self._store.async_add_answer(self.name, answer, tag=tag, message=message)
 
     @callback
     def _handle(self, event: Event) -> None:

@@ -37,6 +37,10 @@ An action called from the developer tools, a dashboard or the REST API that rais
 
 Home Assistant keeps traces only of automations with an `id`. Automations made in the editor have one; a YAML automation gets one with a line `id:` and a value unique among your automations, such as `id: front_door_open`. Without it, the card still names the automation, and an error that ends its run still fails the notification; see [Failures](how-it-records.md#failures).
 
+## The wrong notification shows as *Answered*
+
+Several notifications have a button with the same `action`, and an iPhone does not send back which of them was tapped, so the latest one gets the answer. Give each notification an `action` of its own. See [Answers](how-it-records.md#answers).
+
 ## The notification is gone from the phone, but the card still says *Sent*
 
 The phone removes a notification by itself, after its `timeout`, when it is tapped, snoozed or swiped away, without telling Home Assistant, so the journal keeps its status. Only a newer notification with the same tag or `clear_notification` changes it; see [What it cannot know](how-it-records.md#what-it-cannot-know).

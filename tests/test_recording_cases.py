@@ -171,14 +171,29 @@ def _telegram(*chats: str, by_id: bool = False) -> Step:
     return partial(async_action, action="telegram_bot.send_message", **target)
 
 
+def _with_button(service: str, message: str = "Dinner", **data: Any) -> Step:
+    """A call with a button, the same one in each."""
+    return _action(service, message=message, data={"actions": [{"action": "DONE", "title": "Done"}], **data})
+
+
+def _alex_taps(**sent: str) -> Step:
+    """Alex taps the button of `_with_button`; `sent` is what the phone sends back of the notification."""
+
+    async def run(hass: HomeAssistant) -> None:
+        user_id = hass.states.get("person.alex").attributes["user_id"]
+        data = {"action": "DONE", **sent}
+        hass.bus.async_fire("mobile_app_notification_action", data, context=Context(user_id=user_id))
+        await hass.async_block_till_done()
+
+    return run
+
+
 def _tapped(service: str) -> Step:
     """A call with a button, which Alex taps afterwards."""
 
     async def run(hass: HomeAssistant) -> None:
-        await async_action(hass, f"notify.{service}", data={"actions": [{"action": "DONE", "title": "Done"}]})
-        user_id = hass.states.get("person.alex").attributes["user_id"]
-        hass.bus.async_fire("mobile_app_notification_action", {"action": "DONE"}, context=Context(user_id=user_id))
-        await hass.async_block_till_done()
+        await _with_button(service)(hass)
+        await _alex_taps()(hass)
 
     return run
 
@@ -419,6 +434,28 @@ CASES = {
     "`notify.family` with *Door open* / then `notify.family` with *Door closed*, its error for Sam's phone reported"
     " later / then `notify.family` with *Door locked* / then the error of *Door closed* is reported": Case(
         _action("family", **OPEN), SAM_FAILING_LATER, _action("family", **LOCKED), SAM_REPORTED
+    ),
+    # Which notification an answer belongs to
+    "`notify.mobile_app_alex` with *Door open*, tag `door` / then `notify.mobile_app_alex` with *Window open*, tag"
+    " `window` / then Alex taps the button of *Door open* on Android": Case(
+        _with_button("mobile_app_alex", "Door open", tag="door"),
+        _with_button("mobile_app_alex", "Window open", tag="window"),
+        _alex_taps(message="Door open", tag="door"),
+    ),
+    **{
+        "`notify.mobile_app_alex` with *Door open* / then `notify.mobile_app_alex` with *Window open* / then Alex taps"
+        f" the button of *Door open* on {phone}": Case(
+            _with_button("mobile_app_alex", "Door open"),
+            _with_button("mobile_app_alex", "Window open"),
+            _alex_taps(**sent),
+        )
+        for phone, sent in (("Android", {"message": "Door open"}), ("an iPhone", {}))
+    },
+    "`notify.mobile_app_alex` with *Door open*, tag `door` / then `notify.mobile_app_sam` with *Door open*, tag `door`"
+    " / then Alex taps the button of *Door open* on Android": Case(
+        _with_button("mobile_app_alex", "Door open", tag="door"),
+        _with_button("mobile_app_sam", "Door open", tag="door"),
+        _alex_taps(message="Door open", tag="door"),
     ),
 }
 
