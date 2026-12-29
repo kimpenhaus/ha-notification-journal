@@ -55,6 +55,18 @@
               "non_admin_visibility": "Los administradores siempre ven todo."
             }
           },
+          "hidden": {
+            "name": "Textos ocultos",
+            "description": "Se muestran como •••• en el panel hasta que alguien que puede ver la notificación hace clic para mostrarlos. No cambia nada de lo que se envía, y la base de datos conserva el texto.",
+            "data": {
+              "hide_secrets": "Ocultar los valores de secrets.yaml",
+              "hidden_texts": "Ocultar también"
+            },
+            "data_description": {
+              "hide_secrets": "Se leen al iniciar Home Assistant y al guardar estas opciones. Los valores de menos de cuatro caracteres y las direcciones de servidor sin más siguen visibles.",
+              "hidden_texts": "Palabras completas o expresiones regulares; no se distingue entre mayúsculas y minúsculas. Con un grupo, solo se oculta el grupo: código: (\\d+)"
+            }
+          },
           "sidebar": {
             "name": "Barra lateral",
             "data": {
@@ -70,6 +82,9 @@
           }
         }
       }
+    },
+    "error": {
+      "invalid_text": "«{text}» no es una expresión regular válida: {error}"
     }
   },
   "selector": {

@@ -55,6 +55,18 @@
               "non_admin_visibility": "Beheerders zien altijd alles."
             }
           },
+          "hidden": {
+            "name": "Verborgen teksten",
+            "description": "In het paneel weergegeven als •••• totdat iemand die de melding mag zien erop klikt om ze te tonen. Er verandert niets aan wat wordt verzonden, en de database bewaart de tekst.",
+            "data": {
+              "hide_secrets": "Waarden uit secrets.yaml verbergen",
+              "hidden_texts": "Ook verbergen"
+            },
+            "data_description": {
+              "hide_secrets": "Gelezen wanneer Home Assistant start en wanneer deze opties worden opgeslagen. Waarden korter dan vier tekens en gewone serveradressen blijven zichtbaar.",
+              "hidden_texts": "Hele woorden of reguliere expressies; hoofdletters en kleine letters maken geen verschil. Met een groep wordt alleen de groep verborgen: code: (\\d+)"
+            }
+          },
           "sidebar": {
             "name": "Zijbalk",
             "data": {
@@ -70,6 +82,9 @@
           }
         }
       }
+    },
+    "error": {
+      "invalid_text": "\"{text}\" is geen geldige reguliere expressie: {error}"
     }
   },
   "selector": {
