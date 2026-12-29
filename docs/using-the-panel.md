@@ -57,6 +57,7 @@ In detail:
 | What | How the card shows it |
 |------|-----------------------|
 | **Where it came from** | The automation or script that sent it, with a link to the exact trace of that run (an automation without `id` keeps none), the user who sent it by hand, or the custom integration that sent it from its own code. |
+| **The message** | A notification under the bell as Home Assistant shows it there: in full, with its links, pictures, lists, tables and sections to unfold. Any other as the text it was sent as, its first lines until *Details* are open. |
 | **Delivery** | Where it went, under *Details*: a notify group as a tree, each group a level with the calls it made and the people they reached, down to the devices; without a group the devices or recipients. A device shows the people it reached, else its name; pointing at it shows its action or entity ID. When its devices are in different states, each shows its own, and the error or note at the device it belongs to: see [Status](#status). |
 | **The answers** | The buttons of an actionable notification in the Companion app, which one was tapped, by whom and when, and the text typed into a reply button. Everyone sees their own answers; administrators see all. |
 | **The media** | An image as a preview that opens in an overlay; a video with its image or first frame as a preview that plays in the card; audio as a link. Images that are gone fall back to a link. |
@@ -64,6 +65,16 @@ In detail:
 | **What replaced what** | Under the tag, a chip for each earlier notification this one replaced or withdrew and each newer one that replaced or withdrew it, with its title and time: an arrow to the left for an earlier one, to the right for a newer one, beside the icon of *Replaced* or *Withdrawn*; pointing at it says it in words, for example *Replaced by “Car outside” at 01:24 PM*. A click scrolls to that card, opens its details and highlights it for a moment; when it is not in the list, the filters are cleared and it is loaded. You see only the ones you may see, and only within the list you are in: in *Archive* the archived ones, else the others. |
 | **What failed** | Beside *Details* while they are closed, how many of its devices failed or are unconfirmed, for example *1 of 2 devices failed*; open, Home Assistant's error at each device that failed. A push the push server did not confirm in time shows a note in place of the error, grey once a newer notification replaced it. Administrators send it again; see [Sending again](sending-again.md). |
 | **Technical** | Under *Details*: when it was sent, the source, the IDs, and the data it was sent with, which *Show data* opens with its parts in colour. |
+
+A notification under the bell with a table and a section unfolded by a click on *Plan by time*:
+
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="screenshots/formatted-default-light.png">
+  <img src="screenshots/formatted-default-dark.png" alt="A card with a table of the expected energy and, below it, the unfolded section Plan by time with a second table" width="720">
+</picture>
+
+> [!NOTE]
+> Of the pictures in a text, the card shows those from the web, from `/local/` and those uploaded to Home Assistant; one that is gone shows as a link, any other as its description. Of the HTML in a text, the card shows sections (`<details>`), line breaks and simple formatting such as `<b>`, `<i>` or `<sub>`; any other stays text.
 
 A notification to the notify group *family* with its details open: *Delivery* shows whom the group reached, and below its tag, when and by which automation `clear_notification` withdrew it from the phones:
 

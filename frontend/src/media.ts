@@ -1,4 +1,4 @@
-import { isInternal, safeUrl } from "./markdown";
+import { isInternal, safeUrl } from "./address";
 import type { HassConnection, NotificationRecord } from "./types";
 
 /** The image, video and audio a notification sent, as the Companion app reads them from `data`. */

@@ -1,51 +1,295 @@
-import { html, type TemplateResult } from "lit";
+import { html, nothing, type TemplateResult } from "lit";
+import { Marked, type MarkedToken, type Token, type Tokens } from "marked";
 
-const INLINE = /`([^`\n]+)`|\[([^\]\n]+)\]\(([^)\s]+)\)|\*\*([^*\n]+?)\*\*|\*([^*\s][^*\n]*?)\*/g;
+import { followInternal, HTTP, isInternal, isPublic, safeUrl } from "./address";
 
-export function navigate(path: string): void {
-  history.pushState(null, "", path);
-  window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
+/** Reads what Home Assistant's own notifications read: GitHub's Markdown, where a line break is one. */
+const MARKDOWN = new Marked({ gfm: true, breaks: true });
+/** How many lists, quotes, sections and styles are drawn inside each other; what lies deeper is shown as text. */
+const DEEPEST = 20;
+const SECTION_TAG = /^<(\/?)(details|summary)(?=[\s/>])([^<>]*)>$/i;
+const BREAK_TAG = /^<br\s*\/?>$/i;
+const STYLE_TAG = /^<(\/?)([a-z]+)(?=[\s/>])[^<>]*>$/i;
+/** The formatting tags drawn as such; with sections and line breaks the only HTML that is not shown as text. */
+const STYLES = new Map<string, (content: Part[]) => TemplateResult>([
+  ["b", (content) => html`<b>${content}</b>`],
+  ["strong", (content) => html`<strong>${content}</strong>`],
+  ["i", (content) => html`<i>${content}</i>`],
+  ["em", (content) => html`<em>${content}</em>`],
+  ["u", (content) => html`<u>${content}</u>`],
+  ["s", (content) => html`<s>${content}</s>`],
+  ["sub", (content) => html`<sub>${content}</sub>`],
+  ["sup", (content) => html`<sup>${content}</sup>`],
+  ["code", (content) => html`<code>${content}</code>`],
+]);
+
+const ENTITY = /&(?:#\d+|#x[\da-f]+|[a-z][a-z\d]*);/gi;
+
+/**
+ * The parser leaves entities to the HTML it would write; Lit writes text. The `x` keeps those for whitespace, which a
+ * browser drops at the start of a document.
+ */
+function decoded(text: string): string {
+  return text.replace(ENTITY, (entity) =>
+    new DOMParser().parseFromString(`x${entity}`, "text/html").body.textContent!.slice(1),
+  );
 }
 
-export function followInternal(event: MouseEvent): void {
-  if (event.ctrlKey || event.metaKey || event.shiftKey || event.button !== 0) return;
-  const href = (event.currentTarget as HTMLAnchorElement).getAttribute("href");
-  if (!href) return;
-  event.preventDefault();
-  navigate(href);
+type Part = TemplateResult | string | Part[];
+
+/** The images in a text: the addresses that could not be loaded, shown as links, and what to do when one cannot. */
+export interface TextImages {
+  failed: ReadonlySet<string>;
+  fail: (address: string) => void;
 }
 
-const HTTP = /^https?:\/\//i;
-
-/** Whether an address from a notification is a path on this Home Assistant; browsers read `/\host` as `//host`. */
-export function isInternal(href: string): boolean {
-  return /^\/(?![/\\])/.test(href) && !/[\t\n\r]/.test(href);
+/** Where in the text a token is drawn. */
+interface Place {
+  depth: number;
+  /** In a link, which holds no other one. */
+  linked: boolean;
+  images: TextImages;
+  /** The definitions (`[name]: address`) that a link or an image uses. */
+  used: ReadonlySet<string>;
+  /** Ends the section around the list or quote this is in. */
+  end: () => void;
 }
 
-/** An address from a notification the panel may open or load: a path on this Home Assistant or http(s). */
-export function safeUrl(href: unknown): string | undefined {
-  return typeof href === "string" && (isInternal(href) || HTTP.test(href)) ? href : undefined;
+const inside = (place: Place): Place => ({ ...place, depth: place.depth + 1 });
+const rawText = (tokens: Token[]): string => tokens.map((token) => token.raw).join("");
+const newTab = (label: Part, href: string): Part =>
+  html`<a href=${href} target="_blank" rel="noopener noreferrer">${label}</a>`;
+
+function link(label: Part, href: string, { linked }: Place): Part {
+  if (linked) return label;
+  if (isInternal(href)) return html`<a href=${href} @click=${followInternal}>${label}</a>`;
+  return HTTP.test(href) ? newTab(label, href) : label;
 }
 
-function link(label: string, href: string): TemplateResult | string {
-  if (isInternal(href)) return html`<a href=${href} @click=${followInternal}>${inline(label)}</a>`;
-  if (HTTP.test(href)) return html`<a href=${href} target="_blank" rel="noopener noreferrer">${inline(label)}</a>`;
-  return label;
+function image(token: Tokens.Image, { linked, images }: Place): Part {
+  const href = decoded(token.href);
+  const text = decoded(token.text);
+  const label = text || href;
+  if (!isPublic(href)) return label;
+  if (images.failed.has(href)) return linked ? label : newTab(label, href);
+  return html`<img
+    src=${href}
+    alt=${text}
+    loading="lazy"
+    referrerpolicy="no-referrer"
+    @error=${() => images.fail(href)}
+  />`;
 }
 
-/** The inline Markdown of Home Assistant's notifications (code, links, bold, italic); the rest stays text. */
-export function inline(text: string): (TemplateResult | string)[] {
-  const parts: (TemplateResult | string)[] = [];
-  let last = 0;
-  for (const match of text.matchAll(INLINE)) {
-    if (match.index > last) parts.push(text.slice(last, match.index));
-    const [, code, label, href, bold, italic] = match;
-    if (code !== undefined) parts.push(html`<code>${code}</code>`);
-    else if (label !== undefined && href !== undefined) parts.push(link(label, href));
-    else if (bold !== undefined) parts.push(html`<strong>${inline(bold)}</strong>`);
-    else if (italic !== undefined) parts.push(html`<em>${inline(italic)}</em>`);
-    last = match.index + match[0].length;
+function piece(token: MarkedToken, place: Place): Part {
+  switch (token.type) {
+    case "strong":
+      return html`<strong>${inline(token.tokens, inside(place))}</strong>`;
+    case "em":
+      return html`<em>${inline(token.tokens, inside(place))}</em>`;
+    case "del":
+      return html`<del>${inline(token.tokens, inside(place))}</del>`;
+    case "codespan":
+      return html`<code>${token.text}</code>`;
+    case "br":
+      return html`<br />`;
+    case "link":
+      // An address written out in the text is taken as it stands, entities included.
+      if (token.autolink) return link(token.text, token.href, place);
+      return link(inline(token.tokens, inside({ ...place, linked: true })), decoded(token.href), place);
+    case "image":
+      return image(token, place);
+    case "checkbox":
+      return html`<input type="checkbox" disabled .checked=${token.checked} /> `;
+    case "text":
+      return decoded(token.text);
+    case "escape":
+      return token.text;
+    case "html":
+      return BREAK_TAG.test(token.raw) ? html`<br />` : token.raw;
+    default:
+      return token.raw;
   }
-  if (last < text.length) parts.push(text.slice(last));
-  return parts;
+}
+
+/** The pieces of a line, those between the tags of a style in it; a tag without its other half stays text. */
+function inline(tokens: Token[], place: Place): Part[] {
+  if (place.depth > DEEPEST) return [rawText(tokens)];
+  const top: Part[] = [];
+  const styles: { name: string; tag: string; content: Part[] }[] = [];
+  const add = (...parts: Part[]): void => void (styles.at(-1)?.content ?? top).push(...parts);
+  const giveUp = (from: number): void => {
+    for (const { tag, content } of styles.splice(from)) add(tag, ...content);
+  };
+  for (const token of tokens as MarkedToken[]) {
+    const [, end, written = ""] = (token.type === "html" && STYLE_TAG.exec(token.raw)) || [];
+    const name = written.toLowerCase();
+    const style = STYLES.get(name);
+    const start = end ? styles.map((open) => open.name).lastIndexOf(name) : -1;
+    if (style && start >= 0) {
+      giveUp(start + 1);
+      add(style(styles.pop()!.content));
+    } else if (style && !end && place.depth + styles.length < DEEPEST) {
+      styles.push({ name, tag: token.raw, content: [] });
+    } else {
+      add(piece(token, place));
+    }
+  }
+  giveUp(0);
+  return top;
+}
+
+const alignment = ({ align }: Tokens.TableCell): string => `text-align: ${align ?? "start"}`;
+
+function table({ header, rows }: Tokens.Table, place: Place): Part {
+  return html`<div class="table">
+    <table>
+      <thead>
+        <tr>
+          ${header.map((cell) => html`<th style=${alignment(cell)}>${inline(cell.tokens, place)}</th>`)}
+        </tr>
+      </thead>
+      <tbody>
+        ${rows.map(
+          (row) =>
+            html`<tr>
+              ${row.map((cell) => html`<td style=${alignment(cell)}>${inline(cell.tokens, place)}</td>`)}
+            </tr>`,
+        )}
+      </tbody>
+    </table>
+  </div>`;
+}
+
+function block(token: MarkedToken, place: Place): Part {
+  switch (token.type) {
+    case "def":
+      // Text such as `[ERROR]: Timeout` reads as a definition too.
+      return place.used.has(token.tag) ? [] : html`<p>${token.raw.trim()}</p>`;
+    case "heading":
+      // Below the title of the card, an h3.
+      return html`<p class="heading" role="heading" aria-level=${Math.min(token.depth + 3, 6)}>
+        ${inline(token.tokens, place)}
+      </p>`;
+    case "hr":
+      return html`<hr />`;
+    case "code":
+      return html`<pre><code>${token.text}</code></pre>`;
+    case "blockquote":
+      return html`<blockquote>${blocks(token.tokens, inside(place))}</blockquote>`;
+    case "list": {
+      const items = token.items.map((item) => html`<li>${blocks(item.tokens, inside(place))}</li>`);
+      return token.ordered
+        ? html`<ol start=${token.start}>
+            ${items}
+          </ol>`
+        : html`<ul>
+            ${items}
+          </ul>`;
+    }
+    case "table":
+      return table(token, place);
+    default:
+      return piece(token, place);
+  }
+}
+
+interface Section {
+  open: boolean;
+  summary: Part[];
+  content: Part[];
+  /** Between `<summary>` and `</summary>`. */
+  naming: boolean;
+}
+
+const isBlank = (token: MarkedToken): boolean => token.type === "br" || (token.type === "text" && !token.raw.trim());
+
+/** The blocks of a text; a section holds what is from its `<details>` to its `</details>`, or to the end. */
+function blocks(tokens: Token[], outer: Place): Part[] {
+  if (outer.depth > DEEPEST) return [rawText(tokens)];
+  const top: Part[] = [];
+  const sections: Section[] = [];
+  let ended = 0;
+  const place: Place = { ...outer, end: () => (ended += 1) };
+  const add = (...parts: Part[]): void => {
+    const section = sections.at(-1);
+    (section ? (section.naming ? section.summary : section.content) : top).push(...parts);
+  };
+  const close = (): void => {
+    const section = sections.pop();
+    if (!section) return outer.end();
+    const { open, summary, content } = section;
+    add(
+      html`<details ?open=${open}>
+        ${summary.length ? html`<summary>${summary}</summary>` : nothing}${content}
+      </details>`,
+    );
+  };
+  const tag = (end: boolean, name: string, attributes: string): void => {
+    const section = sections.at(-1);
+    if (name === "summary") {
+      if (section) section.naming = !end;
+    } else if (end) {
+      close();
+    } else if (place.depth + sections.length < DEEPEST) {
+      sections.push({ open: /(^|\s)open\b/i.test(attributes), summary: [], content: [], naming: false });
+    }
+  };
+  /** A line of text, which the tags of a section can stand in the middle of. */
+  const addLine = (line: Token[], paragraph: boolean): void => {
+    let piece: MarkedToken[] = [];
+    const flush = (): void => {
+      while (piece[0] && isBlank(piece[0])) piece.shift();
+      while (piece.length && isBlank(piece[piece.length - 1])) piece.pop();
+      if (!piece.length) return;
+      const parts = inline(piece, place);
+      if (paragraph && !sections.at(-1)?.naming) add(html`<p>${parts}</p>`);
+      else add(...parts);
+      piece = [];
+    };
+    for (const token of line as MarkedToken[]) {
+      const match = token.type === "html" ? SECTION_TAG.exec(token.raw) : null;
+      if (!match) {
+        piece.push(token);
+        continue;
+      }
+      flush();
+      tag(match[1] !== "", match[2].toLowerCase(), match[3]);
+    }
+    flush();
+  };
+  for (const token of tokens as MarkedToken[]) {
+    if (token.type === "paragraph") addLine(token.tokens, true);
+    else if (token.type === "text") addLine(token.tokens ?? [token], false);
+    else if (token.type === "html") addLine(MARKDOWN.Lexer.lexInline(token.raw.trim(), MARKDOWN.defaults), true);
+    else if (token.type !== "space") add(block(token, place));
+    for (; ended; ended -= 1) close();
+  }
+  while (sections.length) close();
+  return top;
+}
+
+/** The names of the definitions that a link or an image with an address to open uses. */
+function usedDefinitions(tokens: Token[]): Set<string> {
+  const used = new Set<string>();
+  MARKDOWN.walkTokens(tokens, (token) => {
+    if ((token.type !== "link" && token.type !== "image") || !safeUrl(decoded(token.href))) return;
+    const name = /\[([^[\]]+)\](\[\])?$/.exec(token.raw)?.[1];
+    if (name) used.add(name.toLowerCase().replace(/\s+/g, " "));
+  });
+  return used;
+}
+
+/**
+ * The Markdown of Home Assistant's notifications as they show it: text, links, images, lists, tables and sections to
+ * unfold. It is drawn from what the parser read, never as HTML; HTML it does not know stays text.
+ */
+export function markdown(text: string, images: TextImages): Part[] {
+  try {
+    const tokens = MARKDOWN.lexer(text);
+    return blocks(tokens, { depth: 0, linked: false, images, used: usedDefinitions(tokens), end: () => {} });
+  } catch {
+    // The parser runs out of stack on thousands of lists or quotes inside each other.
+    return [text];
+  }
 }

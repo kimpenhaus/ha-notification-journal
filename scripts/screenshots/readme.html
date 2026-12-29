@@ -37,7 +37,8 @@
     <script type="module">
       const params = new URLSearchParams(location.search);
       if (params.get("theme") === "dark") document.body.classList.add("dark");
-      const { records, facets, statistics } = window.MOCK;
+      const { records, extra, facets, statistics } = window.MOCK;
+      if (params.has("extra")) records.unshift(extra[params.get("extra")]);
       // What each record counts as, which the integration sends with it.
       for (const r of records)
         r.counts_as = r.status === "mixed" ? (r.inner_calls.some((c) => c.error && !c.unconfirmed) ? "failed" : "unconfirmed") : ["failed", "unconfirmed"].includes(r.status) ? r.status : null;

@@ -4,7 +4,7 @@ import { localizer } from "../src/localize";
 import type { NotificationJournalRecord } from "../src/record";
 import "../src/record";
 import type { Call, Link, NotificationRecord, Origin } from "../src/types";
-import { withApp } from "./records";
+import { record, withApp } from "./records";
 
 const ENDED = "2026-11-21T15:45:00+00:00";
 const GATE: Origin = {
@@ -44,15 +44,25 @@ function ended(
   );
 }
 
+async function card(shown: NotificationRecord, changes: object = {}): Promise<NotificationJournalRecord> {
+  const element = document.createElement("notification-journal-record") as NotificationJournalRecord;
+  Object.assign(element, {
+    record: shown,
+    localize: localizer("en"),
+    clock: { language: "en", timeZone: "UTC" },
+    ...changes,
+  });
+  document.body.append(element);
+  await element.updateComplete;
+  return element;
+}
+
 /** The section of the tag of a card with its details open. */
 async function tagSection(shown: NotificationRecord): Promise<HTMLElement> {
-  const card = document.createElement("notification-journal-record") as NotificationJournalRecord;
-  Object.assign(card, { record: shown, localize: localizer("en"), clock: { language: "en", timeZone: "UTC" } });
-  document.body.append(card);
-  await card.updateComplete;
-  card.shadowRoot!.querySelector<HTMLButtonElement>("button.more.details")!.click();
-  await card.updateComplete;
-  return card.shadowRoot!.querySelector("button.chip.tag")!.closest("section")!;
+  const element = await card(shown);
+  element.shadowRoot!.querySelector<HTMLButtonElement>("button.more.details")!.click();
+  await element.updateComplete;
+  return element.shadowRoot!.querySelector("button.chip.tag")!.closest("section")!;
 }
 
 afterEach(() => document.body.replaceChildren());
@@ -103,4 +113,43 @@ test("a notification replaced on its last phone by one no link leads to still sa
 
   expect(section.querySelector(".status-note")?.textContent).toBe("Replaced 03:45 PM by Gate bell");
   expect(section.querySelector(".links")?.textContent).toContain("Driveway");
+});
+
+const FOLDED = "<details><summary>Plan</summary>\n\n| Slot |\n|---|\n| 17:00 |\n\n</details>";
+
+test("a notification under the bell shows its Markdown in full before the details are open", async () => {
+  const message = (
+    await card(record({ source: "persistent_notification", message: FOLDED }))
+  ).shadowRoot!.querySelector(".message")!;
+
+  expect(message.classList.contains("clamp")).toBe(false);
+  expect(message.querySelector("details td")?.textContent).toBe("17:00");
+});
+
+test("any other notification shows its message as the text it was sent as", async () => {
+  const message = (await card(record({ source: "notify", message: FOLDED }))).shadowRoot!.querySelector(".message")!;
+
+  expect(message.classList.contains("clamp")).toBe(true);
+  expect(message.querySelector("details")).toBeNull();
+  expect(message.textContent).toBe(FOLDED);
+});
+
+test("unfolding a section while selecting does not select the card, a tap beside it does", async () => {
+  const element = await card(record({ source: "persistent_notification", message: FOLDED }), { selectable: true });
+  let selected = 0;
+  element.addEventListener("notification-select", () => (selected += 1));
+
+  element.shadowRoot!.querySelector<HTMLElement>("summary")!.click();
+  expect(selected).toBe(0);
+  element.shadowRoot!.querySelector<HTMLElement>(".message")!.click();
+  expect(selected).toBe(1);
+});
+
+test("an image in the text that does not load becomes a link", async () => {
+  const element = await card(record({ source: "persistent_notification", message: "![Front door](/local/door.jpg)" }));
+  element.shadowRoot!.querySelector(".message img")!.dispatchEvent(new Event("error"));
+  await element.updateComplete;
+
+  expect(element.shadowRoot!.querySelector(".message img")).toBeNull();
+  expect(element.shadowRoot!.querySelector(".message a")?.getAttribute("href")).toBe("/local/door.jpg");
 });
