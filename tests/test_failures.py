@@ -13,7 +13,7 @@ from homeassistant.util import dt as dt_util
 from pytest_homeassistant.common import MockConfigEntry, async_capture_events
 
 from custom_components.notification_journal import RuntimeData, failures
-from custom_components.notification_journal.const import DEFAULT_OPTIONS, DOMAIN, EVENT_FAILED
+from custom_components.notification_journal.const import DEFAULT_OPTIONS, DOMAIN, EVENT_FAILED, EVENT_UNCONFIRMED
 from custom_components.notification_journal.failures import GROUP_LOGGER, MOBILE_APP_LOGGER
 from custom_components.notification_journal.models import NotificationRecord, Origin, OriginKind, Status
 from custom_components.notification_journal.sources.notify import SentCall
@@ -167,6 +167,7 @@ async def test_a_timeout_leaves_the_notification_unconfirmed_without_a_failed_ev
     _phone(hass, "phone_anna", TIMEOUT)
     runtime = await _setup(hass)
     events = async_capture_events(hass, EVENT_FAILED)
+    unconfirmed = async_capture_events(hass, EVENT_UNCONFIRMED)
 
     record = await _send(hass, runtime, "phone_anna")
     await hass.async_block_till_done(wait_background_tasks=True)
@@ -177,6 +178,9 @@ async def test_a_timeout_leaves_the_notification_unconfirmed_without_a_failed_ev
         True,
     )
     assert events == []
+    assert [(e.data["id"], e.data["status"], e.data["error"]) for e in unconfirmed] == [
+        (record.id, "unconfirmed", "Timeout sending notification to phone_anna")
+    ]
 
 
 async def test_a_timed_out_member_beside_a_sent_one_makes_the_group_mixed(hass: HomeAssistant) -> None:
@@ -200,6 +204,7 @@ async def test_a_group_with_a_failed_and_a_timed_out_member_is_mixed(hass: HomeA
     await _family(hass)
     runtime = await _setup(hass)
     events = async_capture_events(hass, EVENT_FAILED)
+    unconfirmed = async_capture_events(hass, EVENT_UNCONFIRMED)
 
     record = await _send(hass, runtime, "family")
     await hass.async_block_till_done(wait_background_tasks=True)
@@ -207,6 +212,9 @@ async def test_a_group_with_a_failed_and_a_timed_out_member_is_mixed(hass: HomeA
     assert record.status == Status.MIXED
     assert [event.data["failed_calls"] for event in events] == [
         [{"channel": "notify.phone_ben", "error": "Error sending notification to phone_ben"}]
+    ]
+    assert [event.data["unconfirmed_calls"] for event in unconfirmed] == [
+        [{"channel": "notify.phone_anna", "error": "Timeout sending notification to phone_anna"}]
     ]
 
 

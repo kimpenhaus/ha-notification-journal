@@ -9,11 +9,11 @@ from homeassistant.const import EVENT_CALL_SERVICE, EVENT_HOMEASSISTANT_STARTED
 from homeassistant.core import Context, CoreState, HomeAssistant
 from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
-from pytest_homeassistant.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry, async_capture_events
 from pytest_homeassistant.components.recorder.common import async_wait_recording_done
 
 from custom_components.notification_journal import IMPORT_BEFORE
-from custom_components.notification_journal.const import DATABASE_FILE, DEFAULT_OPTIONS, DOMAIN
+from custom_components.notification_journal.const import DATABASE_FILE, DEFAULT_OPTIONS, DOMAIN, EVENT_ANSWERED
 from custom_components.notification_journal.models import OriginKind
 from custom_components.notification_journal.store import SCHEMA_VERSION, Query
 
@@ -71,9 +71,11 @@ async def test_first_setup_imports_what_the_recorder_holds(recorder_mock, hass: 
     hass.bus.async_fire("mobile_app_notification_action", {"action": "CLOSE_GARAGE"}, context=Context(user_id=USER))
     await async_wait_recording_done(hass)
 
+    answered = async_capture_events(hass, EVENT_ANSWERED)
     entry = await _setup(hass)
     records = await _records(entry)
 
+    assert answered == []
     assert [(r.source, r.message, r.origin.kind) for r in records] == [
         ("notify", "The garage is open", OriginKind.AUTOMATION),
         ("speech", "Dinner", OriginKind.UNKNOWN),

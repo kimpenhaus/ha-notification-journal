@@ -2,6 +2,7 @@
 
 import asyncio
 from datetime import timedelta
+from unittest.mock import patch
 
 import pytest
 from homeassistant.auth.models import User
@@ -20,11 +21,14 @@ from custom_components.notification_journal.const import (
     CONF_NON_ADMIN_VISIBILITY,
     DEFAULT_OPTIONS,
     DOMAIN,
+    EVENT_ANSWERED,
     EVENT_FAILED,
     EVENT_RECORDED,
+    EVENT_UNCONFIRMED,
     SERVICE_QUERY,
 )
 from custom_components.notification_journal.models import (
+    Answer,
     Call,
     NotificationRecord,
     Origin,
@@ -33,6 +37,7 @@ from custom_components.notification_journal.models import (
     RecipientKind,
     Status,
 )
+from custom_components.notification_journal.store import NotificationStore
 
 GARAGE = Origin(kind=OriginKind.AUTOMATION, entity_id="automation.garage", name="Garage door")
 
@@ -132,6 +137,170 @@ async def test_failed_event_names_what_failed(hass: HomeAssistant, hass_admin_us
     assert len(events) == 1
     assert events[0].data["status"] == "mixed"
     assert events[0].data["failed_calls"] == [{"channel": "notify.phone_ben", "error": "push failed"}]
+
+
+async def test_unconfirmed_event_is_fired_once_for_each_device(hass: HomeAssistant, hass_admin_user: User) -> None:
+    runtime = await _setup(hass)
+    anna = _person(hass_admin_user, "Anna")
+    calls = [Call("notify.phone_anna", [anna], "c1"), Call("notify.phone_ben", [], "c2")]
+    runtime.store.add(
+        _record("family", "Dinner", [anna], channel="notify.family", group="notify.family", inner_calls=calls)
+    )
+    await _settle(hass, runtime)
+    unconfirmed: list[Event] = async_capture_events(hass, EVENT_UNCONFIRMED)
+    failed: list[Event] = async_capture_events(hass, EVENT_FAILED)
+
+    for channel in ("notify.phone_ben", "notify.phone_ben", "notify.phone_anna"):
+        runtime.store.mark_failed("family", channel, "timeout", unconfirmed=True)
+        await _settle(hass, runtime)
+
+    assert [[call["channel"] for call in event.data["unconfirmed_calls"]] for event in unconfirmed] == [
+        ["notify.phone_ben"],
+        ["notify.phone_anna", "notify.phone_ben"],
+    ]
+    assert failed == []
+
+    runtime.store.mark_failed("family", "notify.phone_ben", "push failed")
+    await _settle(hass, runtime)
+
+    assert len(unconfirmed) == 2
+    assert [
+        ([c["channel"] for c in event.data["failed_calls"]], [c["channel"] for c in event.data["unconfirmed_calls"]])
+        for event in failed
+    ] == [(["notify.phone_ben"], ["notify.phone_anna"])]
+
+
+async def test_a_device_whose_user_answered_is_not_reported_unconfirmed(
+    hass: HomeAssistant, hass_admin_user: User
+) -> None:
+    runtime = await _setup(hass)
+    anna = _person(hass_admin_user, "Anna")
+    data = {"data": {"actions": [{"action": "OK"}]}}
+    calls = [Call("notify.phone_anna", [anna], "c1"), Call("notify.phone_ben", [], "c2")]
+    group = _record("family", "Dinner", [anna], channel="notify.family", group="notify.family", inner_calls=calls)
+    single = _record("single", "Door open", [anna], data=data)
+    group.data = {"data": {"actions": [{"action": "EAT"}]}}
+    unconfirmed: list[Event] = async_capture_events(hass, EVENT_UNCONFIRMED)
+    answered: list[Event] = async_capture_events(hass, EVENT_ANSWERED)
+    for record in (group, single):
+        runtime.store.add(record)
+    now = dt_util.utcnow()
+
+    await runtime.store.async_add_answer("notify", Answer("OK", now, hass_admin_user.id))
+    runtime.store.mark_failed("single", None, "timeout", unconfirmed=True)
+    runtime.store.mark_failed("family", "notify.phone_anna", "timeout", unconfirmed=True)
+    await _settle(hass, runtime)
+    assert [event.data["id"] for event in unconfirmed] == ["family"]
+
+    await runtime.store.async_add_answer("notify", Answer("EAT", now, hass_admin_user.id))
+    await _settle(hass, runtime)
+    runtime.store.mark_failed("family", "notify.phone_ben", "timeout", unconfirmed=True)
+    await _settle(hass, runtime)
+
+    assert [(event.data["id"], event.data["unconfirmed_calls"]) for event in answered] == [
+        ("single", []),
+        ("family", []),
+    ]
+    assert [[c["channel"] for c in event.data["unconfirmed_calls"]] for event in unconfirmed[1:]] == [
+        ["notify.phone_ben"]
+    ]
+
+
+async def test_a_timeout_on_an_answered_device_does_not_report_another_again(
+    hass: HomeAssistant, hass_admin_user: User
+) -> None:
+    runtime = await _setup(hass)
+    anna = _person(hass_admin_user, "Anna")
+    calls = [Call("notify.phone_anna", [anna], "c1"), Call("notify.phone_ben", [], "c2")]
+    group = {"channel": "notify.family", "group": "notify.family", "inner_calls": calls}
+    runtime.store.add(_record("family", "Leak", [anna], data={"data": {"actions": [{"action": "OK"}]}}, **group))
+    unconfirmed: list[Event] = async_capture_events(hass, EVENT_UNCONFIRMED)
+    await runtime.store.async_add_answer("notify", Answer("OK", dt_util.utcnow(), hass_admin_user.id))
+
+    for channel in ("notify.phone_ben", "notify.phone_anna"):
+        runtime.store.mark_failed("family", channel, "timeout", unconfirmed=True)
+        await _settle(hass, runtime)
+
+    assert [[call["channel"] for call in event.data["unconfirmed_calls"]] for event in unconfirmed] == [
+        ["notify.phone_ben"]
+    ]
+
+
+async def test_a_timeout_settled_before_it_is_reported_fires_no_event(
+    hass: HomeAssistant, hass_admin_user: User
+) -> None:
+    runtime = await _setup(hass)
+    anna = _person(hass_admin_user, "Anna")
+    answered = {"data": {"actions": [{"action": "OK"}]}}
+    calls = [Call("notify.phone_anna", [anna], "c1"), Call("notify.phone_ben", [], "c2")]
+    group = {"channel": "notify.family", "group": "notify.family", "inner_calls": calls}
+    runtime.store.add(_record("answered", "Leak", [anna], data=answered, **group))
+    runtime.store.add(_record("replaced", "Leak", [anna]))
+    runtime.store.add(_record("open", "Leak", [anna]))
+    await _settle(hass, runtime)
+    unconfirmed: list[Event] = async_capture_events(hass, EVENT_UNCONFIRMED)
+    read, held = runtime.store.async_get, asyncio.Event()
+
+    async def read_later(record_id: str) -> NotificationRecord | None:
+        await held.wait()
+        return await read(record_id)
+
+    with patch.object(NotificationStore, "async_get", side_effect=read_later):
+        runtime.store.mark_failed("answered", "notify.phone_anna", "timeout", unconfirmed=True)
+        for record_id in ("replaced", "open"):
+            runtime.store.mark_failed(record_id, None, "timeout", unconfirmed=True)
+        await runtime.store.async_flush()
+        await runtime.store.async_add_answer("notify", Answer("OK", dt_util.utcnow(), hass_admin_user.id))
+        runtime.store.set_status("replaced", Status.REPLACED, dt_util.utcnow(), None)
+        await runtime.store.async_flush()
+        held.set()
+        await _settle(hass, runtime)
+
+    assert [event.data["id"] for event in unconfirmed] == ["open"]
+
+
+@pytest.mark.parametrize("actions", [["foo"], "foo", [{"action": "OTHER"}, "foo", 1, None]])
+async def test_malformed_buttons_of_a_newer_notification_keep_no_answer_away(
+    hass: HomeAssistant, actions: object
+) -> None:
+    runtime = await _setup(hass)
+    events: list[Event] = async_capture_events(hass, EVENT_ANSWERED)
+    runtime.store.add(_record("a", "Door open", [], data={"data": {"actions": ["foo", {"action": "CLOSE"}]}}))
+    runtime.store.add(_record("b", "Malformed", [], data={"data": {"actions": actions}}))
+
+    await runtime.store.async_add_answer("notify", Answer("CLOSE", dt_util.utcnow()))
+    await _settle(hass, runtime)
+
+    assert [event.data["id"] for event in events] == ["a"]
+
+
+async def test_answered_event_carries_each_answer(hass: HomeAssistant, hass_admin_user: User) -> None:
+    runtime = await _setup(hass)
+    hass.states.async_set("person.anna", "home", {"friendly_name": "Anna M.", "user_id": hass_admin_user.id})
+    data = {"data": {"tag": "garage", "actions": [{"action": "CLOSE", "title": "Close"}, {"action": "REPLY"}]}}
+    runtime.store.add(_record("a", "Door open", [_person(hass_admin_user, "Anna")], data=data))
+    await _settle(hass, runtime)
+    events: list[Event] = async_capture_events(hass, EVENT_ANSWERED)
+    now = dt_util.utcnow()
+
+    await asyncio.gather(
+        runtime.store.async_add_answer("notify", Answer("CLOSE", now, hass_admin_user.id)),
+        runtime.store.async_add_answer("notify", Answer("REPLY", now, "someone", "On my way")),
+        runtime.store.async_add_answer("notify", Answer("UNKNOWN", now)),
+    )
+    await _settle(hass, runtime)
+
+    assert [(e.data["id"], e.data["tag"], e.data["message"]) for e in events] == [("a", "garage", "Door open")] * 2
+    assert [e.data["answer"] for e in events] == [
+        {
+            "action": "CLOSE",
+            "title": "Close",
+            "reply_text": None,
+            "person": {"id": "person.anna", "name": "Anna M."},
+            "time": now.isoformat(),
+        },
+        {"action": "REPLY", "title": None, "reply_text": "On my way", "person": None, "time": now.isoformat()},
+    ]
 
 
 async def _query(hass: HomeAssistant, user: User | None = None, **data: object) -> dict:

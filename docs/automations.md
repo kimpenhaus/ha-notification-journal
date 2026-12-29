@@ -4,7 +4,7 @@ Notification Journal gives your automations three things:
 
 | What | For |
 |------|-----|
-| [Events](#events) | Reacting to every notification recorded, and to every failure. |
+| [Events](#events) | Reacting to every notification recorded, failed, unconfirmed or answered. |
 | [Query](#query) | Reading the journal's notifications as response data. |
 | [Sensors](#sensors) | Today's notifications and failures, as numbers. |
 
@@ -16,9 +16,11 @@ Notification Journal gives your automations three things:
 | Event | Fired when |
 |-------|------------|
 | `notification_journal_recorded` | A notification was recorded. |
-| `notification_journal_failed` | A notification, or a member of its group, failed; fired again for each further member that fails. Not for a push the push server did not confirm in time (*unconfirmed*). |
+| `notification_journal_failed` | A notification, or a member of its group, failed; fired again for each further member that fails. Not for an unconfirmed push. |
+| `notification_journal_unconfirmed` | The Companion app's push server did not confirm a push within 10 seconds, so it may have arrived or not (*unconfirmed*); fired again for each further device. Not once its user answered or a newer notification with its tag replaced it. |
+| `notification_journal_answered` | Someone tapped a button of a notification in the Companion app; fired for every tap. |
 
-Both carry:
+All carry:
 
 | Field | Holds |
 |-------|-------|
@@ -28,7 +30,11 @@ Both carry:
 | `recipients` | `id` and `name` of each. |
 | `origin` | `key` and current `name` of what sent it. |
 | `status`, `tag` | Its status, one of `sent`, `failed`, `mixed` (its devices are in different states, *By device* in the panel), `unconfirmed`, `replaced`, `withdrawn` and `dismissed`, and its tag. |
-| `error`, `failed_calls` | The error, and `channel` and `error` of each device that failed, a member of its group or a notify entity of a call to several; devices that went unconfirmed are left out. |
+| `error`, `failed_calls` | The error, and `channel` and `error` of each device that failed, a member of its group or a notify entity of a call to several. |
+| `unconfirmed_calls` | The same for each device that went unconfirmed, without those whose user answered. |
+| `answer` | Only in `notification_journal_answered`: the button's `action` and `title`, the `reply_text` typed into it, the `person` who tapped it (`id` and `name`, empty when the user has no person), and the `time`. |
+
+Both lists name every device in that state when the event fires, not only the latest one.
 
 > [!NOTE]
 > Nothing is fired for what the first setup imports from the recorder; a notification sent while it imports fires as usual.
@@ -44,6 +50,51 @@ actions:
     data:
       title: "Not delivered: {{ trigger.event.data.title or 'Notification' }}"
       message: "{{ trigger.event.data.message }}"
+```
+
+Speak an alarm at home when its push went unconfirmed:
+
+```yaml
+triggers:
+  - trigger: event
+    event_type: notification_journal_unconfirmed
+    event_data:
+      tag: water_leak
+actions:
+  - action: tts.speak
+    target:
+      entity_id: tts.home
+    data:
+      media_player_entity_id: media_player.kitchen
+      message: "{{ trigger.event.data.message }}"
+```
+
+> [!WARNING]
+> A push sent because another one failed or stayed unconfirmed can do so too and start the automation again. Use another way than a push, or limit the trigger to a tag the second notification does not have.
+
+Tell Sam when nobody answered an alarm within ten minutes. An answer to any notification with the tag counts, because a repeated alarm replaces the first one on the phone. Give the alarm's button an `action` no other notification uses, so an answer from an iPhone counts for the alarm; see [Answers](how-it-records.md#answers):
+
+```yaml
+mode: single
+max_exceeded: silent
+triggers:
+  - trigger: event
+    event_type: notification_journal_recorded
+    event_data:
+      tag: water_leak
+actions:
+  - wait_for_trigger:
+      - trigger: event
+        event_type: notification_journal_answered
+        event_data:
+          tag: water_leak
+    timeout: "00:10:00"
+  - if: "{{ wait.trigger is none }}"
+    then:
+      - action: notify.mobile_app_sam
+        data:
+          title: "Nobody answered"
+          message: "{{ trigger.event.data.message }}"
 ```
 
 > [!TIP]

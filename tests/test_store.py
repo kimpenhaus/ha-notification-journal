@@ -358,7 +358,7 @@ async def test_search_ignores_words_without_letters_or_digits(store: Notificatio
 
 async def test_purge_tells_listeners(store: NotificationStore) -> None:
     changes: list[tuple[str, str]] = []
-    store.async_add_listener(lambda change, record_id: changes.append((change, record_id)))
+    store.async_add_listener(lambda change, record_id, _answer: changes.append((change, record_id)))
     store.add(_record("old", "Old", [ANNA], age=timedelta(days=40)))
     await store.async_flush()
     changes.clear()
@@ -693,7 +693,7 @@ async def test_a_failure_is_reported_only_when_a_device_newly_failed(
     hass: HomeAssistant, store: NotificationStore
 ) -> None:
     changes: list[tuple[str, str]] = []
-    store.async_add_listener(lambda change, record_id: changes.append((change, record_id)))
+    store.async_add_listener(lambda change, record_id, _answer: changes.append((change, record_id)))
     # Ben's phone reached twice: one call failing leaves it sent, the second failing fails it.
     calls = [*_family("x").inner_calls, Call("notify.phone_ben", [BEN], "c3")]
     store.add(_record("twice", "x", [], channel="notify.house", group="notify.house", inner_calls=calls))

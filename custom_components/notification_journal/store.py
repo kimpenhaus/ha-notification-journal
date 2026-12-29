@@ -578,8 +578,15 @@ def _ended_at(record: NotificationRecord, close: TagClose, *, shown: bool = Fals
     return not (shown and failed) and record.status is close.status and _same_time(record.status_time, close.time)
 
 
-def _failed_devices(record: NotificationRecord) -> set[str]:
-    return {channel for channel, state in device_states(record.inner_calls).items() if state is Status.FAILED}
+def _devices_in(state: Status, record: NotificationRecord) -> set[str]:
+    return {channel for channel, own in record.device_states.items() if own is state}
+
+
+def _newly(state: Status, before: NotificationRecord, after: NotificationRecord) -> bool:
+    """Whether a device of the notification, or the notification where no device is, is in this state only now."""
+    if devices := _devices_in(state, after):
+        return bool(devices - _devices_in(state, before))
+    return after.status is state and before.status is not state
 
 
 def _group_status(calls: list[Call]) -> Status | None:
@@ -647,7 +654,7 @@ class NotificationStore:
         self._closing = False
         self._pausing = threading.Lock()
         """Held while a pause starts or ends itself, so a replaced one cannot end the pause that replaces it."""
-        self._listeners: list[Callable[[str, str], None]] = []
+        self._listeners: list[Callable[[str, str, Answer | None], None]] = []
         self._on_add: list[Callable[[NotificationRecord], None]] = []
         self._loop: asyncio.AbstractEventLoop | None = None
         self._ends: dict[tuple[str, str, str], list[TagClose]] = {}
@@ -674,8 +681,9 @@ class NotificationStore:
                 _batched.reset(token)
                 self._notify("reload", "")
 
-    def async_add_listener(self, listener: Callable[[str, str], None]) -> Callable[[], None]:
-        """Call listener(change, record_id) once a record was added, changed or removed; return the remover."""
+    def async_add_listener(self, listener: Callable[[str, str, Answer | None], None]) -> Callable[[], None]:
+        """Call listener(change, record_id, answer) once a record was added, changed or removed, with the answer where
+        it was answered; return the remover."""
         self._listeners.append(listener)
         return lambda: self._listeners.remove(listener)
 
@@ -771,7 +779,7 @@ class NotificationStore:
         """
         record_id = await self._run(self._add_answer, source, answer, tag, message)
         if record_id is not None:
-            self._notify("updated", record_id)
+            self._notify("answered", record_id, answer)
         return record_id
 
     async def async_open_records(self, source: str) -> dict[str, tuple[str, datetime]]:
@@ -864,11 +872,11 @@ class NotificationStore:
                 self._loop.call_soon_threadsafe(self._notify, kind, record_id)
         self._pending.discard(future)
 
-    def _notify(self, change: str, record_id: str) -> None:
+    def _notify(self, change: str, record_id: str, answer: Answer | None = None) -> None:
         if _batched.get():
             return
         for listener in list(self._listeners):
-            listener(change, record_id)
+            listener(change, record_id, answer)
 
     async def _run[T](self, function: Callable[..., T], *args: Any) -> T:
         return await asyncio.get_running_loop().run_in_executor(self._executor, function, *args)
@@ -1122,10 +1130,9 @@ class NotificationStore:
                 ),
             )
             self._recount(db, record, after)
-        newly = _failed_devices(after) - _failed_devices(record) or (
-            after.status is Status.FAILED and record.status is not Status.FAILED
-        )
-        return {record_id: "failed" if newly and after.failed else "updated"}
+        if _newly(Status.FAILED, record, after):
+            return {record_id: "failed"}
+        return {record_id: "unconfirmed" if _newly(Status.UNCONFIRMED, record, after) else "updated"}
 
     def _fail_member(self, record_id: str, call: Call) -> dict[str, str]:
         if (record := self._get(record_id)) is None:
@@ -1231,7 +1238,8 @@ class NotificationStore:
         """Whether the record failed on a phone, as when its call raised; a call that is no record did not."""
         if record_id is None or (record := self._get(record_id)) is None:
             return False
-        return phone in _failed_devices(record) if members(record.inner_calls) else record.status is Status.FAILED
+        states = record.device_states
+        return (states.get(phone) if states else record.status) is Status.FAILED
 
     def _write_state(self, db: sqlite3.Connection, before: NotificationRecord, after: NotificationRecord) -> None:
         db.execute(
@@ -1263,7 +1271,8 @@ class NotificationStore:
 
         where = (
             "source = ? AND time <= ? AND EXISTS "
-            "(SELECT 1 FROM json_each(data, '$.data.actions') WHERE json_extract(value, '$.action') = ?)"
+            "(SELECT 1 FROM json_each(data, '$.data.actions') "
+            "WHERE CASE type WHEN 'object' THEN json_extract(value, '$.action') END = ?)"
         )
         params: list[Any] = [source, answer.time.timestamp(), answer.action]
         if tag is not None:
