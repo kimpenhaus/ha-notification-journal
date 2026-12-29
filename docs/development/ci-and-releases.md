@@ -34,7 +34,7 @@ Languages other than English and German are translated on [Crowdin](https://crow
 | `CROWDIN_PROJECT_ID` | The project's number (*Settings → API*) |
 | `CROWDIN_PERSONAL_TOKEN` | The owner's personal access token, granular to this project: *Languages*, *Projects (List, Get, Create, Edit)* and *Project progress* read; *Source files & strings* and *Translations* read and write. It expires after a year and is then replaced |
 
-Translations are never uploaded from the repository: one that arrives by issue or pull request is entered and approved in Crowdin, or the next run replaces it. German and English are no target languages there, as they would overwrite `de.json` and `en.json`.
+Translations are never uploaded from the repository: one that arrives by issue or pull request is entered and approved in Crowdin, or the next run replaces it. A text not translated yet arrives empty and fails `tests/test_translations.py`, so the pull request stays open until it is translated and approved in Crowdin. German and English are no target languages there, as they would overwrite `de.json` and `en.json`.
 
 ## Issues
 
