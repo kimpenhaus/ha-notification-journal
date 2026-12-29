@@ -30,7 +30,7 @@ Developers and agents who change this repository. They read Python, TypeScript a
 | `docs/development/database.md` | The database file, backups, migrations, the data model and the statistics tables. |
 | `docs/development/api.md` | The WebSocket commands, the query action, the events and the sensors. |
 | `docs/development/panel.md` | The panel: build, theme, texts, export, subscription, media, *Send to …*, icon, screenshots. |
-| `docs/development/ci-and-releases.md` | CI, Renovate, HACS, Crowdin, releases and betas. |
+| `docs/development/ci-and-releases.md` | CI, Renovate, HACS, Crowdin, issues, releases and betas. |
 
 A new mechanism goes on the page of its part; a new page is added to this table and to the table *Pages* of `DEVELOPMENT.md`, and gets its place in the footers.
 
