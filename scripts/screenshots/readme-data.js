@@ -58,10 +58,37 @@
     { ...base, ...family, id: "r30", time: at(-1, 7, 12), source: "notify", channel: "notify.family", status: "mixed", inner_calls: [family.inner_calls[0], { ...family.inner_calls[1], error: "Timeout sending notification to Sam's phone", unconfirmed: true }], title: "Garage", message: "The garage door is still open.", origin: automation("garage_open_too_long", "Garage: open too long") },
     { ...base, ...toSam, id: "r14", time: at(-1, 6, 48), source: "notify", status: "unconfirmed", unconfirmed: true, error: "Timeout sending notification to Sam's phone", title: "Visitor in the garden", message: "A cat is sitting on the terrace.", origin: garden, data: { data: { tag: "garden_animal" } } },
   ];
+  // Only in the pictures that ask for it (`extra` in readme.html), so the others keep their counts.
+  const formatted = {
+    ...base, id: "r40", time: at(0, 16, 30), source: "persistent_notification", channel: "persistent_notification",
+    title: "Charging plan for tonight", recipients: [everyone], origin: integration("home_battery", "Home battery"), trace_path: null, source_ref: "home_battery_plan",
+    message: `No charging from the grid tonight, **the battery lasts until sunrise**.
+
+| kWh | Today | Tonight | Total |
+|---|--:|--:|--:|
+| Solar forecast | 6.40 | 0.00 | 6.40 |
+| House | 9.10 | 4.30 | 13.40 |
+| Battery (62 %) | | | 5.20 |
+| **From the grid** | | | **1.80** |
+
+<details><summary>Plan by time</summary>
+
+| Time | Price | Energy | Cost |
+|---|---|--:|--:|
+| 17:00–18:30 | €0.34/kWh | 0.60 kWh | €0.20 |
+| 18:30–20:00 | €0.36/kWh | 0.70 kWh | €0.25 |
+| 20:00–21:15 | €0.31/kWh | 0.50 kWh | €0.16 |
+| **Total** | | **1.80 kWh** | **€0.61** |
+
+</details>
+
+[Open the energy dashboard](/energy)`,
+  };
   // Context IDs as Home Assistant writes them (ULIDs), one per notification.
-  for (const [index, record] of records.entries()) record.context_id = `01KAQ${String(index + 1).padStart(2, "0")}M7X4V9B2D6F8H3J5K0N`;
+  for (const [index, record] of [...records, formatted].entries()) record.context_id = `01KAQ${String(index + 1).padStart(2, "0")}M7X4V9B2D6F8H3J5K0N`;
   window.MOCK = {
     records,
+    extra: { formatted },
     facets: {
       channels: [
         { id: "notify.mobile_app_alex_phone", name: "notify.mobile_app_alex_phone" },

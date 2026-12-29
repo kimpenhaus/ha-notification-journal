@@ -16,7 +16,15 @@ It uses only the theme's CSS variables, the `hass` object and `ha-icon` with a f
 
 - **Export** pages through `list`, 200 at a time, and builds the file in the browser (`export.ts`), so it needs no command and no large message. CSV uses semicolons where the user's number format has a decimal comma, a byte order mark, and an apostrophe before formula-like cells.
 - **Subscription** resubscribes on its own after each reconnect, because the frontend's resubscribe loses one the server refuses while starting; it then reloads what it shows.
-- **Media** (`media.ts`) load only addresses `safeUrl` accepts; paths on Home Assistant are signed first (`auth/sign_path`), as the browser sends no login for images and videos. A video's first frame needs `#t=0.1` for Safari.
+- **Media** (`media.ts`) load only addresses `address.safeUrl` accepts; paths on Home Assistant are signed first (`auth/sign_path`), as the browser sends no login for images and videos. A video's first frame needs `#t=0.1` for Safari.
+
+## Markdown
+
+The panel shows Home Assistant's own notifications (`persistent_notification`) as Markdown, as Home Assistant does (`markdown.ts`).
+
+- **Parser**: `marked` with Home Assistant's options (`gfm`, `breaks`). Only its lexer runs; Lit templates draw the tokens.
+- **No HTML** from a notification reaches the page, so there is no sanitizer: a few tags (`STYLES`, `SECTION_TAG`) are drawn without their attributes, the others stay text.
+- **Images** in a text are never signed, unlike media, as the text may come from outside. Those of Home Assistant that need a login are not loaded, also under another address such as its IP (`address.isPublic`), as it counts the request as a failed login.
 
 ## Send to
 
@@ -36,7 +44,7 @@ The dialog *Send to …* (`send.ts`) shows what `targets` lists by these rules. 
 
 ## Tests
 
-Vitest in happy-dom (`frontend/test/`) covers the modules with logic: `markdown.ts`, `media.ts`, `format.ts`, `localize.ts`, `export.ts`, `util.ts`, and parts of `panel.ts`, `record.ts` and `send.ts`. The rest is seen in the screenshots and tested on an installation before a release.
+Vitest in happy-dom (`frontend/test/`) covers the modules with logic: `address.ts`, `markdown.ts`, `media.ts`, `format.ts`, `localize.ts`, `export.ts`, `util.ts`, and parts of `panel.ts`, `record.ts` and `send.ts`. The rest is seen in the screenshots and tested on an installation before a release.
 
 ## Icon
 

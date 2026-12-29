@@ -1,6 +1,8 @@
 import { css, html, LitElement, nothing, type PropertyValues, type TemplateResult } from "lit";
+import { guard } from "lit/directives/guard.js";
 import { ref } from "lit/directives/ref.js";
 
+import { followInternal } from "./address";
 import { channelLabel, type Clock, dateTimeText, dayKey, initials, shortDateTimeText, timeText } from "./format";
 import {
   icon,
@@ -43,7 +45,7 @@ import {
   mdiVolumeHigh,
 } from "./icons";
 import type { Localize } from "./localize";
-import { followInternal, inline } from "./markdown";
+import { markdown } from "./markdown";
 import {
   appData,
   fileName,
@@ -697,7 +699,9 @@ export class NotificationJournalRecord extends LitElement {
     if (!this.selectable) return;
     const interactive = event
       .composedPath()
-      .some((target) => target instanceof Element && target.matches("a, button, video, input, select, textarea"));
+      .some(
+        (target) => target instanceof Element && target.matches("a, button, video, input, select, summary, textarea"),
+      );
     if (interactive) return;
     this._select();
   }
@@ -799,8 +803,13 @@ export class NotificationJournalRecord extends LitElement {
   private _message(): TemplateResult | typeof nothing {
     const record = this.record;
     if (!record.message) return nothing;
-    const content = record.source === BELL ? inline(record.message) : (spokenText(record) ?? record.message);
-    return html`<p class="message ${this._details ? "" : "clamp"}">${content}</p>`;
+    if (record.source === BELL) {
+      const images = { failed: this._failed, fail: (address: string) => this._fail(address) };
+      return html`<div class="message formatted">
+        ${guard([record.message, this._failed], () => markdown(record.message, images))}
+      </div>`;
+    }
+    return html`<p class="message ${this._details ? "" : "clamp"}">${spokenText(record) ?? record.message}</p>`;
   }
 
   private _buttons(): TemplateResult | typeof nothing {
@@ -1393,6 +1402,65 @@ export class NotificationJournalRecord extends LitElement {
         white-space: pre-wrap;
         overflow-wrap: anywhere;
         line-height: 1.55;
+      }
+      .message.formatted {
+        white-space: normal;
+      }
+      .formatted :is(p, ul, ol, pre, blockquote, details, hr, .table) {
+        margin: 0 0 10px;
+      }
+      .formatted :last-child {
+        margin-bottom: 0;
+      }
+      .formatted .heading {
+        font-weight: 500;
+      }
+      .formatted :is(ul, ol) {
+        padding-inline-start: 1.5em;
+      }
+      .formatted ul {
+        list-style: disc;
+      }
+      .formatted .table {
+        overflow-x: auto;
+      }
+      .formatted table {
+        border-collapse: collapse;
+        font-size: 0.9375rem;
+        line-height: 1.4;
+        overflow-wrap: normal;
+      }
+      .formatted :is(th, td) {
+        padding: 4px 8px;
+        border: 1px solid var(--divider-color);
+      }
+      .formatted th {
+        font-weight: 500;
+      }
+      .formatted img {
+        max-width: 100%;
+        border-radius: 8px;
+        vertical-align: top;
+      }
+      .formatted summary {
+        cursor: pointer;
+      }
+      .formatted details[open] > summary {
+        margin-bottom: 6px;
+      }
+      .formatted pre {
+        font-size: inherit;
+      }
+      .formatted pre code {
+        padding: 0;
+      }
+      .formatted blockquote {
+        padding-inline-start: 12px;
+        border-inline-start: 4px solid var(--divider-color);
+      }
+      .formatted hr {
+        border: 0;
+        border-top: 1px solid var(--divider-color);
       }
       .message.clamp {
         display: -webkit-box;

@@ -19,7 +19,7 @@ The journal is an SQLite database, `notification_journal.db`, next to `configura
 |--------|------|
 | Per notification | Title, message, the data sent with it (actions, references to images and links, tags), the recipients, the automation, script, user or integration that sent it, the answers to its buttons, and the time. |
 | For the statistics | Per quarter hour, how many notifications each origin sent to whom, without any text. |
-| Not stored | Images and attachments themselves, only their references: the panel loads a preview from that address in the browser of whoever looks at it. |
+| Not stored | Images and attachments themselves, only their references: the panel loads them, a picture in a text included, from that address in the browser of whoever looks at the notification. A server outside your home sees that request, also long after the notification was sent. |
 
 An export is a file on the device of whoever made it, with what they may see in the journal. The [sensors](automations.md#sensors) count every notification, and every user can see them.
 
