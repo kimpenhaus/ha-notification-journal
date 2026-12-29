@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 import pytest
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import HomeAssistantError
+from homeassistant.exceptions import ConfigEntryNotReady, HomeAssistantError
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant.common import MockConfigEntry, async_capture_events
@@ -24,6 +24,7 @@ from custom_components.notification_journal.const import (
 )
 from custom_components.notification_journal.hidden import HiddenTexts, compile_text, load_hidden_texts
 from custom_components.notification_journal.models import Answer, Call, NotificationRecord, Origin, OriginKind
+from custom_components.notification_journal.today import TodayCounts
 
 SECRETS = """
 door_code: 4711
@@ -227,9 +228,12 @@ async def test_the_panel_gets_hidden_texts_only_when_it_asks(
     async_dispatcher_send(hass, SIGNAL_CHANGED, "updated", secret.id, secret)
     assert texts((await client.receive_json())["event"]["record"]) == masked
 
-    # It loads its list again when other texts are hidden after the reload, and only then.
-    assert await hass.config_entries.async_setup(entry.entry_id)
+    # It loads its list again after the reload, as other texts may be hidden, also when a first try fails.
     assert hass.config_entries.async_update_entry(entry, options={**options, CONF_HIDDEN_TEXTS: ["Dinner"]})
+    with patch(
+        f"{TodayCounts.__module__}.TodayCounts.async_config_entry_first_refresh", side_effect=ConfigEntryNotReady
+    ):
+        assert not await hass.config_entries.async_setup(entry.entry_id)
     assert await hass.config_entries.async_reload(entry.entry_id)
     assert (await client.receive_json())["event"]["change"] == "reload"
     listed = {shown["id"]: shown for shown in (await _call(client, type=f"{DOMAIN}/list"))["records"]}

@@ -23,6 +23,8 @@ export interface Hidden {
   source: string;
   /** A piece of the text with its hidden ones drawn. */
   draw: (text: string) => Drawn;
+  /** Only the hidden ones in a piece of the text, for an address that is not shown itself. */
+  fields: (text: string) => TemplateResult[];
   /** A piece of the text with its hidden ones as they show, for an address. */
   write: (text: string) => string;
 }
@@ -46,11 +48,13 @@ export function veil(text: string, field: Field): Drawn {
 }
 
 export function takeOut(text: string, field: Field | undefined): Hidden {
-  if (!field) return { source: text, draw: (piece) => piece, write: (piece) => piece };
+  if (!field) return { source: text, draw: (piece) => piece, fields: () => [], write: (piece) => piece };
   const found: string[] = [];
+  const drawn = (match: RegExpMatchArray): TemplateResult => field(found[Number(match[1])]!);
   return {
     source: text.replace(HIDDEN, (match, shown?: string) => `${START}${found.push(shown ?? match) - 1}\uE001`),
-    draw: (piece) => split(piece, PLACE, (match) => field(found[Number(match[1])]!)),
+    draw: (piece) => split(piece, PLACE, drawn),
+    fields: (piece) => [...piece.matchAll(PLACE)].map(drawn),
     write: (piece) => piece.replace(PLACE, (_, place) => found[Number(place)]!),
   };
 }

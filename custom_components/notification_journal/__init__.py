@@ -103,7 +103,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: NotificationJournalConfi
     """Set up the integration from its config entry."""
     options = {**DEFAULT_OPTIONS, **entry.options}
     title = options.get(CONF_PANEL_TITLE) or await async_panel_title(hass)
-    hidden_before = hass.data.get(HIDDEN_TEXTS)
+    again = HIDDEN_TEXTS in hass.data
     hass.data[HIDDEN_TEXTS] = await hass.async_add_executor_job(_load_hidden_texts, hass, options)
     store = NotificationStore(hass.config.path(DATABASE_FILE))
     try:
@@ -152,8 +152,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: NotificationJournalConfi
         icon=options.get(CONF_PANEL_ICON),
     )
     entry.async_on_unload(lambda: async_remove_panel(hass))
-    if hidden_before not in (None, hass.data[HIDDEN_TEXTS]):
-        # Open panels still show what is hidden now.
+    if again:
+        # Panels stay open across a reload and may still show what is hidden now.
         async_dispatcher_send(hass, SIGNAL_CHANGED, "reload", "", None)
     return True
 
