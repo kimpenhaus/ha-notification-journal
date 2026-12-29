@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.10.0](https://github.com/kimpenhaus/ha-notification-journal/compare/v0.9.1...v0.10.0) (2026-12-29)
+
+
+### New
+
+* **automations:** fire answered and unconfirmed ([#376](https://github.com/kimpenhaus/ha-notification-journal/issues/376)) ([a93a5a5](https://github.com/kimpenhaus/ha-notification-journal/commit/a93a5a56ff66e1b6c2e7c1f4e24f9f354ecd32ff))
+* **panel:** hide secrets until clicked ([#379](https://github.com/kimpenhaus/ha-notification-journal/issues/379)) ([08fde7b](https://github.com/kimpenhaus/ha-notification-journal/commit/08fde7b09ddc38e17ebec3af0a947c0d6820f079))
+* **panel:** show bell notifications as Markdown ([#371](https://github.com/kimpenhaus/ha-notification-journal/issues/371)) ([e771028](https://github.com/kimpenhaus/ha-notification-journal/commit/e771028333874501cc8e36618e4bcd69738d33db))
+* **sources:** match answers by text and tag ([#375](https://github.com/kimpenhaus/ha-notification-journal/issues/375)) ([fff45dd](https://github.com/kimpenhaus/ha-notification-journal/commit/fff45dd39da245fa206ec76ab07bb382c4df7239))
+
+
+### Fixed
+
+* **panel:** open links with hidden addresses ([#382](https://github.com/kimpenhaus/ha-notification-journal/issues/382)) ([3cdb95e](https://github.com/kimpenhaus/ha-notification-journal/commit/3cdb95ee34c07a8376301d6ee40a644754b6cb25))
+
 ## [0.9.1](https://github.com/kimpenhaus/ha-notification-journal/compare/v0.9.0...v0.9.1) (2026-12-25)
 
 
