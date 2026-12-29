@@ -107,6 +107,8 @@
   "link_withdrawn_by": "Ingetrokken door “{name}” ({time})",
   "jump_missing": "Die melding staat niet in deze lijst, bijvoorbeeld omdat ze gearchiveerd is",
   "quoted": "“{text}”",
+  "show_hidden": "Verborgen tekst tonen",
+  "hide_hidden": "Tekst verbergen",
   "show_details": "Details",
   "delivery": "Aflevering",
   "tag": "Tag",

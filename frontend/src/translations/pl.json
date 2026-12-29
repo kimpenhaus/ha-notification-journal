@@ -107,6 +107,8 @@
   "link_withdrawn_by": "Wycofane przez „{name}” ({time})",
   "jump_missing": "To powiadomienie nie znajduje się na tej liście, na przykład dlatego, że jest zarchiwizowane",
   "quoted": "„{text}”",
+  "show_hidden": "Pokaż ukryty tekst",
+  "hide_hidden": "Ukryj tekst",
   "show_details": "Szczegóły",
   "delivery": "Dostarczanie",
   "tag": "Tag",
