@@ -30,7 +30,7 @@ A test that checks events, sensors or panel updates calls `hass.async_block_till
 | [Database](docs/development/database.md) | File, backups, migrations, data model, statistics |
 | [API](docs/development/api.md) | WebSocket commands, query action, events, sensors |
 | [Panel](docs/development/panel.md) | Build, texts, *Send to …*, icon, screenshots |
-| [CI and releases](docs/development/ci-and-releases.md) | CI, Renovate, HACS, Crowdin, releases, betas |
+| [CI and releases](docs/development/ci-and-releases.md) | CI, Renovate, HACS, Crowdin, issues, releases, betas |
 
 ## Issues and discussions
 

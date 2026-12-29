@@ -1,0 +1,38 @@
+name: awaiting maintainer
+
+# Assigns an issue to the owner and labels it while somebody else wrote last, so none waits unseen. The owner's
+# comment or closing the issue takes the label off again. The label must exist in the repository.
+on:
+  issues:
+    types: [opened, reopened, closed]
+  issue_comment:
+    types: [created]
+
+permissions:
+  issues: write
+
+jobs:
+  label:
+    # Comments on pull requests arrive as issue_comment too. The owner opening or reopening an issue answers nobody.
+    if: >-
+      ${{ !github.event.issue.pull_request && github.event.sender.type != 'Bot' && (github.event.action == 'created'
+      || github.event.action == 'closed' || github.event.sender.login != github.repository_owner) }}
+    runs-on: ubuntu-latest
+    # One at a time for each issue, so two events do not overlap.
+    concurrency:
+      group: awaiting-maintainer-${{ github.event.issue.number }}
+    steps:
+      - name: Set or remove the label
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          ISSUE: ${{ github.event.issue.number }}
+          OWNER: ${{ github.repository_owner }}
+          WAITING: ${{ github.event.action != 'closed' && github.event.sender.login != github.repository_owner }}
+        run: |
+          if [ "$WAITING" = true ]; then
+            gh issue edit "$ISSUE" --add-label "awaiting maintainer"
+            gh api --silent "repos/$GH_REPO/issues/$ISSUE/assignees" -f "assignees[]=$OWNER"
+          else
+            gh issue edit "$ISSUE" --remove-label "awaiting maintainer"
+          fi

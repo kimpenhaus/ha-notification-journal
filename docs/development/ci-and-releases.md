@@ -1,6 +1,6 @@
 # CI and releases
 
-What runs on each pull request, how updates and translations arrive, and how a version is released.
+What runs on each pull request, how updates, translations and issues are handled, and how a version is released.
 
 ## CI
 
@@ -35,6 +35,12 @@ Languages other than English and German are translated on [Crowdin](https://crow
 | `CROWDIN_PERSONAL_TOKEN` | The owner's personal access token, granular to this project: *Languages*, *Projects (List, Get, Create, Edit)* and *Project progress* read; *Source files & strings* and *Translations* read and write. It expires after a year and is then replaced |
 
 Translations are never uploaded from the repository: one that arrives by issue or pull request is entered and approved in Crowdin, or the next run replaces it. German and English are no target languages there, as they would overwrite `de.json` and `en.json`.
+
+## Issues
+
+The workflow `awaiting-maintainer` assigns an issue to the repository's owner and labels it `awaiting maintainer` when somebody else opens, reopens or comments on it, a closed one included. The owner's comment or closing the issue removes the label. Bots, pull requests and discussions are left out.
+
+Issue events run the workflow of `main`, so a change to it takes effect only once merged. The label must exist, or every run fails.
 
 ## Releases
 
