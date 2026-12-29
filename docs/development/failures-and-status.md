@@ -28,7 +28,7 @@ A line starting with `PUSH_TIMEOUT` means the push server did not answer in 10 s
 
 Home Assistant raises only the first error of a call to several notify entities, so `mark_failed` with `each` gives it to every device. A device that already failed for sure keeps the error, and nothing else is marked. A timeout raised first may therefore hide another device's failure. A legacy action's error stays the record's.
 
-`mark_failed` reports `failed`, which fires the event and counts, only when a device newly failed and the notification counts as failed; otherwise `updated`.
+`mark_failed` reports `failed` or `unconfirmed`, which fire their events, only when a device is newly in that state (`store._newly`); otherwise `updated`. `_publish` drops an `unconfirmed` that an answer or a tag settled meanwhile (`NotificationRecord.awaits_confirmation`). A notification reopened as unconfirmed is only `updated`: a newer one reports its own failure, and a cleared one was no longer wanted.
 
 ## Traces
 

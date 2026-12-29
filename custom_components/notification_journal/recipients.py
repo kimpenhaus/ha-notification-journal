@@ -53,7 +53,8 @@ def excludable_channels(hass: HomeAssistant) -> set[str]:
     }
 
 
-def _people(hass: HomeAssistant) -> dict[str, Recipient]:
+def people_by_user(hass: HomeAssistant) -> dict[str, Recipient]:
+    """Return the persons that have a user, by its ID."""
     people: dict[str, Recipient] = {}
     for state in hass.states.async_all(PERSON_DOMAIN):
         if user_id := state.attributes.get(ATTR_USER_ID):
@@ -276,11 +277,11 @@ class RecipientResolver:
 
     def for_service(self, service: str) -> list[Recipient]:
         """Resolve a legacy notify action such as notify.mobile_app_phone, groups included."""
-        return unique_recipients(self._service(service, set(), _people(self._hass)))
+        return unique_recipients(self._service(service, set(), people_by_user(self._hass)))
 
     def for_entities(self, entity_ids: Iterable[str]) -> list[Recipient]:
         """Resolve notify entities, groups included."""
-        people = _people(self._hass)
+        people = people_by_user(self._hass)
         found: list[Recipient] = []
         for entity_id in entity_ids:
             found.extend(self._entity(entity_id, set(), people))

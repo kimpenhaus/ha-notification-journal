@@ -260,6 +260,13 @@ class NotificationRecord:
         ]
 
     @property
+    def awaits_confirmation(self) -> bool:
+        """Whether it, or a device it reached, is unconfirmed and nobody it went to there answered."""
+        return Status.UNCONFIRMED in self.device_states.values() or (
+            self.status is Status.UNCONFIRMED and not self.answers
+        )
+
+    @property
     def shown(self) -> Status:
         """The status the card shows: once a button was tapped answered, or mixed while a device failed or is
         unconfirmed; else the stored one."""

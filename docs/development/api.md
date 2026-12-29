@@ -37,7 +37,7 @@ Each call runs at once in its own context, registered in `sources.sending_again`
 
 ## Events and sensors
 
-`_publish` in `__init__.py` fires `notification_journal_recorded` for `added` and `notification_journal_failed` for `failed`, with `automations.event_data`. The import fires nothing.
+`_publish` in `__init__.py` fires the event `EVENTS` names for a change the store reports, with `automations.event_data`. The store passes the answer along, as another may have come before the record is read. The import fires nothing.
 
 *Notifications today* and *Failed today* come from a `DataUpdateCoordinator` (`today.py`) without interval: it reads after each reported change and at midnight. Its first read in `async_setup_entry` makes a failing read retry the setup.
 

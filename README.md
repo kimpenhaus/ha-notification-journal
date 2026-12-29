@@ -48,7 +48,7 @@ Home Assistant forgets a notification the moment it is sent. Notification Journa
     <td width="50%"><picture><source media="(prefers-color-scheme: light)" srcset="docs/screenshots/statistics-default-light.png"><img src="docs/screenshots/statistics-default-dark.png" alt="Statistics by origin, weekday and hour" width="400"></picture></td>
   </tr>
   <tr>
-    <td width="50%"><h3>Use it in automations</h3>Events for every notification recorded or failed, a query action and sensors.<br><br><a href="https://github.com/kimpenhaus/ha-notification-journal/blob/main/docs/automations.md">Automations →</a></td>
+    <td width="50%"><h3>Use it in automations</h3>Events for every notification recorded, failed, unconfirmed or answered, a query action and sensors.<br><br><a href="https://github.com/kimpenhaus/ha-notification-journal/blob/main/docs/automations.md">Automations →</a></td>
     <td width="50%"><h3>Private and local</h3>Administrators see everything, everybody else what was sent to them. It all stays in your Home Assistant. Live while the panel is open, and in <a href="https://github.com/kimpenhaus/ha-notification-journal/blob/main/docs/using-the-panel.md#languages">ten languages</a>.<br><br><a href="https://github.com/kimpenhaus/ha-notification-journal/blob/main/docs/privacy.md">Privacy →</a></td>
   </tr>
 </table>

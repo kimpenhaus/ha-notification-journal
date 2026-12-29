@@ -24,7 +24,7 @@ The journal is an SQLite database, `notification_journal.db`, next to `configura
 An export is a file on the device of whoever made it, with what they may see in the journal. The [sensors](automations.md#sensors) count every notification, and every user can see them.
 
 > [!WARNING]
-> The [events](automations.md#events) carry the title and message of each notification, and the recorder stores events like everything else in its database, as it already stores the notify calls with their text. To keep them out, exclude them from the recorder in `configuration.yaml`:
+> The [events](automations.md#events) carry the title and message of each notification, one for an answer also who tapped the button and the text they typed into it, and the recorder stores events like everything else in its database, as it already stores the notify calls with their text. To keep them out, exclude them from the recorder in `configuration.yaml`:
 >
 > ```yaml
 > recorder:
@@ -32,6 +32,8 @@ An export is a file on the device of whoever made it, with what they may see in 
 >     event_types:
 >       - notification_journal_recorded
 >       - notification_journal_failed
+>       - notification_journal_unconfirmed
+>       - notification_journal_answered
 > ```
 
 ## How long it keeps them

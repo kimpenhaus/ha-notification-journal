@@ -34,13 +34,16 @@ from .const import (
     DATABASE_FILE,
     DEFAULT_OPTIONS,
     DOMAIN,
+    EVENT_ANSWERED,
     EVENT_FAILED,
     EVENT_RECORDED,
+    EVENT_UNCONFIRMED,
     SIGNAL_CHANGED,
     Visibility,
 )
 from .failures import watch_failures
 from .importer import async_import
+from .models import Answer
 from .panel import async_panel_title, async_register_frontend, async_register_panel, async_remove_panel
 from .recipients import qualify_channel
 from .runs import Runs
@@ -55,8 +58,14 @@ from .traces import RunWatcher
 from .websocket_api import async_register
 
 PLATFORMS = [Platform.SENSOR]
-EVENTS = {"added": EVENT_RECORDED, "failed": EVENT_FAILED}
-"""The event fired for each change of the store that automations hear of; a failure reaches the panel as an update."""
+EVENTS = {
+    "added": EVENT_RECORDED,
+    "failed": EVENT_FAILED,
+    "unconfirmed": EVENT_UNCONFIRMED,
+    "answered": EVENT_ANSWERED,
+}
+"""The event fired for each change of the store that automations hear of; all but the first reach the panel as an
+update."""
 PURGE_INTERVAL = timedelta(days=1)
 IMPORT_BEFORE = "import_before"
 """Kept in the entry's data from first setup until the import from the recorder is done: up to when it reads."""
@@ -192,22 +201,25 @@ def _start(
     def _purge(_now: datetime | None = None) -> None:
         entry.async_create_background_task(hass, store.async_purge(*limits), "notification_journal purge")
 
-    async def _publish(change: str, record_id: str) -> None:
+    async def _publish(change: str, record_id: str, answer: Answer | None) -> None:
         record = None
-        if change in ("added", "updated", "failed"):
+        if change == "updated" or change in EVENTS:
             try:
                 record = await store.async_get(record_id)
             except RuntimeError:
                 return
             if record is None:
                 return
-            if (event := EVENTS.get(change)) is not None:
-                hass.bus.async_fire(event, event_data(hass, record))
-        async_dispatcher_send(hass, SIGNAL_CHANGED, "updated" if change == "failed" else change, record_id, record)
+            # An answer or a newer notification with its tag may have come before this read, as after a backup.
+            settled = change == "unconfirmed" and not record.awaits_confirmation
+            if (event := EVENTS.get(change)) is not None and not settled:
+                hass.bus.async_fire(event, event_data(hass, record, answer))
+        seen = "updated" if change in EVENTS and change != "added" else change
+        async_dispatcher_send(hass, SIGNAL_CHANGED, seen, record_id, record)
 
     @callback
-    def _changed(change: str, record_id: str) -> None:
-        entry.async_create_background_task(hass, _publish(change, record_id), "notification_journal change")
+    def _changed(change: str, record_id: str, answer: Answer | None) -> None:
+        entry.async_create_background_task(hass, _publish(change, record_id, answer), "notification_journal change")
 
     stop.append(store.async_add_listener(_changed))
     _purge()
