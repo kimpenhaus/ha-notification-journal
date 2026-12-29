@@ -69,19 +69,35 @@ function link(label: Part, address: string, { linked, hidden }: Place): Part {
   return newTab(label, href);
 }
 
-function image(token: Tokens.Image, { linked, images, hidden }: Place): Part {
-  const href = hidden.write(decoded(token.href));
+/** The name of the definition a link or an image refers to, if it does not hold its address itself. */
+function reference(raw: string): string | undefined {
+  const name = /\[([^[\]]+)\](\[\])?$/.exec(raw)?.[1];
+  return name?.toLowerCase().replace(/\s+/g, " ");
+}
+
+/** A link or an image with the hidden texts of its address beside it, unless its definition stands in the text. */
+function withFields(part: Part, token: Tokens.Link | Tokens.Image, { hidden, used }: Place): Part {
+  const name = reference(token.raw);
+  if (name && !used.has(name)) return part;
+  return [part, ...hidden.fields(decoded(token.href)).map((field) => [" ", field])];
+}
+
+function image(token: Tokens.Image, place: Place): Part {
+  const { linked, images, hidden } = place;
+  const address = decoded(token.href);
+  const href = hidden.write(address);
   const text = decoded(token.text);
-  const label = hidden.draw(text || decoded(token.href));
+  const label = text ? withFields(hidden.draw(text), token, place) : hidden.draw(address);
   if (!isPublic(href)) return label;
   if (images.failed.has(href)) return linked ? label : newTab(label, href);
-  return html`<img
+  const picture = html`<img
     src=${href}
     alt=${hidden.write(text)}
     loading="lazy"
     referrerpolicy="no-referrer"
     @error=${() => images.fail(href)}
   />`;
+  return withFields(picture, token, place);
 }
 
 function piece(token: MarkedToken, place: Place): Part {
@@ -100,7 +116,11 @@ function piece(token: MarkedToken, place: Place): Part {
     case "link":
       // An address written out in the text is taken as it stands, entities included.
       if (token.autolink) return link(draw(token.text), token.href, place);
-      return link(inline(token.tokens, inside({ ...place, linked: true })), decoded(token.href), place);
+      return withFields(
+        link(inline(token.tokens, inside({ ...place, linked: true })), decoded(token.href), place),
+        token,
+        place,
+      );
     case "image":
       return image(token, place);
     case "checkbox":
@@ -273,13 +293,15 @@ function blocks(tokens: Token[], outer: Place): Part[] {
   return top;
 }
 
-/** The names of the definitions that a link or an image with an address to open uses. */
+/** The names of the definitions that a link or an image with an address to open uses, also one masked in part. */
 function usedDefinitions(tokens: Token[], hidden: Hidden): Set<string> {
   const used = new Set<string>();
   MARKDOWN.walkTokens(tokens, (token) => {
-    if ((token.type !== "link" && token.type !== "image") || !safeUrl(hidden.write(decoded(token.href)))) return;
-    const name = /\[([^[\]]+)\](\[\])?$/.exec(token.raw)?.[1];
-    if (name) used.add(name.toLowerCase().replace(/\s+/g, " "));
+    if (token.type !== "link" && token.type !== "image") return;
+    const address = decoded(token.href);
+    if (!safeUrl(address) && !safeUrl(hidden.write(address))) return;
+    const name = reference(token.raw);
+    if (name) used.add(name);
   });
   return used;
 }

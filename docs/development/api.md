@@ -10,7 +10,7 @@ Administrators see everything. Other users see what reached their person, also t
 
 `list`, `get` and `subscribe` mask the values in `secrets.yaml` and the texts of the options (`hidden.HiddenTexts`, `websocket_api._hide`); a record's `hidden` says whether it had any.
 
-- **Read once**, in `async_setup_entry`, as reading the file blocks, and kept in `hass.data`: a subscription outlives a reload. Open panels load their list again when a setup changed them.
+- **Read once**, in `async_setup_entry`, as reading the file blocks, and kept in `hass.data`: a subscription outlives a reload. Open panels load their list again after every reload, as other texts may be hidden.
 - **Revealed** texts come between two marks (`hidden.REVEALED`), so the panel knows which part to draw as a field.
 - **Addresses stay shown** when they only name a server (`hidden._is_server`), or the panel could not load the pictures there.
 - **`tag` and `action` stay** (`hidden.IDENTIFIERS`): the panel filters by the one and finds the answered button by the other. `source_ref` and the recipients stay as well.

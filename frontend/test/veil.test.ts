@@ -28,7 +28,7 @@ test("a hidden text in Markdown is drawn as it is, never read as Markdown", () =
   expect(fields(host)).toEqual(["a*b*c &amp; <b>", "x", "[y](/z)"]);
   expect(host.querySelector("strong > button, code > button")).not.toBeNull();
   expect(host.querySelector("em, a, b")).toBeNull();
-  expect(fields(drawn("**••••** and [a door](/doors/••••)"))).toEqual(["••••"]);
+  expect(fields(drawn("**••••** and [a door](/doors/••••)"))).toEqual(["••••", "••••"]);
 });
 
 test("an address with a hidden text is opened and loaded only once it is shown", () => {
@@ -37,7 +37,8 @@ test("an address with a hidden text is opened and loaded only once it is shown",
 
   const hidden = drawn(text("••••"));
   expect(hidden.querySelector("a, img")).toBeNull();
-  expect(hidden.textContent).toBe("Door Gate http://cam.example/••••");
+  expect(hidden.textContent).toBe("Door •••• Gate •••• http://cam.example/••••");
+  expect(fields(hidden)).toEqual(["••••", "••••", "••••"]);
 
   const open = drawn(text(shown("4711")));
   expect([...open.querySelectorAll("a")].map((link) => link.getAttribute("href"))).toEqual([
@@ -45,6 +46,11 @@ test("an address with a hidden text is opened and loaded only once it is shown",
     "http://cam.example/4711",
   ]);
   expect(open.querySelector("img")!.getAttribute("src")).toBe("https://cam.example/a.jpg?key=4711");
+  expect(fields(open)).toEqual(["4711", "4711", "4711"]);
+
+  // Without a text the address stands in, and once it loads the picture keeps the field to hide it again.
+  expect(drawn("![](https://cam.example/••••)").textContent).toBe("https://cam.example/••••");
+  expect(fields(drawn(`![](https://cam.example/${shown("4711")})`))).toEqual(["4711"]);
 });
 
 test.each(["&#xE000;0&#xE001;", "&#57344;0&#57345;"])("a text cannot refer to a hidden one: %s", (written) => {
@@ -55,6 +61,26 @@ test.each(["&#xE000;0&#xE001;", "&#57344;0&#57345;"])("a text cannot refer to a 
   expect(fields(host)).toEqual(["4711"]);
   expect(host.querySelector("img")!.getAttribute("src")).toBe("https://a.example/?q=\uE0000\uE001");
   expect(host.querySelector("a")!.getAttribute("href")).toBe("https://a.example/?q=\uE0000\uE001");
+});
+
+test("a definition with a hidden text is shown as text only where it may be one", () => {
+  const texts = (...parts: string[]): string[] =>
+    parts.map((text) => drawn(text).textContent!.replace(/\s+/g, " ").trim());
+  const door = (address: string): string => `[Door][d]\n\n[d]: ${address}`;
+
+  expect(texts(door("https://x.example/••••"), door(`https://x.example/${shown("4711")}`))).toEqual([
+    "Door ••••",
+    "Door 4711",
+  ]);
+  expect(texts(door("••••"), door(shown("https://x.example/4711")))).toEqual([
+    "Door[d]: ••••",
+    "Door https://x.example/4711",
+  ]);
+  const error = (code: string): string => `[ERROR] happened\n\n[ERROR]: code-${code} "gate jammed"`;
+  expect(texts(error("••••"), error(shown("4711")))).toEqual([
+    'ERROR happened[ERROR]: code-•••• "gate jammed"',
+    'ERROR happened[ERROR]: code-4711 "gate jammed"',
+  ]);
 });
 
 async function card(marked: NotificationRecord, changes: object = {}): Promise<NotificationJournalRecord> {
