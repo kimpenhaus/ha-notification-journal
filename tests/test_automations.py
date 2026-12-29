@@ -291,7 +291,8 @@ async def test_answered_event_carries_each_answer(hass: HomeAssistant, hass_admi
     await _settle(hass, runtime)
 
     assert [(e.data["id"], e.data["tag"], e.data["message"]) for e in events] == [("a", "garage", "Door open")] * 2
-    assert [e.data["answer"] for e in events] == [
+    # Answers given at the same moment may be reported in either order.
+    assert sorted((e.data["answer"] for e in events), key=lambda answer: answer["action"]) == [
         {
             "action": "CLOSE",
             "title": "Close",

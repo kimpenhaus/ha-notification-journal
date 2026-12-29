@@ -9,6 +9,7 @@ from homeassistant.core import Context, Event, HomeAssistant, ServiceCall
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.trace import trace_get
 from homeassistant.setup import async_setup_component
+from pytest_homeassistant.common import async_capture_events
 
 from custom_components.notification_journal.runs import untraced_variable
 from custom_components.notification_journal.traces import AUTOMATION_LOGGER
@@ -45,8 +46,7 @@ async def test_a_run_without_id_carries_what_runs_and_the_failure_log_read(hass:
     """`runs.Runs` follows `automation_triggered`; `origin` reads `this` and `context`, and `traces._RunFailedLog` the
     failed step and `context`, from the trace of a run without `id`, in the asyncio context of its error's log line."""
     hass.services.async_register("notify", "broken", _raise)
-    triggered: list[Event] = []
-    hass.bus.async_listen("automation_triggered", triggered.append)
+    triggered: list[Event] = async_capture_events(hass, "automation_triggered")
     logged: list[tuple[str, object, object, list]] = []
 
     class Handler(logging.Handler):

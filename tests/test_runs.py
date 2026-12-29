@@ -5,6 +5,7 @@ import asyncio
 import pytest
 from homeassistant.core import Event, HomeAssistant
 from homeassistant.setup import async_setup_component
+from pytest_homeassistant.common import async_capture_events
 
 from custom_components.notification_journal import runs as runs_module
 from custom_components.notification_journal.models import OriginKind
@@ -23,8 +24,7 @@ WAITING = {
 
 async def _start(hass: HomeAssistant, times: int) -> list[str]:
     """Start the automation's runs; return their contexts."""
-    started: list[Event] = []
-    hass.bus.async_listen("automation_triggered", started.append)
+    started: list[Event] = async_capture_events(hass, "automation_triggered")
     assert await async_setup_component(hass, "automation", {"automation": [WAITING]})
     await hass.async_block_till_done()
     for _ in range(times):
