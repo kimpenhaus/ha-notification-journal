@@ -102,7 +102,8 @@ Codes and passwords in a notification show as ••••, for everyone: the va
 | What | Hidden texts |
 |------|--------------|
 | Title, message, data, errors and answers | Hidden, also in the chips that link to another notification. A tag, the action of a button, the notification ID and the recipients stay shown. |
-| A picture or video whose address holds one | Loads only once the text is shown; until then the card shows the dots in its place. |
+| A picture or video whose address holds one | Loads only once the text is shown; until then the card shows the dots for it. |
+| A link whose address holds one | Opens only once the text is shown; the dots stand beside the link's text. |
 | [Export](#export) | Stay hidden in the file. |
 | [Search](#search-and-filters) | Found as they were sent. |
 | [Sending again](sending-again.md) | Sent as they are. |

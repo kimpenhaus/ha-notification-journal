@@ -16,7 +16,7 @@ It uses only the theme's CSS variables, the `hass` object and `ha-icon` with a f
 
 - **Export** pages through `list`, 200 at a time, and builds the file in the browser (`export.ts`), so it needs no command and no large message. CSV uses semicolons where the user's number format has a decimal comma, a byte order mark, and an apostrophe before formula-like cells.
 - **Subscription** resubscribes on its own after each reconnect, because the frontend's resubscribe loses one the server refuses while starting; it then reloads what it shows.
-- **Hidden texts** are fields to click (`veil.ts`). Markdown is read with a placeholder for each, so it looks the same masked and shown. Shown texts are kept beside the masked record, by its identity (`_revealed`), so any change to the record hides them again.
+- **Hidden texts** are fields to click (`veil.ts`). Markdown is read with a placeholder for each, so it looks the same masked and shown; those of an address stand beside its link or picture. Shown texts are kept beside the masked record, by its identity (`_revealed`), so any change to the record hides them again.
 - **Media** (`media.ts`) load only addresses `address.safeUrl` accepts; paths on Home Assistant are signed first (`auth/sign_path`), as the browser sends no login for images and videos. A video's first frame needs `#t=0.1` for Safari.
 
 ## Markdown

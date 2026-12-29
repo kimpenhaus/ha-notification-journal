@@ -400,6 +400,7 @@ async def test_subscription_survives_a_reload_of_the_entry(
     await entry.runtime_data.store.async_flush()
     await hass.async_block_till_done()
 
+    assert (await client.receive_json())["event"]["change"] == "reload"
     event = await client.receive_json()
     assert (event["event"]["change"], event["event"]["record"]["id"]) == ("added", "after")
 
