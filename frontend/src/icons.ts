@@ -33,6 +33,8 @@ export {
   mdiDotsVertical,
   mdiFilterRemoveOutline,
   mdiFlashOutline,
+  mdiEyeOffOutline,
+  mdiEyeOutline,
   mdiHelpCircleOutline,
   mdiHomeAssistant,
   mdiImageOffOutline,

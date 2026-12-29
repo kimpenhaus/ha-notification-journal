@@ -90,6 +90,26 @@ A click on the chip *Car outside* that points to the left expanded *Yesterday*, 
   <img src="screenshots/replaced-default-dark.png" alt="A card highlighted after a jump from the notification that replaced it" width="720">
 </picture>
 
+## Hidden texts
+
+Codes and passwords in a notification show as ••••, for everyone: the values in your `secrets.yaml` and the texts you name in the [options](configuration.md#hidden-texts). A click on the dots shows all of them on that card, the next click hides them again; so does a change to the notification or loading the panel again.
+
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="screenshots/hidden-default-light.png">
+  <img src="screenshots/hidden-default-dark.png" alt="A card with a door code shown as four dots in a field with an eye" width="720">
+</picture>
+
+| What | Hidden texts |
+|------|--------------|
+| Title, message, data, errors and answers | Hidden, also in the chips that link to another notification. A tag, the action of a button, the notification ID and the recipients stay shown. |
+| A picture or video whose address holds one | Loads only once the text is shown; until then the card shows the dots in its place. |
+| [Export](#export) | Stay hidden in the file. |
+| [Search](#search-and-filters) | Found as they were sent. |
+| [Sending again](sending-again.md) | Sent as they are. |
+
+> [!IMPORTANT]
+> This keeps a code from a passing look, on a wall tablet or a screenshot, and is no access control: whoever sees a notification can show its hidden texts. See [Privacy](privacy.md#what-the-panel-hides).
+
 ## Status
 
 A card shows its status as an icon beside the time; pointing at it shows the status in words. The colour says how sure it is: grey for the usual case, orange when it is unsure, red when something failed, green when someone answered it, blue while it is open under the bell. The card says it in words too, as on a phone, where there is nothing to point at: the line beside *Details*, and in the details the error, the note on an unconfirmed push, and when and by what it was replaced or withdrawn (by what for administrators only, when its tag did it). When the chip of the newer notification that replaced or withdrew it last stands under the tag, that chip takes the note's place: it shows that notification's title (or its text, such as `clear_notification`) and time, and pointing at it says *Replaced* or *Withdrawn* in words. The time it was dismissed and the answer show below the message.
@@ -145,7 +165,7 @@ Two notifications selected to archive:
 
 ## Export
 
-The menu ⋮ saves the list as filtered, for evidence of alarm or care notifications, a sample for a bug report, or records kept beyond the retention. Everyone exports what they may see.
+The menu ⋮ saves the list as filtered, for evidence of alarm or care notifications, a sample for a bug report, or records kept beyond the retention. Everyone exports what they may see; [hidden texts](#hidden-texts) stay hidden.
 
 | Menu item | File |
 |-----------|------|

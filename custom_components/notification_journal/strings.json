@@ -55,6 +55,18 @@
               "non_admin_visibility": "Administrators always see everything."
             }
           },
+          "hidden": {
+            "name": "Hidden texts",
+            "description": "Shown as •••• in the panel until someone who may see the notification clicks to show them. Nothing changes in what is sent, and the database keeps the text.",
+            "data": {
+              "hide_secrets": "Hide the values in secrets.yaml",
+              "hidden_texts": "Also hide"
+            },
+            "data_description": {
+              "hide_secrets": "Read when Home Assistant starts and when these options are saved. Values shorter than four characters and plain server addresses stay shown.",
+              "hidden_texts": "Whole words, or regular expressions; upper and lower case are the same. With a group, only the group is hidden: code: (\\d+)"
+            }
+          },
           "sidebar": {
             "name": "Sidebar",
             "data": {
@@ -70,6 +82,9 @@
           }
         }
       }
+    },
+    "error": {
+      "invalid_text": "“{text}” is no valid regular expression: {error}"
     }
   },
   "selector": {

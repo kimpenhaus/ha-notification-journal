@@ -1,7 +1,8 @@
 import { html, nothing, type TemplateResult } from "lit";
 import { Marked, type MarkedToken, type Token, type Tokens } from "marked";
 
-import { followInternal, HTTP, isInternal, isPublic, safeUrl } from "./address";
+import { followInternal, isInternal, isPublic, safeUrl } from "./address";
+import { type Field, type Hidden, takeOut } from "./veil";
 
 /** Reads what Home Assistant's own notifications read: GitHub's Markdown, where a line break is one. */
 const MARKDOWN = new Marked({ gfm: true, breaks: true });
@@ -51,30 +52,32 @@ interface Place {
   images: TextImages;
   /** The definitions (`[name]: address`) that a link or an image uses. */
   used: ReadonlySet<string>;
+  hidden: Hidden;
   /** Ends the section around the list or quote this is in. */
   end: () => void;
 }
 
 const inside = (place: Place): Place => ({ ...place, depth: place.depth + 1 });
-const rawText = (tokens: Token[]): string => tokens.map((token) => token.raw).join("");
+const rawText = (tokens: Token[], { hidden }: Place): Part => hidden.draw(tokens.map((token) => token.raw).join(""));
 const newTab = (label: Part, href: string): Part =>
   html`<a href=${href} target="_blank" rel="noopener noreferrer">${label}</a>`;
 
-function link(label: Part, href: string, { linked }: Place): Part {
-  if (linked) return label;
+function link(label: Part, address: string, { linked, hidden }: Place): Part {
+  const href = safeUrl(hidden.write(address));
+  if (linked || !href) return label;
   if (isInternal(href)) return html`<a href=${href} @click=${followInternal}>${label}</a>`;
-  return HTTP.test(href) ? newTab(label, href) : label;
+  return newTab(label, href);
 }
 
-function image(token: Tokens.Image, { linked, images }: Place): Part {
-  const href = decoded(token.href);
+function image(token: Tokens.Image, { linked, images, hidden }: Place): Part {
+  const href = hidden.write(decoded(token.href));
   const text = decoded(token.text);
-  const label = text || href;
+  const label = hidden.draw(text || decoded(token.href));
   if (!isPublic(href)) return label;
   if (images.failed.has(href)) return linked ? label : newTab(label, href);
   return html`<img
     src=${href}
-    alt=${text}
+    alt=${hidden.write(text)}
     loading="lazy"
     referrerpolicy="no-referrer"
     @error=${() => images.fail(href)}
@@ -82,6 +85,7 @@ function image(token: Tokens.Image, { linked, images }: Place): Part {
 }
 
 function piece(token: MarkedToken, place: Place): Part {
+  const { draw } = place.hidden;
   switch (token.type) {
     case "strong":
       return html`<strong>${inline(token.tokens, inside(place))}</strong>`;
@@ -90,36 +94,36 @@ function piece(token: MarkedToken, place: Place): Part {
     case "del":
       return html`<del>${inline(token.tokens, inside(place))}</del>`;
     case "codespan":
-      return html`<code>${token.text}</code>`;
+      return html`<code>${draw(token.text)}</code>`;
     case "br":
       return html`<br />`;
     case "link":
       // An address written out in the text is taken as it stands, entities included.
-      if (token.autolink) return link(token.text, token.href, place);
+      if (token.autolink) return link(draw(token.text), token.href, place);
       return link(inline(token.tokens, inside({ ...place, linked: true })), decoded(token.href), place);
     case "image":
       return image(token, place);
     case "checkbox":
       return html`<input type="checkbox" disabled .checked=${token.checked} /> `;
     case "text":
-      return decoded(token.text);
+      return draw(decoded(token.text));
     case "escape":
-      return token.text;
+      return draw(token.text);
     case "html":
-      return BREAK_TAG.test(token.raw) ? html`<br />` : token.raw;
+      return BREAK_TAG.test(token.raw) ? html`<br />` : draw(token.raw);
     default:
-      return token.raw;
+      return draw(token.raw);
   }
 }
 
 /** The pieces of a line, those between the tags of a style in it; a tag without its other half stays text. */
 function inline(tokens: Token[], place: Place): Part[] {
-  if (place.depth > DEEPEST) return [rawText(tokens)];
+  if (place.depth > DEEPEST) return [rawText(tokens, place)];
   const top: Part[] = [];
   const styles: { name: string; tag: string; content: Part[] }[] = [];
   const add = (...parts: Part[]): void => void (styles.at(-1)?.content ?? top).push(...parts);
   const giveUp = (from: number): void => {
-    for (const { tag, content } of styles.splice(from)) add(tag, ...content);
+    for (const { tag, content } of styles.splice(from)) add(place.hidden.draw(tag), ...content);
   };
   for (const token of tokens as MarkedToken[]) {
     const [, end, written = ""] = (token.type === "html" && STYLE_TAG.exec(token.raw)) || [];
@@ -165,7 +169,7 @@ function block(token: MarkedToken, place: Place): Part {
   switch (token.type) {
     case "def":
       // Text such as `[ERROR]: Timeout` reads as a definition too.
-      return place.used.has(token.tag) ? [] : html`<p>${token.raw.trim()}</p>`;
+      return place.used.has(token.tag) ? [] : html`<p>${place.hidden.draw(token.raw.trim())}</p>`;
     case "heading":
       // Below the title of the card, an h3.
       return html`<p class="heading" role="heading" aria-level=${Math.min(token.depth + 3, 6)}>
@@ -174,7 +178,7 @@ function block(token: MarkedToken, place: Place): Part {
     case "hr":
       return html`<hr />`;
     case "code":
-      return html`<pre><code>${token.text}</code></pre>`;
+      return html`<pre><code>${place.hidden.draw(token.text)}</code></pre>`;
     case "blockquote":
       return html`<blockquote>${blocks(token.tokens, inside(place))}</blockquote>`;
     case "list": {
@@ -206,7 +210,7 @@ const isBlank = (token: MarkedToken): boolean => token.type === "br" || (token.t
 
 /** The blocks of a text; a section holds what is from its `<details>` to its `</details>`, or to the end. */
 function blocks(tokens: Token[], outer: Place): Part[] {
-  if (outer.depth > DEEPEST) return [rawText(tokens)];
+  if (outer.depth > DEEPEST) return [rawText(tokens, outer)];
   const top: Part[] = [];
   const sections: Section[] = [];
   let ended = 0;
@@ -270,10 +274,10 @@ function blocks(tokens: Token[], outer: Place): Part[] {
 }
 
 /** The names of the definitions that a link or an image with an address to open uses. */
-function usedDefinitions(tokens: Token[]): Set<string> {
+function usedDefinitions(tokens: Token[], hidden: Hidden): Set<string> {
   const used = new Set<string>();
   MARKDOWN.walkTokens(tokens, (token) => {
-    if ((token.type !== "link" && token.type !== "image") || !safeUrl(decoded(token.href))) return;
+    if ((token.type !== "link" && token.type !== "image") || !safeUrl(hidden.write(decoded(token.href)))) return;
     const name = /\[([^[\]]+)\](\[\])?$/.exec(token.raw)?.[1];
     if (name) used.add(name.toLowerCase().replace(/\s+/g, " "));
   });
@@ -282,14 +286,23 @@ function usedDefinitions(tokens: Token[]): Set<string> {
 
 /**
  * The Markdown of Home Assistant's notifications as they show it: text, links, images, lists, tables and sections to
- * unfold. It is drawn from what the parser read, never as HTML; HTML it does not know stays text.
+ * unfold. It is drawn from what the parser read, never as HTML; HTML it does not know stays text. `field` draws the
+ * hidden texts, which are never read as Markdown.
  */
-export function markdown(text: string, images: TextImages): Part[] {
+export function markdown(text: string, images: TextImages, field?: Field): Part[] {
+  const hidden = takeOut(text, field);
   try {
-    const tokens = MARKDOWN.lexer(text);
-    return blocks(tokens, { depth: 0, linked: false, images, used: usedDefinitions(tokens), end: () => {} });
+    const tokens = MARKDOWN.lexer(hidden.source);
+    return blocks(tokens, {
+      depth: 0,
+      linked: false,
+      images,
+      used: usedDefinitions(tokens, hidden),
+      hidden,
+      end: () => {},
+    });
   } catch {
     // The parser runs out of stack on thousands of lists or quotes inside each other.
-    return [text];
+    return [hidden.draw(hidden.source)];
   }
 }

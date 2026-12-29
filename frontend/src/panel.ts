@@ -58,6 +58,7 @@ import type {
   View,
 } from "./types";
 import { errorMessage, store, stored } from "./util";
+import { unmarked } from "./veil";
 
 const PAGE_SIZE = 50;
 const DAY_PAGE_SIZE = 200;
@@ -240,6 +241,26 @@ export class NotificationJournalPanel extends LitElement {
     this._subscribe(true);
   };
   private readonly _sendTo = (record: NotificationRecord) => (this._sending = record);
+  /** The notifications whose hidden texts were asked for, with them as they are; a change to one hides them again. */
+  private readonly _revealed = new WeakMap<NotificationRecord, Record<"record" | "marked", NotificationRecord>>();
+  private readonly _toggleHidden = async (recordId: string): Promise<void> => {
+    const known = this._records.find((record) => record.id === recordId);
+    if (!known) return;
+    if (!this._revealed.delete(known)) {
+      try {
+        const marked = await this._hass!.connection.sendMessagePromise<NotificationRecord>({
+          type: "notification_journal/get",
+          record_id: recordId,
+          archived: this._archived,
+          reveal: true,
+        });
+        this._revealed.set(known, { record: unmarked(marked), marked });
+      } catch (error) {
+        this._notice = { text: this._localize("load_failed", { message: errorMessage(error) }), tone: "error" };
+      }
+    }
+    this.requestUpdate();
+  };
   private readonly _resend = (recordId: string) =>
     this._hass!.connection.sendMessagePromise({ type: "notification_journal/resend", record_id: recordId });
 
@@ -1449,7 +1470,9 @@ export class NotificationJournalPanel extends LitElement {
                   ? this._groupHeader(localize, item.group, item.record, originIcons)
                   : html`<notification-journal-record
                       data-id=${item.record.id}
-                      .record=${item.record}
+                      .record=${this._revealed.get(item.record)?.record ?? item.record}
+                      .marked=${this._revealed.get(item.record)?.marked}
+                      .toggleHidden=${this._toggleHidden}
                       ?highlighted=${this._highlighted === item.record.id}
                       .localize=${localize}
                       .clock=${clock}

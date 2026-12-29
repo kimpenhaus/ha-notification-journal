@@ -1,6 +1,6 @@
 # Privacy
 
-Everything stays in your Home Assistant. This page lists who sees what, what the journal stores, and how long.
+Everything stays in your Home Assistant. This page lists who sees what, what the panel hides, what the journal stores, and how long.
 
 ## Who sees what
 
@@ -10,6 +10,16 @@ Everything stays in your Home Assistant. This page lists who sees what, what the
 | Everybody else | The notifications sent to them, the bell and spoken announcements, and their own answers to buttons. Telegram chats belong to no Home Assistant user, so only administrators see those. The data and errors of a notification are shown without the webhook IDs of the phones, which the Companion app's own notify action (usually `notify.notify`) uses as its `target`: with one, another user could act as that phone's user. When a newer notification with the same tag replaced or withdrew one of theirs, they see when, but not which automation, script or user sent the newer one, as it may have gone to others only. |
 
 With the option *Access* set to nothing, the panel is for administrators only (see [Configuration](configuration.md)). Archiving changes only your own view; others keep seeing what you archived.
+
+## What the panel hides
+
+The panel shows the values in your `secrets.yaml`, and the texts you name in the [options](configuration.md#hidden-texts), as •••• until someone asks for them on a card; only then does Home Assistant send them to the browser. They stay as they were sent in:
+
+- the database and every backup, until the retention removes the notification,
+- the [events and the query action](automations.md), as automations need them,
+- what others keep: the phones, the traces of automations and the recorder.
+
+An administrator can read all of these, and also shows the hidden texts of other people's notifications with a click.
 
 ## What it stores
 

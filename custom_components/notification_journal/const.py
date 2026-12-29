@@ -39,6 +39,8 @@ CONF_STATISTICS_YEARS: Final = "statistics_years"
 CONF_RECORD_NOTIFY: Final = "record_notify"
 CONF_EXCLUDED_CHANNELS: Final = "excluded_channels"
 CONF_NON_ADMIN_VISIBILITY: Final = "non_admin_visibility"
+CONF_HIDE_SECRETS: Final = "hide_secrets"
+CONF_HIDDEN_TEXTS: Final = "hidden_texts"
 CONF_SHOW_IN_SIDEBAR: Final = "show_in_sidebar"
 CONF_PANEL_TITLE: Final = "panel_title"
 CONF_PANEL_ICON: Final = "panel_icon"
@@ -71,5 +73,7 @@ DEFAULT_OPTIONS: Final = {
     CONF_RECORD_TELEGRAM: True,
     CONF_EXCLUDED_CHANNELS: [],
     CONF_NON_ADMIN_VISIBILITY: Visibility.OWN.value,
+    CONF_HIDE_SECRETS: True,
+    CONF_HIDDEN_TEXTS: [],
     CONF_SHOW_IN_SIDEBAR: True,
 }

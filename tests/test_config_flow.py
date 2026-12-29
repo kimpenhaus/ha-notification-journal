@@ -8,6 +8,8 @@ from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.notification_journal.const import (
     CONF_EXCLUDED_CHANNELS,
+    CONF_HIDDEN_TEXTS,
+    CONF_HIDE_SECRETS,
     CONF_MAX_ENTRIES,
     CONF_NON_ADMIN_VISIBILITY,
     CONF_PANEL_ICON,
@@ -79,6 +81,7 @@ async def test_options_flow_stores_options(hass: HomeAssistant) -> None:
             },
             "retention": {CONF_RETENTION_DAYS: 30.0, CONF_MAX_ENTRIES: 5000.0, CONF_STATISTICS_YEARS: 3.0},
             "access": {CONF_NON_ADMIN_VISIBILITY: "none"},
+            "hidden": {CONF_HIDE_SECRETS: False, CONF_HIDDEN_TEXTS: [" garage ", ""]},
             "sidebar": {CONF_SHOW_IN_SIDEBAR: False, CONF_PANEL_TITLE: " Mitteilungen ", CONF_PANEL_ICON: "mdi:bell"},
         },
     )
@@ -94,6 +97,8 @@ async def test_options_flow_stores_options(hass: HomeAssistant) -> None:
         CONF_MAX_ENTRIES: 5000,
         CONF_STATISTICS_YEARS: 3,
         CONF_NON_ADMIN_VISIBILITY: "none",
+        CONF_HIDE_SECRETS: False,
+        CONF_HIDDEN_TEXTS: ["garage"],
         CONF_SHOW_IN_SIDEBAR: False,
         CONF_PANEL_TITLE: "Mitteilungen",
         CONF_PANEL_ICON: "mdi:bell",
@@ -119,6 +124,7 @@ async def test_options_flow_drops_an_empty_title(hass: HomeAssistant) -> None:
             },
             "retention": {CONF_RETENTION_DAYS: 90, CONF_MAX_ENTRIES: 100000, CONF_STATISTICS_YEARS: 2},
             "access": {CONF_NON_ADMIN_VISIBILITY: "own"},
+            "hidden": {CONF_HIDE_SECRETS: True},
             "sidebar": {CONF_SHOW_IN_SIDEBAR: True, CONF_PANEL_TITLE: "  "},
         },
     )
@@ -145,3 +151,35 @@ async def test_options_form_offers_qualified_channels(hass: HomeAssistant) -> No
     assert selector.config["options"] == ["notify.kitchen_display", "notify.mobile_app_phone", "notify.old_service"]
     assert key.description == {"suggested_value": ["notify.old_service"]}
     assert result["data_schema"].schema["sidebar"].options == {"collapsed": True}
+
+
+async def test_options_flow_refuses_an_unusable_hidden_text(hass: HomeAssistant) -> None:
+    entry = MockConfigEntry(domain=DOMAIN, options=DEFAULT_OPTIONS)
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    sections = {
+        "sources": {
+            CONF_RECORD_NOTIFY: True,
+            CONF_RECORD_PERSISTENT: True,
+            CONF_RECORD_SPEECH: True,
+            CONF_RECORD_TELEGRAM: True,
+        },
+        "retention": {CONF_RETENTION_DAYS: 90, CONF_MAX_ENTRIES: 100000, CONF_STATISTICS_YEARS: 2},
+        "access": {CONF_NON_ADMIN_VISIBILITY: "own"},
+        "sidebar": {CONF_SHOW_IN_SIDEBAR: True},
+    }
+
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    refused = {**sections, "hidden": {CONF_HIDE_SECRETS: True, CONF_HIDDEN_TEXTS: ["garage", "("]}}
+    result = await hass.config_entries.options.async_configure(result["flow_id"], refused)
+
+    assert (result["type"], result["errors"]) == (FlowResultType.FORM, {"base": "invalid_text"})
+    assert result["description_placeholders"]["text"] == "("
+
+    fixed = {**sections, "hidden": {CONF_HIDE_SECRETS: True, CONF_HIDDEN_TEXTS: ["garage"]}}
+    result = await hass.config_entries.options.async_configure(result["flow_id"], fixed)
+    await hass.async_block_till_done()
+
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert entry.options[CONF_HIDDEN_TEXTS] == ["garage"]

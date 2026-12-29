@@ -118,6 +118,7 @@ async def test_changed_options_apply_without_restart(hass: HomeAssistant, hass_w
             },
             "retention": {CONF_RETENTION_DAYS: 90, CONF_MAX_ENTRIES: 100000, CONF_STATISTICS_YEARS: 2},
             "access": {CONF_NON_ADMIN_VISIBILITY: "own"},
+            "hidden": {"hide_secrets": True},
             "sidebar": {CONF_SHOW_IN_SIDEBAR: False, CONF_PANEL_TITLE: "Mitteilungen"},
         },
     )

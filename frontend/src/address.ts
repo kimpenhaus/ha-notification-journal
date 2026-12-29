@@ -1,3 +1,5 @@
+import { MASK } from "./veil";
+
 export function navigate(path: string): void {
   history.pushState(null, "", path);
   window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
@@ -11,16 +13,19 @@ export function followInternal(event: MouseEvent): void {
   navigate(href);
 }
 
-export const HTTP = /^https?:\/\//i;
+const HTTP = /^https?:\/\//i;
 
 /** Whether an address from a notification is a path on this Home Assistant; browsers read `/\host` as `//host`. */
 export function isInternal(href: string): boolean {
   return /^\/(?![/\\])/.test(href) && !/[\t\n\r]/.test(href);
 }
 
-/** An address from a notification the panel may open or load: a path on this Home Assistant or http(s). */
+/**
+ * An address from a notification the panel may open or load: a path on this Home Assistant or http(s). One with a hidden
+ * text in it leads nowhere, or fails a login with the dots as its password.
+ */
 export function safeUrl(href: unknown): string | undefined {
-  return typeof href === "string" && (isInternal(href) || HTTP.test(href)) ? href : undefined;
+  return typeof href === "string" && !href.includes(MASK) && (isInternal(href) || HTTP.test(href)) ? href : undefined;
 }
 
 /** What this Home Assistant serves without a login. */

@@ -26,6 +26,8 @@ import {
   mdiChevronRight,
   mdiClose,
   mdiCloseCircleOutline,
+  mdiEyeOffOutline,
+  mdiEyeOutline,
   mdiHelpCircleOutline,
   mdiHomeAssistant,
   mdiImageOffOutline,
@@ -51,6 +53,7 @@ import {
   fileName,
   loadable,
   type Media,
+  mediaHidden,
   notificationMedia,
   notificationTag,
   type Signer,
@@ -59,6 +62,7 @@ import {
 import { focusMenu, menu } from "./menu";
 import { controlStyles, menuStyles, surface } from "./styles";
 import { errorMessage, showWhenReady } from "./util";
+import { type Drawn, MASK, unmarked, veil } from "./veil";
 import type {
   Answer,
   Call,
@@ -215,23 +219,13 @@ function failed(record: NotificationRecord): boolean {
   return record.counts_as === "failed";
 }
 
-function errorLine(text: string): TemplateResult {
-  return html`<p class="error">${icon(STATUS_ICONS.failed)}${text}</p>`;
+function errorLine(text: Drawn): TemplateResult {
+  return html`<p class="error">${icon(STATUS_ICONS.failed)}<span>${text}</span></p>`;
 }
 
 /** In place of the error of a push the push server did not confirm in time; the error itself shows on hover. */
 function unconfirmedLine(text: string, error: string): TemplateResult {
   return html`<p class="error unconfirmed" title=${error}>${icon(STATUS_ICONS.unconfirmed)}${text}</p>`;
-}
-
-/** The line for an error: the error itself, or the note for a push the push server did not confirm in time. */
-function errorOf(
-  error: string | null | undefined,
-  unconfirmed: boolean | undefined,
-  note: string,
-): TemplateResult | typeof nothing {
-  if (!error) return nothing;
-  return unconfirmed ? unconfirmedLine(note, error) : errorLine(error);
 }
 
 const CLEAR = "clear_notification";
@@ -270,7 +264,7 @@ function deviceIcon(recipient: Recipient | undefined): string {
 const JSON_TOKEN = /("(?:\\.|[^"\\])*")(\s*:)?|(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)|\b(true|false|null)\b|([{}[\],])/g;
 
 /** Data as indented JSON, its keys, texts, numbers and other values and its punctuation each in a colour. */
-function highlightJson(value: unknown): (string | TemplateResult)[] {
+function highlightJson(value: unknown, draw: (text: string) => Drawn): (string | TemplateResult)[] {
   const text = JSON.stringify(value, null, 2);
   const parts: (string | TemplateResult)[] = [];
   let last = 0;
@@ -278,7 +272,7 @@ function highlightJson(value: unknown): (string | TemplateResult)[] {
     parts.push(text.slice(last, match.index));
     const [, quoted, colon, number, literal, punctuation] = match;
     if (quoted !== undefined) {
-      parts.push(html`<span class=${colon ? "json-key" : "json-string"}>${quoted}</span>`);
+      parts.push(html`<span class=${colon ? "json-key" : "json-string"}>${draw(quoted)}</span>`);
       if (colon) parts.push(html`<span class="json-punctuation">${colon}</span>`);
     } else if (number !== undefined) parts.push(html`<span class="json-number">${number}</span>`);
     else if (literal !== undefined) parts.push(html`<span class="json-literal">${literal}</span>`);
@@ -317,6 +311,8 @@ export class NotificationJournalRecord extends LitElement {
     sign: { attribute: false },
     resend: { attribute: false },
     sendTo: { attribute: false },
+    toggleHidden: { attribute: false },
+    marked: { attribute: false },
     _resend: { state: true },
     _sendMenu: { state: true },
     _confirming: { state: true },
@@ -344,6 +340,10 @@ export class NotificationJournalRecord extends LitElement {
   declare resend: ((recordId: string) => Promise<unknown>) | undefined;
   /** Opens the dialog that sends the notification to targets to pick; only given to administrators. */
   declare sendTo: ((record: NotificationRecord) => void) | undefined;
+  /** Shows the hidden texts of the notification, or hides them again. */
+  declare toggleHidden: ((recordId: string) => void) | undefined;
+  /** The notification with its hidden texts as they are, marked, once they are shown; `record` has them unmarked. */
+  declare marked: NotificationRecord | undefined;
   declare _resend: "sending" | "sent" | { error: string } | undefined;
   declare _sendMenu: boolean;
   declare _confirming: boolean;
@@ -422,9 +422,9 @@ export class NotificationJournalRecord extends LitElement {
             </span>
           </div>
           <div class="content">
-            <h3 class=${record.title ? "" : "untitled"}>${title}</h3>
+            <h3 class=${record.title ? "" : "untitled"}>${record.title ? this._text(this._texts.title!) : title}</h3>
             ${this._message()} ${tagged ? nothing : this._statusNote(statusText)}
-            ${delivered ? nothing : errorOf(record.error, record.unconfirmed, localize("unconfirmed_note"))}
+            ${delivered ? nothing : this._error(this._texts)}
             ${record.resent_from ? statusNote(this.localize("resent_note")) : nothing} ${this._sentAgain()}
             ${this._media()} ${this._buttons()}
           </div>
@@ -516,7 +516,8 @@ export class NotificationJournalRecord extends LitElement {
   /** An image, or a video with the image or its first frame as preview; a link for audio and what cannot load. */
   private _media(): TemplateResult | typeof nothing {
     const { image, video, audio } = this._found;
-    if (!image && !video && !audio) return nothing;
+    const hidden = Boolean(this.record.hidden) && mediaHidden(this.record);
+    if (!image && !video && !audio && !hidden) return nothing;
     const localize = this.localize;
     const poster = this._usable(image);
     const playable = this._usable(video);
@@ -534,6 +535,7 @@ export class NotificationJournalRecord extends LitElement {
             ${video ? this._mediaLink(video, mdiVideoOutline, localize("play_video"), true) : nothing}`
       }
       ${audio ? this._mediaLink(audio, mdiVolumeHigh, localize("play_audio")) : nothing}
+      ${hidden ? html`<span class="media-hidden">${icon(mdiImageOffOutline)}${this._field(MASK)}</span>` : nothing}
     </div>`;
   }
 
@@ -800,20 +802,58 @@ export class NotificationJournalRecord extends LitElement {
     </button>`;
   }
 
+  /** What the card draws its texts from. */
+  private get _texts(): NotificationRecord {
+    return this.marked ?? this.record;
+  }
+
+  /** The line for an error: the error itself, or the note for a push the push server did not confirm in time. */
+  private _error({ error, unconfirmed }: Pick<Call, "error" | "unconfirmed">): TemplateResult | typeof nothing {
+    if (!error) return nothing;
+    if (unconfirmed) return unconfirmedLine(this.localize("unconfirmed_note"), unmarked(error));
+    return errorLine(this._text(error));
+  }
+
   private _message(): TemplateResult | typeof nothing {
-    const record = this.record;
+    const record = this._texts;
     if (!record.message) return nothing;
     if (record.source === BELL) {
       const images = { failed: this._failed, fail: (address: string) => this._fail(address) };
       return html`<div class="message formatted">
-        ${guard([record.message, this._failed], () => markdown(record.message, images))}
+        ${guard([record.message, this._failed, this.selectable], () =>
+          markdown(record.message, images, record.hidden ? this._field : undefined),
+        )}
       </div>`;
     }
-    return html`<p class="message ${this._details ? "" : "clamp"}">${spokenText(record) ?? record.message}</p>`;
+    const text = this._text(spokenText(record) ?? record.message);
+    return html`<p class="message ${this._details ? "" : "clamp"}">${text}</p>`;
   }
 
+  /** A text of a notification, a field to click for each hidden one in it. */
+  private _text(text: string): Drawn {
+    return this.record.hidden ? veil(text, this._field) : text;
+  }
+
+  /** A hidden text; a click shows all of the notification, the next one hides them again. */
+  private readonly _field = (text: string): TemplateResult => {
+    const shown = Boolean(this.marked);
+    const face = html`${text}${icon(shown ? mdiEyeOffOutline : mdiEyeOutline)}`;
+    // While selecting, a tap anywhere on the card selects it.
+    if (this.selectable) return html`<span class="veil">${face}</span>`;
+    const label = this.localize(shown ? "hide_hidden" : "show_hidden");
+    const name = shown ? nothing : label;
+    return html`<button class="veil" title=${label} aria-label=${name} @click=${this._toggleHidden}>${face}</button>`;
+  };
+
+  private readonly _toggleHidden = (event: Event): void => {
+    // It can stand in a link or the head of a section.
+    event.preventDefault();
+    event.stopPropagation();
+    this.toggleHidden?.(this.record.id);
+  };
+
   private _buttons(): TemplateResult | typeof nothing {
-    const record = this.record;
+    const record = this._texts;
     const buttons = offeredButtons(record);
     if (!buttons.length) return nothing;
     const answers = record.answers;
@@ -822,10 +862,10 @@ export class NotificationJournalRecord extends LitElement {
       <div class="buttons">
         ${buttons.map((button) => {
           const chosen = answers.filter((answer) => answer.action === button.action);
-          if (!chosen.length) return html`<span class="button">${button.title}</span>`;
+          if (!chosen.length) return html`<span class="button">${this._text(button.title)}</span>`;
           const by = single ? `${this._answerer(single).name}, ${this._timeOf(single.time)}` : String(chosen.length);
           return html`<span class="button chosen"
-            >${icon(mdiCheck)}${button.title}<span class="by">· ${by}</span></span
+            >${icon(mdiCheck)}${this._text(button.title)}<span class="by">· ${by}</span></span
           >`;
         })}
       </div>
@@ -860,7 +900,7 @@ export class NotificationJournalRecord extends LitElement {
     const who = this._answerer(answer);
     return html`<div class="reply">
       ${personAvatar(who.name, who.picture)}
-      <p>${answer.reply_text}<span class="by">${who.name}, ${this._timeOf(answer.time)}</span></p>
+      <p>${this._text(answer.reply_text!)}<span class="by">${who.name}, ${this._timeOf(answer.time)}</span></p>
     </div>`;
   }
 
@@ -871,7 +911,8 @@ export class NotificationJournalRecord extends LitElement {
       ${personAvatar(who.name, who.picture)}
       <span
         >${who.name}:
-        <b>${title}</b>${answer.reply_text ? ` ${this.localize("quoted", { text: answer.reply_text })}` : nothing}</span
+        <b>${this._text(title)}</b
+        >${answer.reply_text ? html` ${this._text(this.localize("quoted", { text: answer.reply_text }))}` : nothing}</span
       >
       <span class="by">${this._timeOf(answer.time)}</span>
     </li>`;
@@ -922,14 +963,13 @@ export class NotificationJournalRecord extends LitElement {
 
   /** The error of the whole call, or the note on its unconfirmed push unless an answer showed it arrived. */
   private _recordError(): TemplateResult | typeof nothing {
-    const record = this.record;
-    if (record.unconfirmed && record.shown === "answered") return nothing;
-    return errorOf(record.error, record.unconfirmed, this.localize("unconfirmed_note"));
+    const record = this._texts;
+    return record.unconfirmed && record.shown === "answered" ? nothing : this._error(record);
   }
 
   /** Where it went: the group as a tree of the calls it made, each group a level, or the devices or recipients. */
   private _delivery(): TemplateResult {
-    const record = this.record;
+    const record = this._texts;
     let body: TemplateResult;
     if (record.group) {
       const root: Call = { channel: record.group, recipients: [], context_id: "", group: true, state: "sent" };
@@ -975,9 +1015,7 @@ export class NotificationJournalRecord extends LitElement {
         ${named ? nothing : people.map((recipient) => html`<span class="person">${recipient.name}</span>`)}
         ${call.group ? nothing : this._mark(call)}
       </div>
-      <div class=${ended ? "ended" : ""}>
-        ${call.state === "answered" ? nothing : errorOf(call.error, call.unconfirmed, this.localize("unconfirmed_note"))}
-      </div>
+      <div class=${ended ? "ended" : ""}>${call.state === "answered" ? nothing : this._error(call)}</div>
       ${
         node.children.length
           ? html`<ul>
@@ -1173,6 +1211,7 @@ export class NotificationJournalRecord extends LitElement {
           : null,
       ],
     ];
+    const data = this._data && record.data ? highlightJson(this._texts.data, (text) => this._text(text)) : undefined;
     return html`<section>
       <h4>${localize("technical")}</h4>
       <dl>
@@ -1184,7 +1223,7 @@ export class NotificationJournalRecord extends LitElement {
                 <dd>${value}</dd>`,
           )}
       </dl>
-      ${this._data && record.data ? html`<pre class="json">${highlightJson(record.data)}</pre>` : nothing}
+      ${data ? html`<pre class="json">${data}</pre>` : nothing}
     </section>`;
   }
 
@@ -1913,6 +1952,43 @@ export class NotificationJournalRecord extends LitElement {
       }
       .more:hover {
         color: var(--primary-color);
+      }
+      .veil {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        max-width: 100%;
+        margin: 0;
+        padding: 1px 8px;
+        border: none;
+        border-radius: 6px;
+        font: inherit;
+        line-height: 1.25;
+        color: inherit;
+        text-align: start;
+        overflow-wrap: anywhere;
+        vertical-align: baseline;
+        background: color-mix(in srgb, var(--primary-text-color) 9%, transparent);
+      }
+      button.veil {
+        cursor: pointer;
+      }
+      button.veil:hover {
+        background: color-mix(in srgb, var(--primary-color) 18%, transparent);
+      }
+      button.veil:focus-visible {
+        outline: 2px solid var(--primary-color);
+      }
+      .veil .icon {
+        width: 0.95em;
+        height: 0.95em;
+        color: var(--primary-color);
+      }
+      .media-hidden {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        color: var(--secondary-text-color);
       }
       .footer {
         position: relative;

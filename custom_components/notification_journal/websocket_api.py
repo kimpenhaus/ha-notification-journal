@@ -23,6 +23,7 @@ from homeassistant.helpers.typing import VolDictType
 from homeassistant.util import dt as dt_util
 
 from .const import CONF_NON_ADMIN_VISIBILITY, DEFAULT_OPTIONS, DOMAIN, SIGNAL_ARCHIVED, SIGNAL_CHANGED, Visibility
+from .hidden import HIDDEN_TEXTS, HiddenTexts
 from .models import CHANNEL_SEPARATOR, NotificationRecord, RecipientKind, Status, device_states
 from .origin import OriginNames, origin_key
 from .recipients import NOTIFY_DOMAIN, SEND_MESSAGE, member_defaults, push_unconfirmed, webhook_ids
@@ -190,6 +191,23 @@ def serialize(
     return result
 
 
+def _hide(result: dict[str, Any], hidden: HiddenTexts, *, reveal: bool = False) -> dict[str, Any]:
+    """Mask the hidden texts of a serialized record for the panel, or mark them with `reveal`; its `hidden` says whether
+    there were any."""
+    result["hidden"] = False
+    parts: list[tuple[dict[str, Any], tuple[str, ...]]] = [
+        (result, ("title", "message", "data", "error")),
+        *((call, ("error",)) for call in result["inner_calls"]),
+        *((answer, ("reply_text",)) for answer in result["answers"]),
+    ]
+    for part, keys in parts:
+        for key in keys:
+            if (shown := hidden.hide(part[key], reveal=reveal)) != part[key]:
+                part[key] = shown
+                result["hidden"] = True
+    return result
+
+
 @websocket_api.websocket_command(
     {
         vol.Required("type"): f"{DOMAIN}/list",
@@ -223,9 +241,11 @@ async def ws_list(hass: HomeAssistant, connection: websocket_api.ActiveConnectio
     )
     people = current_people(hass)
     names = OriginNames(hass)
+    hidden = hass.data[HIDDEN_TEXTS]
     result: dict[str, Any] = {
         "records": [
-            _with_links(serialize(hass, r, people, names, user_id=user_id), page.links.get(r.id)) for r in page.records
+            _with_links(_hide(serialize(hass, r, people, names, user_id=user_id), hidden), page.links.get(r.id), hidden)
+            for r in page.records
         ]
     }
     if page.total is not None:
@@ -252,11 +272,12 @@ def _day(day: date, count: int, zone: tzinfo) -> dict[str, Any]:
         vol.Required("type"): f"{DOMAIN}/get",
         vol.Required("record_id"): str,
         vol.Optional("archived", default=False): bool,
+        vol.Optional("reveal", default=False): bool,
     }
 )
 @websocket_api.async_response
 async def ws_get(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
-    """Return one notification with everything recorded about it."""
+    """Return one notification with everything recorded about it, its hidden texts masked, with `reveal` marked."""
     if (scope := _store_and_scope(hass, connection, msg)) is None:
         return
     store, user_id = scope
@@ -265,13 +286,17 @@ async def ws_get(hass: HomeAssistant, connection: websocket_api.ActiveConnection
         connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "Notification not found")
         return
     links = (await store.async_links([record], user_id, connection.user.id, msg["archived"])).get(record.id)
-    connection.send_result(msg["id"], _with_links(serialize(hass, record, user_id=user_id), links))
+    hidden = hass.data[HIDDEN_TEXTS]
+    result = _hide(serialize(hass, record, user_id=user_id), hidden, reveal=msg["reveal"])
+    connection.send_result(msg["id"], _with_links(result, links, hidden))
 
 
-def _with_links(result: dict[str, Any], links: Links | None) -> dict[str, Any]:
+def _with_links(result: dict[str, Any], links: Links | None, hidden: HiddenTexts) -> dict[str, Any]:
     """A serialized record with the notifications it replaced or withdrew and those that did so to it, as far as the
-    caller sees them; the events send a record without them."""
+    caller sees them, their hidden texts masked also in a revealed record; the events send a record without them."""
     result["links"] = (links or Links()).as_dict()
+    for link in (link for side in result["links"].values() for link in side):
+        link.update({key: hidden.hide(link[key]) for key in ("title", "message")})
     return result
 
 
@@ -359,7 +384,11 @@ async def ws_subscribe(hass: HomeAssistant, connection: websocket_api.ActiveConn
         elif user_id is None or record.visible_to(user_id):
             connection.send_message(
                 websocket_api.event_message(
-                    msg["id"], {"change": change, "record": serialize(hass, record, user_id=user_id)}
+                    msg["id"],
+                    {
+                        "change": change,
+                        "record": _hide(serialize(hass, record, user_id=user_id), hass.data[HIDDEN_TEXTS]),
+                    },
                 )
             )
 
@@ -451,8 +480,8 @@ async def _send_each(
     sends: list[SendCall],
 ) -> list[str | None]:
     """Make the calls at once, each in its own context, recorded as sending the notification again; return the error of
-    each call or None. A call that raises fails the notification it made; one whose push went unconfirmed leaves it
-    unconfirmed and reports no error."""
+    each call, its hidden texts masked, or None. A call that raises fails the notification it made; one whose push went
+    unconfirmed leaves it unconfirmed and reports no error."""
 
     async def send(call: SendCall) -> str | None:
         context = new_context()
@@ -469,7 +498,8 @@ async def _send_each(
                 return None if unconfirmed else error
         return None
 
-    return list(await asyncio.gather(*(send(call) for call in sends)))
+    errors = await asyncio.gather(*(send(call) for call in sends))
+    return [hass.data[HIDDEN_TEXTS].hide(error) for error in errors]
 
 
 def _calls_again(hass: HomeAssistant, record: NotificationRecord) -> list[SendCall]:

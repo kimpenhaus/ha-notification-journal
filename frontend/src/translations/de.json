@@ -107,6 +107,8 @@
   "link_withdrawn_by": "Zurückgezogen durch „{name}“ um {time}",
   "jump_missing": "Diese Benachrichtigung steht nicht in dieser Liste, zum Beispiel weil sie archiviert ist",
   "quoted": "„{text}“",
+  "show_hidden": "Verborgenen Text anzeigen",
+  "hide_hidden": "Text verbergen",
   "show_details": "Details",
   "delivery": "Zustellung",
   "tag": "Tag",

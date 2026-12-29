@@ -1,5 +1,6 @@
 import { isInternal, safeUrl } from "./address";
 import type { HassConnection, NotificationRecord } from "./types";
+import { MASK } from "./veil";
 
 /** The image, video and audio a notification sent, as the Companion app reads them from `data`. */
 export interface Media {
@@ -55,6 +56,12 @@ export function notificationMedia(record: NotificationRecord): Media {
     }
   }
   return media;
+}
+
+/** Whether the address of an image, video or audio has a hidden text in it, so it cannot be loaded. */
+export function mediaHidden(record: NotificationRecord): boolean {
+  const { image, video, audio, attachment } = appData(record);
+  return JSON.stringify([image, video, audio, attachment]).includes(MASK);
 }
 
 /** Signs a path on this Home Assistant through its connection, as its own frontend does for camera images. */

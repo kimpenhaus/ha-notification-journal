@@ -160,3 +160,37 @@ test("notifications restored in another window load into the list", async () => 
   await vi.waitFor(() => expect(shown()).toEqual(["b", "a"]));
   expect(count()).toBe("2");
 });
+
+test("hidden texts show on a click and hide again on the next one or when the notification changes", async () => {
+  const masked = record({ id: "code", time: new Date(TODAY).toISOString(), message: "Code ••••", hidden: true });
+  const { hass, send } = home([masked, record({ id: "plain", time: masked.time })], [day(TODAY, 2)]);
+  const list = hass.connection.sendMessagePromise;
+  const asked: object[] = [];
+  hass.connection.sendMessagePromise = async (message) => {
+    if (message.type !== "notification_journal/get") return list(message);
+    asked.push(message);
+    return { ...masked, message: "Code \uE0004711\uE001", hidden: true } as never;
+  };
+  const panel = document.createElement("notification-journal-panel") as HTMLElement & { hass: unknown };
+  panel.hass = hass;
+  document.body.append(panel);
+  const card = (id: string) => panel.shadowRoot!.querySelector(`notification-journal-record[data-id="${id}"]`);
+  const toggle = () => card("code")!.shadowRoot!.querySelector<HTMLButtonElement>(".veil")!;
+  const message = () => card("code")!.shadowRoot!.querySelector(".message")!.textContent!.trim();
+  await vi.waitFor(() => expect(toggle().title).toBe("Show hidden text"));
+  expect(card("plain")!.shadowRoot!.querySelector(".veil")).toBeNull();
+  expect(message()).toBe("Code ••••");
+
+  toggle().click();
+  await vi.waitFor(() => expect(message()).toBe("Code 4711"));
+  expect(asked).toEqual([{ type: "notification_journal/get", record_id: "code", archived: false, reveal: true }]);
+  expect(toggle().title).toBe("Hide text");
+
+  toggle().click();
+  await vi.waitFor(() => expect(message()).toBe("Code ••••"));
+
+  toggle().click();
+  await vi.waitFor(() => expect(message()).toBe("Code 4711"));
+  send({ change: "updated", record: { ...masked, shown: "answered" } });
+  await vi.waitFor(() => expect(message()).toBe("Code ••••"));
+});
