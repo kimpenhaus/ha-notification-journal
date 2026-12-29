@@ -10,7 +10,7 @@ from pytest_homeassistant.common import MockConfigEntry
 from pytest_homeassistant.typing import WebSocketGenerator
 
 from custom_components.notification_journal import RuntimeData
-from custom_components.notification_journal.const import DEFAULT_OPTIONS, DOMAIN
+from custom_components.notification_journal.const import CONF_HIDDEN_TEXTS, DEFAULT_OPTIONS, DOMAIN
 from custom_components.notification_journal.failures import MOBILE_APP_LOGGER
 from custom_components.notification_journal.models import NotificationRecord, OriginKind, Status
 from custom_components.notification_journal.store import Query
@@ -39,8 +39,8 @@ def _phone(hass: HomeAssistant, name: str, *outcomes: str | Exception) -> list[d
     return received
 
 
-async def _setup(hass: HomeAssistant) -> RuntimeData:
-    entry = MockConfigEntry(domain=DOMAIN, options=DEFAULT_OPTIONS)
+async def _setup(hass: HomeAssistant, options: dict | None = None) -> RuntimeData:
+    entry = MockConfigEntry(domain=DOMAIN, options={**DEFAULT_OPTIONS, **(options or {})})
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
@@ -75,6 +75,21 @@ async def test_a_failed_notification_is_sent_again_by_hand(
     assert again.resent_from == failed.id
     assert again.origin.kind == OriginKind.USER
     assert anna == [data, data]
+
+
+async def test_the_error_of_sending_again_hides_secrets(
+    hass: HomeAssistant, hass_ws_client: WebSocketGenerator
+) -> None:
+    _phone(hass, "phone_anna", LOGGED, HomeAssistantError("No answer from hook-4711"))
+    runtime = await _setup(hass, {CONF_HIDDEN_TEXTS: ["hook-4711"]})
+    await hass.services.async_call("notify", "phone_anna", {"message": "Door open"}, blocking=True)
+    [failed] = await _records(hass, runtime)
+
+    result = await _resend(await hass_ws_client(hass), failed.id)
+    _, again = await _records(hass, runtime)
+
+    assert result["error"]["message"] == "No answer from ••••"
+    assert again.error == "No answer from hook-4711"
 
 
 async def test_only_the_failed_members_of_a_group_get_it_again(

@@ -6,12 +6,23 @@ The WebSocket commands the panel uses (`websocket_api.py`), and what automations
 
 Administrators see everything. Other users see what reached their person, also through a group, plus the bell and announcements, or nothing when the option says so (`scope_of`). They get only their own answers, and for notify records no `status_by` or `ended_by`, as the newer call may have reached others only.
 
+## Hidden texts
+
+`list`, `get` and `subscribe` mask the values in `secrets.yaml` and the texts of the options (`hidden.HiddenTexts`, `websocket_api._hide`); a record's `hidden` says whether it had any.
+
+- **Read once**, in `async_setup_entry`, as reading the file blocks, and kept in `hass.data`: a subscription outlives a reload. Open panels load their list again when a setup changed them.
+- **Revealed** texts come between two marks (`hidden.REVEALED`), so the panel knows which part to draw as a field.
+- **Addresses stay shown** when they only name a server (`hidden._is_server`), or the panel could not load the pictures there.
+- **`tag` and `action` stay** (`hidden.IDENTIFIERS`): the panel filters by the one and finds the answered button by the other. `source_ref` and the recipients stay as well.
+- **Links** are masked also in a revealed record, as they show other notifications.
+- **Events and the query action** use `event_data` and `serialize`, which mask nothing; the errors that sending returns are masked.
+
 ## Commands
 
 | Command | Returns |
 |---------|---------|
 | `notification_journal/list` | A page of records and the total, by the filters in `websocket_api.FILTERS`; `days: true` adds the days with their counts |
-| `notification_journal/get` | One record with its data, calls and `trace_path` |
+| `notification_journal/get` | One record with its data, calls and `trace_path`; `reveal: true` sends its hidden texts, marked |
 | `notification_journal/facets` | The origins for the origin filter |
 | `notification_journal/statistics` | The counts of a day, week, month or year ([Database](database.md#statistics)) |
 | `notification_journal/subscribe` | `added`, `updated`, `removed`, `reload`, and `archived` / `restored` for the caller's own windows |

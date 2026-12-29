@@ -33,6 +33,27 @@ How long the journal keeps what it recorded; see [How long it keeps them](privac
 
 *Users without administrator rights see* their own notifications and the bell (the default), or nothing: the panel is then for administrators only.
 
+## Hidden texts
+
+Codes and passwords the panel shows as •••• until someone clicks the dots; see [Hidden texts](using-the-panel.md#hidden-texts).
+
+| Option | Default | Does |
+|--------|---------|------|
+| *Hide the values in secrets.yaml* | on | Hides every value of your [`secrets.yaml`](https://www.home-assistant.io/docs/configuration/secrets/). Left out are values shorter than four characters, IP addresses, web addresses without a path, and what is part of Home Assistant's own address (*Settings → System → Network*), as pictures load from there. |
+| *Also hide* | none | Words of your own, such as `garage-7`, or [regular expressions](https://docs.python.org/3/library/re.html#regular-expression-syntax) for codes that change. |
+
+Both find whole words only: `4711` is not hidden in `47110`. A value or word is also found as a web address encodes it. *Also hide* ignores upper and lower case. With a group in parentheses, only the group is hidden:
+
+| *Also hide* | Turns | Into |
+|-------------|-------|------|
+| `\d{6}` | Your login code is 482913 | Your login code is •••• |
+| `code: (\S+)` | Guest code: blue-42 | Guest code: •••• |
+
+Keep expressions simple: one that repeats a repetition, such as `(\w+\s?)+:`, can take seconds on a long text and holds up Home Assistant.
+
+> [!NOTE]
+> After a change to `secrets.yaml`, reload the integration or restart Home Assistant.
+
 ## Sidebar
 
 | Option | Default | Does |

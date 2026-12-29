@@ -55,6 +55,18 @@
               "non_admin_visibility": "Administratoren sehen immer alles."
             }
           },
+          "hidden": {
+            "name": "Verborgene Texte",
+            "description": "Stehen im Panel als ••••, bis jemand, der die Benachrichtigung sehen darf, sie per Klick anzeigt. Am Versand ändert sich nichts, und die Datenbank behält den Text.",
+            "data": {
+              "hide_secrets": "Werte aus secrets.yaml verbergen",
+              "hidden_texts": "Außerdem verbergen"
+            },
+            "data_description": {
+              "hide_secrets": "Gelesen beim Start von Home Assistant und beim Speichern dieser Optionen. Werte mit weniger als vier Zeichen und reine Serveradressen bleiben sichtbar.",
+              "hidden_texts": "Ganze Wörter oder reguläre Ausdrücke; Groß- und Kleinschreibung ist egal. Mit einer Gruppe wird nur die Gruppe verborgen: Code: (\\d+)"
+            }
+          },
           "sidebar": {
             "name": "Seitenleiste",
             "data": {
@@ -70,6 +82,9 @@
           }
         }
       }
+    },
+    "error": {
+      "invalid_text": "„{text}“ ist kein gültiger regulärer Ausdruck: {error}"
     }
   },
   "selector": {

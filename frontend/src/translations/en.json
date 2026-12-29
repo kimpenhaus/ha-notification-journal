@@ -107,6 +107,8 @@
   "link_withdrawn_by": "Withdrawn by “{name}” at {time}",
   "jump_missing": "That notification is not in this list, for example because it is archived",
   "quoted": "“{text}”",
+  "show_hidden": "Show hidden text",
+  "hide_hidden": "Hide text",
   "show_details": "Details",
   "delivery": "Delivery",
   "tag": "Tag",

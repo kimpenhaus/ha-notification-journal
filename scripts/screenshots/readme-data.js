@@ -84,11 +84,15 @@
 
 [Open the energy dashboard](/energy)`,
   };
+  const hidden = {
+    ...base, ...family, id: "r41", time: at(0, 16, 32), source: "notify", channel: "notify.family", hidden: true,
+    title: "Guest access", message: "The front door opens with •••• until Sunday evening.", origin: automation("guest_access", "Guest access: new code"),
+  };
   // Context IDs as Home Assistant writes them (ULIDs), one per notification.
-  for (const [index, record] of [...records, formatted].entries()) record.context_id = `01KAQ${String(index + 1).padStart(2, "0")}M7X4V9B2D6F8H3J5K0N`;
+  for (const [index, record] of [...records, formatted, hidden].entries()) record.context_id = `01KAQ${String(index + 1).padStart(2, "0")}M7X4V9B2D6F8H3J5K0N`;
   window.MOCK = {
     records,
-    extra: { formatted },
+    extra: { formatted, hidden },
     facets: {
       channels: [
         { id: "notify.mobile_app_alex_phone", name: "notify.mobile_app_alex_phone" },

@@ -87,6 +87,8 @@ export interface NotificationRecord {
   status_time: string | null;
   status_by: Origin | null;
   answers: Answer[];
+  /** Whether it has texts the server masked, as secrets; `get` with `reveal` sends them. */
+  hidden?: boolean;
 }
 
 /** A notification another one links to. */

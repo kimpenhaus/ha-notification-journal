@@ -16,10 +16,13 @@ from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.typing import ConfigType
 from homeassistant.util import dt as dt_util
+from homeassistant.util.yaml import SECRET_YAML
 
 from .automations import async_register_services, event_data
 from .const import (
     CONF_EXCLUDED_CHANNELS,
+    CONF_HIDDEN_TEXTS,
+    CONF_HIDE_SECRETS,
     CONF_MAX_ENTRIES,
     CONF_NON_ADMIN_VISIBILITY,
     CONF_PANEL_ICON,
@@ -42,6 +45,7 @@ from .const import (
     Visibility,
 )
 from .failures import watch_failures
+from .hidden import HIDDEN_TEXTS, HiddenTexts, load_hidden_texts
 from .importer import async_import
 from .models import Answer
 from .panel import async_panel_title, async_register_frontend, async_register_panel, async_remove_panel
@@ -99,6 +103,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: NotificationJournalConfi
     """Set up the integration from its config entry."""
     options = {**DEFAULT_OPTIONS, **entry.options}
     title = options.get(CONF_PANEL_TITLE) or await async_panel_title(hass)
+    hidden_before = hass.data.get(HIDDEN_TEXTS)
+    hass.data[HIDDEN_TEXTS] = await hass.async_add_executor_job(_load_hidden_texts, hass, options)
     store = NotificationStore(hass.config.path(DATABASE_FILE))
     try:
         created = await store.async_open()
@@ -146,7 +152,19 @@ async def async_setup_entry(hass: HomeAssistant, entry: NotificationJournalConfi
         icon=options.get(CONF_PANEL_ICON),
     )
     entry.async_on_unload(lambda: async_remove_panel(hass))
+    if hidden_before not in (None, hass.data[HIDDEN_TEXTS]):
+        # Open panels still show what is hidden now.
+        async_dispatcher_send(hass, SIGNAL_CHANGED, "reload", "", None)
     return True
+
+
+def _load_hidden_texts(hass: HomeAssistant, options: dict[str, Any]) -> HiddenTexts:
+    """Read the texts the panel hides, from the options and `secrets.yaml`."""
+    own = [url for url in (hass.config.internal_url, hass.config.external_url) if url]
+    if hass.config.api is not None:
+        own.append(f"http://homeassistant.local:{hass.config.api.port}")
+    secrets_file = hass.config.path(SECRET_YAML) if options[CONF_HIDE_SECRETS] else None
+    return load_hidden_texts(options[CONF_HIDDEN_TEXTS], secrets_file, own)
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: NotificationJournalConfigEntry) -> bool:

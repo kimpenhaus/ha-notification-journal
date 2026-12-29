@@ -36,6 +36,8 @@ All carry:
 
 Both lists name every device in that state when the event fires, not only the latest one.
 
+Titles, messages and answers are as they were sent, also what the panel [hides](using-the-panel.md#hidden-texts).
+
 > [!NOTE]
 > Nothing is fired for what the first setup imports from the recorder; a notification sent while it imports fires as usual.
 

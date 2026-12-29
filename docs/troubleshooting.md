@@ -53,6 +53,14 @@ The journal follows a tag only on the Companion app's phones, and only where the
 
 The Companion app's own action sends to every phone, so the dialog lists the phones instead: pick them, or a notify group that sends to it, which shows them below it. See [Groups](sending-again.md#groups).
 
+## A part of a text shows as ••••
+
+It is a value in your `secrets.yaml` or matches one of the texts under *Also hide*. A click on the dots shows it. When a common word is hidden, because it is also a user name in `secrets.yaml` for example, turn off *Hide the values in secrets.yaml* and name the texts to hide yourself; see [Hidden texts](configuration.md#hidden-texts).
+
+## A picture shows only once the hidden text is shown
+
+Its address holds a hidden text, such as the password of a camera. See [Hidden texts](using-the-panel.md#hidden-texts).
+
 ## The origin shows as unknown
 
 What the first setup imports from the recorder shows as unknown when an integration sent it; see [Import from the recorder](how-it-records.md#import-from-the-recorder).
