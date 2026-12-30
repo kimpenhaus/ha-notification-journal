@@ -3,4 +3,4 @@ mypy==2.5.0
 pytest-cov==7.1.0
 pytest-homeassistant[bluetooth]==2026.12.4
 ruff==0.17.8
-types-PyYAML==6.0.12.20261229
+types-PyYAML==6.0.12.20261230
