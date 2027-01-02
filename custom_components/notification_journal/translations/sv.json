@@ -122,6 +122,50 @@
       "message": "Aviseringsjournalen är inte konfigurerad."
     }
   },
+  "issues": {
+    "damaged_database": {
+      "title": "Journalens databas var skadad",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Journalens databas var skadad",
+            "description": "Aviseringsjournalen kunde inte längre läsa sin databas och skapade en ny. Den skadade filen heter nu `{file}` och ligger bredvid `configuration.yaml`.\n\nDen nya journalen innehåller det som Recorder i Home Assistant fortfarande hade. Äldre aviseringar, det som var arkiverat och den tidigare statistiken saknas.\n\nDen skadade filen tas bort efter den tid som är inställd under *Spara i*.\n\nNär du bekräftar stängs det här meddelandet."
+          }
+        }
+      }
+    },
+    "rebuilt_database": {
+      "title": "Journalens databas var skadad och har byggts upp igen",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Journalens databas var skadad och har byggts upp igen",
+            "description": "Aviseringsjournalens databas var skadad. Journalen byggde upp den igen med aviseringarna, arkivet och statistiken, i den mån de fortfarande gick att läsa.\n\nDen skadade filen heter nu `{file}` och ligger bredvid `configuration.yaml`. Den tas bort efter den tid som är inställd under *Spara i*.\n\nKontrollera disken eller SD-kortet om det händer igen.\n\nNär du bekräftar stängs det här meddelandet."
+          }
+        }
+      }
+    },
+    "unusable_database": {
+      "title": "Journalen kan inte använda sin databas",
+      "description": "Aviseringsjournalen startar inte och registrerar därför ingenting:\n\n`{error}`\n\nFilen lämnades som den var. Ett annat program kanske låser den, disken kan vara full eller trasig, eller så får Home Assistant inte skriva till filen. Oftast försöker Home Assistant igen av sig självt; om journalen inte kommer tillbaka, ladda om integrationen när orsaken är åtgärdad.\n\nDet här meddelandet försvinner när journalen startar."
+    },
+    "newer_database": {
+      "title": "Journalens databas kommer från en nyare version",
+      "description": "Aviseringsjournalen startar inte och registrerar därför ingenting:\n\n`{error}`\n\nInstallera den version av Aviseringsjournalen som du hade tidigare, eller en nyare. Filen lämnades som den var.\n\nDet här meddelandet försvinner när journalen startar."
+    },
+    "missing_traces": {
+      "title": "Journalen kan inte längre läsa spårningarna",
+      "description": "Home Assistant {version} har ändrat hur spårningar av automationer och skript sparas. Aviseringsjournalen registrerar fortfarande aviseringar, men för vissa aviseringar kan automationen eller skriptet saknas som ursprung, och vissa misslyckade kan visas som skickade.\n\nUppdatera Aviseringsjournalen. Om det här meddelandet finns kvar, rapportera det på GitHub och bifoga integrationens diagnostikdata; någon kanske redan har gjort det."
+    },
+    "missing_notify_services": {
+      "title": "Journalen kan inte längre läsa notify-grupperna och telefonerna",
+      "description": "Home Assistant {version} har ändrat hur notify-åtgärderna sparas. Aviseringsjournalen registrerar fortfarande aviseringar, men medlemmarna i notify-grupper och personerna bakom telefonerna kan saknas, och de personerna kanske inte ser aviseringen i sin journal.\n\nUppdatera Aviseringsjournalen. Om det här meddelandet finns kvar, rapportera det på GitHub och bifoga integrationens diagnostikdata; någon kanske redan har gjort det."
+    },
+    "missing_push_errors": {
+      "title": "Journalen kan inte längre skilja obekräftade pushaviseringar från misslyckade",
+      "description": "Home Assistant {version} har ändrat texten i det fel som Companion-appen ger när dess pushserver inte svarar i tid. Aviseringsjournalen registrerar fortfarande aviseringar, men visar sådana aviseringar som misslyckade i stället för obekräftade.\n\nUppdatera Aviseringsjournalen. Om det här meddelandet finns kvar, rapportera det på GitHub och bifoga integrationens diagnostikdata; någon kanske redan har gjort det."
+    }
+  },
   "services": {
     "query": {
       "name": "Hämta",
