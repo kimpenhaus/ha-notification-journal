@@ -65,6 +65,25 @@ Its address holds a hidden text, such as the password of a camera. See [Hidden t
 
 What the first setup imports from the recorder shows as unknown when an integration sent it; see [Import from the recorder](how-it-records.md#import-from-the-recorder).
 
+## Home Assistant reports that the journal's database was damaged
+
+A power cut or a failing disk or SD card can damage the database. The journal checks it at every start; when it is damaged, it starts a new one and reports it under *Settings → System → Repairs*:
+
+| What | Where it is now |
+|------|-----------------|
+| **The damaged file** | Next to `configuration.yaml`, as `notification_journal.db.damaged-` with the date and time. It is deleted after the time under *Keep for*, and you can delete it earlier. |
+| **The latest notifications** | In the new journal, as far as the recorder still holds them; see [Import from the recorder](how-it-records.md#import-from-the-recorder). |
+| **Older notifications, the archive and the earlier statistics** | Missing in the new journal. A Home Assistant backup from before the damage still has them. |
+
+The journal looks for damage only when it starts. When the log says *Could not store a notification* with *malformed*, restart Home Assistant or reload the integration. When the message comes back after that, restore `notification_journal.db` from a backup.
+
+> [!TIP]
+> When it happens again, check the disk or SD card.
+
+## The integration does not start: the database cannot be used
+
+Another program locks `notification_journal.db`, the disk is full or cannot be read, or Home Assistant may not write the file. The journal leaves the file as it is, and mostly Home Assistant tries again by itself. Close the other program, free some space or correct the permissions; if the journal does not come back, reload the integration.
+
 ## The panel is not in the sidebar
 
 The option *Show in the sidebar* may be off; the panel stays reachable under `/notification-journal`. For users without administrator rights, *Access* may be set to nothing. See [Configuration](configuration.md).

@@ -282,7 +282,7 @@ The examples assume the media players `media_player.kitchen` and `media_player.l
 
 ## Import from the recorder
 
-On first setup it imports what Home Assistant's [recorder](https://www.home-assistant.io/integrations/recorder/) still holds (10 days by default): notify calls, spoken announcements, Telegram messages and the answers to buttons.
+On first setup it imports what Home Assistant's [recorder](https://www.home-assistant.io/integrations/recorder/) still holds (10 days by default): notify calls, spoken announcements, Telegram messages and the answers to buttons. It does so again when it had to replace a [damaged database](troubleshooting.md#home-assistant-reports-that-the-journals-database-was-damaged).
 
 > [!NOTE]
 > The automation or script that sent them comes from the recorded context. A notification an integration sent shows as unknown, and the bell's notifications from before are not in the recorder.

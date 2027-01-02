@@ -122,6 +122,19 @@
       "message": "Notification Journal is not set up."
     }
   },
+  "issues": {
+    "damaged_database": {
+      "title": "The journal's database was damaged",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "The journal's database was damaged",
+            "description": "Notification Journal could not read its database any more and started a new one. The damaged file is now `{file}`, next to `configuration.yaml`.\n\nThe new journal holds what Home Assistant's recorder still had. Older notifications, what was archived and the earlier statistics are missing.\n\nThe damaged file is deleted after the time set under *Keep for*.\n\nConfirming closes this message."
+          }
+        }
+      }
+    }
+  },
   "services": {
     "query": {
       "name": "Query",

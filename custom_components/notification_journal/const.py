@@ -6,6 +6,7 @@ from typing import Final
 DOMAIN: Final = "notification_journal"
 TITLE: Final = "Notification Journal"
 DATABASE_FILE: Final = "notification_journal.db"
+ISSUE_DAMAGED_DATABASE: Final = "damaged_database"
 SIGNAL_CHANGED: Final = "notification_journal_changed"
 SIGNAL_ARCHIVED: Final = "notification_journal_archived"
 """A user archived notifications or restored them: the user, the IDs, and whether they are archived now."""
