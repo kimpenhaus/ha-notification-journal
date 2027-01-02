@@ -12,7 +12,7 @@ import sqlite3
 import threading
 import time
 from collections import Counter, defaultdict
-from collections.abc import AsyncIterator, Callable, Collection, Iterator
+from collections.abc import AsyncIterator, Callable, Collection, Iterable, Iterator
 from concurrent.futures import Future, ThreadPoolExecutor, wait
 from contextlib import asynccontextmanager, closing, contextmanager, suppress
 from contextvars import ContextVar
@@ -321,6 +321,8 @@ DAMAGED_TIME = "%Y%m%d-%H%M%S"
 REBUILT_SUFFIX = ".rebuilt"
 """The suffix of the database rebuilt from a damaged one until it takes its place."""
 DAMAGED = {sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB}
+READ_ERRORS = (sqlite3.DatabaseError, MemoryError)
+"""What reading a damaged database may raise; `_failed_with` tells them apart."""
 UNAVAILABLE = {
     sqlite3.SQLITE_BUSY,
     sqlite3.SQLITE_CANTOPEN,
@@ -348,9 +350,13 @@ def _user_version(connection: sqlite3.Connection) -> int:
     return int(connection.execute("PRAGMA user_version").fetchone()[0])
 
 
-def _failed_with(error: sqlite3.Error, codes: set[int]) -> bool:
+def _failed_with(error: Exception, codes: set[int]) -> bool:
     """Return whether SQLite reported one of these primary result codes; Python's own errors carry none."""
-    return getattr(error, "sqlite_errorcode", 0) & 0xFF in codes
+    code = getattr(error, "sqlite_errorcode", 0)
+    if code == sqlite3.SQLITE_IOERR_SHORT_READ or isinstance(error, MemoryError):
+        # The file ends within a page, or the damaged length of a row is too much for SQLite.
+        code = sqlite3.SQLITE_CORRUPT
+    return code & 0xFF in codes
 
 
 @contextmanager
@@ -438,34 +444,36 @@ def _decoded(value: Any) -> Any:
 
 def _rebuild(path: str, rebuilt: Path) -> bool:
     """Copy the tables of a damaged database into a new one and build every index and the search index from them, as
-    SQLite can neither drop nor rebuild an index with a damaged page; return whether the notifications could be read.
+    SQLite can neither drop nor rebuild an index with a damaged page; return whether any notification could be read,
+    or there was none.
 
-    What is damaged in the other tables is left out. Works with every schema version, so a migration can follow. Not
+    What is damaged in the tables is left out. Works with every schema version, so a migration can follow. Not
     with `ATTACH`: a connection that read a damaged page may refuse to write, also to another database.
     """
     done = False
     try:
         with closing(sqlite3.connect(path)) as damaged, closing(sqlite3.connect(rebuilt)) as new:
-            objects = damaged.execute(
-                """SELECT type, name, sql FROM sqlite_master
-                   WHERE sql IS NOT NULL AND name NOT GLOB 'sqlite_*' AND name NOT GLOB 'notifications_fts_*'"""
-            ).fetchall()
-            tables = {name: sql for kind, name, sql in objects if kind == "table"}
+            # Without it, SQLite refuses a file cut short as a whole.
+            damaged.execute("PRAGMA writable_schema = ON")
+            version = _user_version(damaged)
+            objects = _schema_of(damaged, version)
+            tables = [table for kind, table, _ in objects if kind == "table"]
             damaged.text_factory = _Text
             # A journal file would be left by a crash.
             new.execute("PRAGMA journal_mode = MEMORY")
             new.execute("BEGIN")
-            for sql in tables.values():
-                new.execute(sql)
-            if _copy_tables(damaged, new, tables.keys()):
+            for kind, _, sql in objects:
+                if kind == "table":
+                    new.execute(sql)
+            if _copy_tables(damaged, new, tables):
                 for kind, _, sql in objects:
                     if kind != "table":
                         new.execute(sql)
-                new.execute(f"PRAGMA user_version = {_user_version(damaged)}")
+                new.execute(f"PRAGMA user_version = {version}")
                 new.commit()
                 done = True
-    except (sqlite3.Error, UnicodeDecodeError) as error:
-        if isinstance(error, sqlite3.Error) and _failed_with(error, UNAVAILABLE):
+    except (sqlite3.Error, MemoryError, UnicodeDecodeError) as error:
+        if _failed_with(error, UNAVAILABLE):
             raise
         # Not the error itself, which may quote a notification.
         _LOGGER.debug("The notifications of %s cannot be read either (%s)", path, type(error).__name__)
@@ -475,21 +483,37 @@ def _rebuild(path: str, rebuilt: Path) -> bool:
     return done
 
 
+def _schema_of(damaged: sqlite3.Connection, version: int) -> list[tuple[str, str, str]]:
+    """Return the type, table and statement of each object of the journal in this schema version: of the current one
+    from `SCHEMA`, as the damaged database may hold damaged names."""
+    query = """SELECT type, tbl_name, sql FROM sqlite_master
+               WHERE sql IS NOT NULL AND name NOT GLOB 'sqlite_*' AND name NOT GLOB 'notifications_fts_*'"""
+    with closing(sqlite3.connect(":memory:")) as new:
+        new.executescript(SCHEMA)
+        objects = new.execute(query).fetchall()
+    if version == SCHEMA_VERSION:
+        return objects
+    tables = {table for _, table, _ in objects}
+    return [row for row in damaged.execute(query) if row[1] in tables]
+
+
 def _copy_tables(damaged: sqlite3.Connection, new: sqlite3.Connection, tables: Collection[str]) -> bool:
-    """Copy the rows of all tables; return whether any notification could be read, or there was none. Raise where
-    reading the notifications fails, while of the other tables what can be read is enough."""
-    copied, expected = _copy_rows(damaged, new, "notifications"), _indexed(damaged)
-    if copied < expected:
-        _LOGGER.warning("Could read %s of %s notifications", copied, expected)
-    if expected and not copied:
+    """Copy what can be read of all tables; return whether any notification could be, or there was none."""
+    known = _indexed(damaged)
+    copied = _copy_rows(new, "notifications", _notifications(damaged, known))
+    if copied < len(known):
+        _LOGGER.warning("Could read %s of %s notifications", copied, len(known))
+    if known and not copied:
         return False
     for table in tables:
         # Copying the notifications fills these.
         if table not in ("notifications", "notification_users", "notifications_fts"):
             try:
-                _copy_rows(damaged, new, table)
-            except sqlite3.DatabaseError as error:
-                if not _failed_with(error, DAMAGED):
+                # Not through the indexes, which may be damaged.
+                _copy_rows(new, table, damaged.execute(f"SELECT * FROM {table} NOT INDEXED ORDER BY 1"))
+            except READ_ERRORS as error:
+                # Also where a damaged schema lost the table or a column.
+                if _failed_with(error, UNAVAILABLE):
                     raise
                 _LOGGER.warning("Could not read all of the table %s", table)
     for table in ("notification_users", "notification_archive"):
@@ -499,30 +523,66 @@ def _copy_tables(damaged: sqlite3.Connection, new: sqlite3.Connection, tables: C
     return True
 
 
-def _indexed(damaged: sqlite3.Connection) -> int:
-    """Return how many notifications there have to be by what the indexes hold: a page lost from the table may leave
-    no other trace."""
-    counts = [0]
-    for index in ("notifications INDEXED BY notifications_time", "notifications_fts_docsize"):
-        with suppress(sqlite3.DatabaseError):
-            counts.append(damaged.execute(f"SELECT count(*) FROM {index}").fetchone()[0])
-    return max(counts)
+def _indexed(damaged: sqlite3.Connection) -> set[int]:
+    """Return the rowids of the notifications by what the indexes hold: a page lost from the table may leave no other
+    trace."""
+    rowids: set[int] = set()
+    for query in (
+        "SELECT rowid FROM notifications INDEXED BY notifications_time",
+        "SELECT id FROM notifications_fts_docsize",
+    ):
+        try:
+            rowids.update(rowid for (rowid,) in damaged.execute(query))
+        except READ_ERRORS as error:
+            # An index may be damaged, or missing in an old version.
+            if _failed_with(error, UNAVAILABLE):
+                raise
+    return rowids
 
 
-def _copy_rows(damaged: sqlite3.Connection, new: sqlite3.Connection, table: str) -> int:
-    """Copy the rows of a table, a notification with its users and into the search index; leave out those the panel
-    could not read, and return how many were copied."""
-    copied = left_out = 0
-    # Someone may have added a table of their own.
-    quoted = '"' + table.replace('"', '""') + '"'
+def _notifications(damaged: sqlite3.Connection, known: set[int]) -> Iterator[tuple[Any, ...]]:
+    """Read the notifications, those behind a damaged page one by one by the known rowids and those a scan from the
+    end finds; add the rowids found to the known ones. Raise where there is nothing to read them by."""
     # Not through the indexes, which may be damaged.
-    rows = damaged.execute(f"SELECT * FROM {quoted} NOT INDEXED ORDER BY 1")
-    # A damaged unique index may have let a row in twice.
-    insert = f"INSERT OR IGNORE INTO {quoted} VALUES ({_marks(rows.description)})"
+    select = "SELECT * FROM notifications NOT INDEXED"
+    found: set[int] = set()
+    try:
+        for row in damaged.execute(f"{select} ORDER BY rowid"):
+            found.add(row[0])
+            yield row
+    except READ_ERRORS as error:
+        if not _failed_with(error, DAMAGED):
+            raise
+        # The indexes may be damaged too, and not know how many are missing.
+        _LOGGER.warning("Could not read all of the table notifications")
+        # Only the rowids: rows inserted in falling order take nearly twice the space.
+        backwards = "SELECT rowid FROM notifications NOT INDEXED ORDER BY rowid DESC"
+        known.update(rowid for (rowid,) in _until_damage(damaged, backwards))
+        for rowid in sorted(known - found):
+            yield from _until_damage(damaged, f"{select} WHERE rowid = {rowid}")
+        if not (known or found):
+            raise
+    known |= found
+
+
+def _until_damage(damaged: sqlite3.Connection, query: str) -> Iterator[tuple[Any, ...]]:
+    try:
+        yield from damaged.execute(query)
+    except READ_ERRORS as error:
+        if not _failed_with(error, DAMAGED):
+            raise
+
+
+def _copy_rows(new: sqlite3.Connection, table: str, rows: Iterable[tuple[Any, ...]]) -> int:
+    """Copy rows of a table, a notification with its users and into the search index; leave out those the panel could
+    not read, and return how many were copied."""
+    copied = left_out = 0
     for row in rows:
         added = 0
         try:
             values = [_decoded(value) for value in row]
+            # A damaged unique index may have let a row in twice.
+            insert = f"INSERT OR IGNORE INTO {table} VALUES ({_marks(values)})"
             added = new.execute(insert, values).rowcount
             if added and table == "notifications":
                 values += ADDED_COLUMNS[len(row) - FIRST_COLUMNS :]
