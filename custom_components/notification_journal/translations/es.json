@@ -122,6 +122,50 @@
       "message": "El Diario de Notificaciones no está configurado."
     }
   },
+  "issues": {
+    "damaged_database": {
+      "title": "La base de datos del diario estaba dañada",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "La base de datos del diario estaba dañada",
+            "description": "El Diario de Notificaciones ya no podía leer su base de datos y creó una nueva. El archivo dañado se llama ahora `{file}` y está junto a `configuration.yaml`.\n\nEl nuevo diario contiene lo que el Recorder de Home Assistant aún conservaba. Faltan las notificaciones más antiguas, lo archivado y las estadísticas anteriores.\n\nEl archivo dañado se elimina una vez transcurrido el tiempo indicado en *Conservar durante*.\n\nAl confirmar, se cierra este mensaje."
+          }
+        }
+      }
+    },
+    "rebuilt_database": {
+      "title": "La base de datos del diario estaba dañada y se reconstruyó",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "La base de datos del diario estaba dañada y se reconstruyó",
+            "description": "La base de datos del Diario de Notificaciones estaba dañada. El diario la reconstruyó con sus notificaciones, incluidas las archivadas, y las estadísticas, en la medida en que aún se podían leer.\n\nEl archivo dañado se llama ahora `{file}` y está junto a `configuration.yaml`. Se elimina una vez transcurrido el tiempo indicado en *Conservar durante*.\n\nSi vuelve a ocurrir, comprueba el disco o la tarjeta SD.\n\nAl confirmar, se cierra este mensaje."
+          }
+        }
+      }
+    },
+    "unusable_database": {
+      "title": "El diario no puede usar su base de datos",
+      "description": "El Diario de Notificaciones no se inicia, por lo que no registra nada:\n\n`{error}`\n\nEl archivo se dejó como estaba. Puede que otro programa lo bloquee, que el disco esté lleno o defectuoso, o que Home Assistant no tenga permiso para escribir en el archivo. Normalmente, Home Assistant lo vuelve a intentar por sí solo; si el diario no vuelve a funcionar, recarga la integración una vez resuelta la causa.\n\nEste mensaje desaparecerá en cuanto el diario se inicie."
+    },
+    "newer_database": {
+      "title": "La base de datos del diario es de una versión más reciente",
+      "description": "El Diario de Notificaciones no se inicia, por lo que no registra nada:\n\n`{error}`\n\nInstala la versión del Diario de Notificaciones que tenías antes, o una más reciente. El archivo se dejó como estaba.\n\nEste mensaje desaparecerá en cuanto el diario se inicie."
+    },
+    "missing_traces": {
+      "title": "El diario ya no puede leer las trazas",
+      "description": "Home Assistant {version} cambió la forma en que guarda las trazas de las automatizaciones y los scripts. El Diario de Notificaciones sigue registrando, pero en algunas notificaciones puede faltar la automatización o el script como origen, y algunas fallidas pueden aparecer como enviadas.\n\nActualiza el Diario de Notificaciones. Si este mensaje no desaparece, informa del problema en GitHub y adjunta los diagnósticos de la integración; puede que alguien ya lo haya hecho."
+    },
+    "missing_notify_services": {
+      "title": "El diario ya no puede leer los grupos notify ni los teléfonos",
+      "description": "Home Assistant {version} cambió la forma en que guarda sus acciones notify. El Diario de Notificaciones sigue registrando, pero pueden faltar los miembros de los grupos notify y las personas a las que pertenecen los teléfonos, y es posible que esas personas no vean la notificación en su diario.\n\nActualiza el Diario de Notificaciones. Si este mensaje no desaparece, informa del problema en GitHub y adjunta los diagnósticos de la integración; puede que alguien ya lo haya hecho."
+    },
+    "missing_push_errors": {
+      "title": "El diario ya no distingue los envíos push sin confirmar de los fallidos",
+      "description": "Home Assistant {version} cambió el texto del error que muestra la aplicación Companion cuando su servidor push no responde a tiempo. El Diario de Notificaciones sigue registrando, pero muestra esas notificaciones como fallidas en lugar de no confirmadas.\n\nActualiza el Diario de Notificaciones. Si este mensaje no desaparece, informa del problema en GitHub y adjunta los diagnósticos de la integración; puede que alguien ya lo haya hecho."
+    }
+  },
   "services": {
     "query": {
       "name": "Consultar",

@@ -122,6 +122,50 @@
       "message": "O Diário de Notificações não está configurado."
     }
   },
+  "issues": {
+    "damaged_database": {
+      "title": "O banco de dados do diário estava danificado",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "O banco de dados do diário estava danificado",
+            "description": "O Diário de Notificações não conseguia mais ler seu banco de dados e criou um novo. O arquivo danificado agora se chama `{file}` e está ao lado de `configuration.yaml`.\n\nO novo diário contém o que o Recorder do Home Assistant ainda tinha. Faltam as notificações mais antigas, o que estava arquivado e as estatísticas anteriores.\n\nO arquivo danificado é excluído após o tempo definido em *Manter por*.\n\nConfirmar fecha esta mensagem."
+          }
+        }
+      }
+    },
+    "rebuilt_database": {
+      "title": "O banco de dados do diário estava danificado e foi reconstruído",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "O banco de dados do diário estava danificado e foi reconstruído",
+            "description": "O banco de dados do Diário de Notificações estava danificado. O diário o reconstruiu com suas notificações, as notificações arquivadas e as estatísticas, na medida em que ainda podiam ser lidas.\n\nO arquivo danificado agora se chama `{file}` e está ao lado de `configuration.yaml`. Ele é excluído após o tempo definido em *Manter por*.\n\nSe isso acontecer de novo, verifique o disco ou o cartão SD.\n\nConfirmar fecha esta mensagem."
+          }
+        }
+      }
+    },
+    "unusable_database": {
+      "title": "O diário não consegue usar seu banco de dados",
+      "description": "O Diário de Notificações não inicia e, por isso, não registra nada:\n\n`{error}`\n\nO arquivo foi deixado como estava. Outro programa pode estar bloqueando o arquivo, o disco pode estar cheio ou com defeito, ou o Home Assistant não tem permissão para gravar no arquivo. Normalmente, o Home Assistant tenta de novo sozinho; se o diário não voltar, recarregue a integração depois de resolver a causa.\n\nEsta mensagem desaparece assim que o diário iniciar."
+    },
+    "newer_database": {
+      "title": "O banco de dados do diário é de uma versão mais recente",
+      "description": "O Diário de Notificações não inicia e, por isso, não registra nada:\n\n`{error}`\n\nInstale a versão do Diário de Notificações que você tinha antes, ou uma mais recente. O arquivo foi deixado como estava.\n\nEsta mensagem desaparece assim que o diário iniciar."
+    },
+    "missing_traces": {
+      "title": "O diário não consegue mais ler os rastreamentos",
+      "description": "O Home Assistant {version} mudou a forma como guarda os rastreamentos de automações e scripts. O Diário de Notificações continua registrando, mas em algumas notificações pode faltar a automação ou o script como origem, e algumas que falharam podem aparecer como enviadas.\n\nAtualize o Diário de Notificações. Se esta mensagem continuar, relate o problema no GitHub e anexe os diagnósticos da integração; talvez alguém já tenha feito isso."
+    },
+    "missing_notify_services": {
+      "title": "O diário não consegue mais ler os grupos notify nem os telefones",
+      "description": "O Home Assistant {version} mudou a forma como guarda suas ações notify. O Diário de Notificações continua registrando, mas podem faltar os membros dos grupos notify e as pessoas a quem pertencem os telefones, e essas pessoas podem não ver a notificação em seu diário.\n\nAtualize o Diário de Notificações. Se esta mensagem continuar, relate o problema no GitHub e anexe os diagnósticos da integração; talvez alguém já tenha feito isso."
+    },
+    "missing_push_errors": {
+      "title": "O diário não distingue mais os envios push não confirmados dos que falharam",
+      "description": "O Home Assistant {version} mudou o texto do erro que o aplicativo Companion retorna quando seu servidor push não responde a tempo. O Diário de Notificações continua registrando, mas mostra essas notificações como “Falhou” em vez de “Não confirmado”.\n\nAtualize o Diário de Notificações. Se esta mensagem continuar, relate o problema no GitHub e anexe os diagnósticos da integração; talvez alguém já tenha feito isso."
+    }
+  },
   "services": {
     "query": {
       "name": "Consultar",

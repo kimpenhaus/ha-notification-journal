@@ -122,6 +122,50 @@
       "message": "Dziennik powiadomień nie jest skonfigurowany."
     }
   },
+  "issues": {
+    "damaged_database": {
+      "title": "Baza danych dziennika była uszkodzona",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Baza danych dziennika była uszkodzona",
+            "description": "Dziennik powiadomień nie mógł już odczytać swojej bazy danych i utworzył nową. Uszkodzony plik nosi teraz nazwę `{file}` i znajduje się obok `configuration.yaml`.\n\nNowy dziennik zawiera to, co miał jeszcze Recorder w Home Assistant. Brakuje starszych powiadomień, zarchiwizowanych wpisów i wcześniejszych statystyk.\n\nUszkodzony plik zostanie usunięty po czasie ustawionym w opcji *Przechowuj przez*.\n\nPotwierdzenie zamyka ten komunikat."
+          }
+        }
+      }
+    },
+    "rebuilt_database": {
+      "title": "Baza danych dziennika była uszkodzona i została odbudowana",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Baza danych dziennika była uszkodzona i została odbudowana",
+            "description": "Baza danych Dziennika powiadomień była uszkodzona. Dziennik odbudował ją wraz z powiadomieniami, archiwum i statystykami, na ile dało się je jeszcze odczytać.\n\nUszkodzony plik nosi teraz nazwę `{file}` i znajduje się obok `configuration.yaml`. Zostanie usunięty po czasie ustawionym w opcji *Przechowuj przez*.\n\nJeśli to się powtórzy, sprawdź dysk lub kartę SD.\n\nPotwierdzenie zamyka ten komunikat."
+          }
+        }
+      }
+    },
+    "unusable_database": {
+      "title": "Dziennik nie może korzystać ze swojej bazy danych",
+      "description": "Dziennik powiadomień nie uruchamia się, więc niczego nie rejestruje:\n\n`{error}`\n\nPlik pozostał bez zmian. Być może blokuje go inny program, dysk jest pełny lub uszkodzony albo Home Assistant nie ma uprawnień do zapisu pliku. Zwykle Home Assistant sam ponawia próbę; jeśli dziennik nie wróci, wczytaj integrację ponownie po usunięciu przyczyny.\n\nTen komunikat zniknie, gdy dziennik się uruchomi."
+    },
+    "newer_database": {
+      "title": "Baza danych dziennika pochodzi z nowszej wersji",
+      "description": "Dziennik powiadomień nie uruchamia się, więc niczego nie rejestruje:\n\n`{error}`\n\nZainstaluj poprzednio używaną wersję Dziennika powiadomień lub nowszą. Plik pozostał bez zmian.\n\nTen komunikat zniknie, gdy dziennik się uruchomi."
+    },
+    "missing_traces": {
+      "title": "Dziennik nie może już odczytać śladów",
+      "description": "Home Assistant {version} zmienił sposób przechowywania śladów automatyzacji i skryptów. Dziennik powiadomień nadal rejestruje powiadomienia, ale przy niektórych powiadomieniach może brakować automatyzacji lub skryptu jako pochodzenia, a niektóre nieudane mogą być widoczne jako wysłane.\n\nZaktualizuj Dziennik powiadomień. Jeśli ten komunikat nie zniknie, zgłoś to na GitHubie i dołącz diagnostykę integracji; być może ktoś już to zrobił."
+    },
+    "missing_notify_services": {
+      "title": "Dziennik nie może już odczytać grup notify ani telefonów",
+      "description": "Home Assistant {version} zmienił sposób przechowywania swoich akcji notify. Dziennik powiadomień nadal rejestruje powiadomienia, ale może brakować członków grup notify i osób, do których należą telefony, a osoby te mogą nie widzieć powiadomienia w swoim dzienniku.\n\nZaktualizuj Dziennik powiadomień. Jeśli ten komunikat nie zniknie, zgłoś to na GitHubie i dołącz diagnostykę integracji; być może ktoś już to zrobił."
+    },
+    "missing_push_errors": {
+      "title": "Dziennik nie odróżnia już niepotwierdzonych powiadomień push od nieudanych",
+      "description": "Home Assistant {version} zmienił treść błędu, który aplikacja Companion zgłasza, gdy jej serwer push nie odpowiada na czas. Dziennik powiadomień nadal rejestruje powiadomienia, ale pokazuje takie powiadomienia jako nieudane, a nie jako niepotwierdzone.\n\nZaktualizuj Dziennik powiadomień. Jeśli ten komunikat nie zniknie, zgłoś to na GitHubie i dołącz diagnostykę integracji; być może ktoś już to zrobił."
+    }
+  },
   "services": {
     "query": {
       "name": "Zapytanie",

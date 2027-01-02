@@ -122,6 +122,50 @@
       "message": "Het Meldingenlogboek is niet ingesteld."
     }
   },
+  "issues": {
+    "damaged_database": {
+      "title": "De database van het logboek was beschadigd",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "De database van het logboek was beschadigd",
+            "description": "Het Meldingenlogboek kon zijn database niet meer lezen en heeft een nieuwe aangemaakt. Het beschadigde bestand heet nu `{file}` en staat naast `configuration.yaml`.\n\nHet nieuwe logboek bevat wat de Recorder van Home Assistant nog had. Oudere meldingen, wat was gearchiveerd en de eerdere statistieken ontbreken.\n\nHet beschadigde bestand wordt verwijderd na de tijd die is ingesteld onder *Bewaren gedurende*.\n\nBevestigen sluit dit bericht."
+          }
+        }
+      }
+    },
+    "rebuilt_database": {
+      "title": "De database van het logboek was beschadigd en is opnieuw opgebouwd",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "De database van het logboek was beschadigd en is opnieuw opgebouwd",
+            "description": "De database van het Meldingenlogboek was beschadigd. Het logboek heeft hem opnieuw opgebouwd met de meldingen, het archief en de statistieken, voor zover die nog leesbaar waren.\n\nHet beschadigde bestand heet nu `{file}` en staat naast `configuration.yaml`. Het wordt verwijderd na de tijd die is ingesteld onder *Bewaren gedurende*.\n\nControleer de schijf of SD-kaart als dit opnieuw gebeurt.\n\nBevestigen sluit dit bericht."
+          }
+        }
+      }
+    },
+    "unusable_database": {
+      "title": "Het logboek kan zijn database niet gebruiken",
+      "description": "Het Meldingenlogboek start niet en legt daarom niets vast:\n\n`{error}`\n\nHet bestand is ongewijzigd gelaten. Misschien vergrendelt een ander programma het, is de schijf vol of defect, of mag Home Assistant niet naar het bestand schrijven. Meestal probeert Home Assistant het vanzelf opnieuw; komt het logboek niet terug, herlaad dan de integratie zodra de oorzaak is verholpen.\n\nDit bericht verdwijnt zodra het logboek start."
+    },
+    "newer_database": {
+      "title": "De database van het logboek is van een nieuwere versie",
+      "description": "Het Meldingenlogboek start niet en legt daarom niets vast:\n\n`{error}`\n\nInstalleer de versie van het Meldingenlogboek die je eerder had, of een nieuwere. Het bestand is ongewijzigd gelaten.\n\nDit bericht verdwijnt zodra het logboek start."
+    },
+    "missing_traces": {
+      "title": "Het logboek kan de traces niet meer lezen",
+      "description": "Home Assistant {version} bewaart de traces van automatiseringen en scripts anders dan voorheen. Het Meldingenlogboek legt nog steeds meldingen vast, maar bij sommige meldingen kan de automatisering of het script als oorsprong ontbreken, en sommige mislukte meldingen kunnen als verzonden worden weergegeven.\n\nWerk het Meldingenlogboek bij. Blijft dit bericht staan, meld het dan op GitHub en voeg de diagnostieken van de integratie toe; misschien heeft iemand dat al gedaan."
+    },
+    "missing_notify_services": {
+      "title": "Het logboek kan de notify-groepen en telefoons niet meer lezen",
+      "description": "Home Assistant {version} bewaart zijn notify-acties anders dan voorheen. Het Meldingenlogboek legt nog steeds meldingen vast, maar de leden van notify-groepen en de personen achter de telefoons kunnen ontbreken, en deze personen zien de melding dan mogelijk niet in hun logboek.\n\nWerk het Meldingenlogboek bij. Blijft dit bericht staan, meld het dan op GitHub en voeg de diagnostieken van de integratie toe; misschien heeft iemand dat al gedaan."
+    },
+    "missing_push_errors": {
+      "title": "Het logboek kan onbevestigde pushmeldingen niet meer van mislukte onderscheiden",
+      "description": "Home Assistant {version} heeft de tekst gewijzigd van de fout die de Companion-app geeft als de pushserver niet op tijd antwoordt. Het Meldingenlogboek legt nog steeds meldingen vast, maar toont zulke meldingen als mislukt in plaats van onbevestigd.\n\nWerk het Meldingenlogboek bij. Blijft dit bericht staan, meld het dan op GitHub en voeg de diagnostieken van de integratie toe; misschien heeft iemand dat al gedaan."
+    }
+  },
   "services": {
     "query": {
       "name": "Opvragen",
