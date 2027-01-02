@@ -19,6 +19,8 @@ from contextvars import ContextVar
 from dataclasses import asdict, dataclass, field, replace
 from datetime import date, datetime, timedelta, tzinfo
 from enum import StrEnum
+from functools import lru_cache
+from itertools import pairwise
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -297,6 +299,11 @@ FIRST_COLUMNS = 17
 ADDED_COLUMNS = (None, None, None, "[]", "", None, 0, None, "[]")
 """What a row of an older version has in the columns added since, for `_copy_rows`."""
 STATUS_COLUMN = 13
+JSON_COLUMNS = (7, 8, 9, 16, 19, 20, 25)
+ROWID_GAP = 100_000
+"""How many rowids in a row may be missing among the known ones to be tried one by one; damage may invent any."""
+ROWID_EDGE = 1000
+"""How many rowids to try before the first and behind the last known one, more than a page of an index holds."""
 UNREADABLE = (
     ArithmeticError,
     AttributeError,
@@ -320,7 +327,12 @@ DAMAGED_TIME = "%Y%m%d-%H%M%S"
 """In local time; as text, an earlier time sorts before a later one."""
 REBUILT_SUFFIX = ".rebuilt"
 """The suffix of the database rebuilt from a damaged one until it takes its place."""
-DAMAGED = {sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB}
+DAMAGED = {
+    sqlite3.SQLITE_CORRUPT,
+    sqlite3.SQLITE_NOTADB,
+    # A damaged length beyond the limit of a text.
+    sqlite3.SQLITE_TOOBIG,
+}
 READ_ERRORS = (sqlite3.DatabaseError, MemoryError)
 """What reading a damaged database may raise; `_failed_with` tells them apart."""
 UNAVAILABLE = {
@@ -390,6 +402,8 @@ def _check(path: str) -> str | None:
                 # format this SQLite does not know fails here too, and is no damage.
                 connection.execute("SELECT count(*) FROM notifications NOT INDEXED").fetchone()
                 result = str(error)
+            if result == "ok" and _user_version(connection):
+                result = _check_texts(connection)
     except UnicodeDecodeError as error:
         # SQLite's message quotes a damaged name of the schema, which Python cannot decode.
         return str(error)
@@ -398,6 +412,30 @@ def _check(path: str) -> str | None:
             return str(error)
         raise
     return None if result == "ok" else str(result)
+
+
+def _check_texts(connection: sqlite3.Connection) -> str:
+    """Return "ok" where the texts of all notifications can be read, which SQLite does not check.
+
+    Not what they say: a value this version does not know may come from a newer one.
+    """
+    connection.text_factory = str
+    # Most recipients and origins repeat.
+    parse = lru_cache(1000)(json.loads)
+    try:
+        for row in connection.execute("SELECT * FROM notifications NOT INDEXED"):
+            if bytes in map(type, row):
+                return "a text of a notification is a BLOB"
+            for column in JSON_COLUMNS:
+                if column < len(row) and row[column] is not None:
+                    parse(row[column])
+    except (sqlite3.OperationalError, TypeError, ValueError) as error:
+        # Python's own error for a text it cannot decode has no code of SQLite.
+        if hasattr(error, "sqlite_errorcode"):
+            raise
+        # Not the error itself, which may quote the notification.
+        return f"a text of a notification cannot be read: {type(error).__name__}"
+    return "ok"
 
 
 def _read_through(path: str) -> None:
@@ -429,17 +467,9 @@ class SetAside(NamedTuple):
     """Whether its tables are in a new database in its place, or opening has to create an empty one."""
 
 
-class _Text(bytes):
-    """A stored text not decoded yet, as sqlite3 ends the whole query at a damaged one; a BLOB stays `bytes`."""
-
-
 def _decoded(value: Any) -> Any:
-    """Return a stored value, its text decoded; raise for a BLOB, which only damage puts into the journal."""
-    if isinstance(value, _Text):
-        return value.decode()
-    if isinstance(value, bytes):
-        raise TypeError("a BLOB")
-    return value
+    """Return a stored value, its text decoded, also one stored as a BLOB, as a title given as bytes once was."""
+    return value.decode() if isinstance(value, bytes) else value
 
 
 def _rebuild(path: str, rebuilt: Path) -> bool:
@@ -458,7 +488,8 @@ def _rebuild(path: str, rebuilt: Path) -> bool:
             version = _user_version(damaged)
             objects = _schema_of(damaged, version)
             tables = [table for kind, table, _ in objects if kind == "table"]
-            damaged.text_factory = _Text
+            # Decoded value by value, as sqlite3 ends the whole query at a damaged text.
+            damaged.text_factory = bytes
             # A journal file would be left by a crash.
             new.execute("PRAGMA journal_mode = MEMORY")
             new.execute("BEGIN")
@@ -516,10 +547,9 @@ def _copy_tables(damaged: sqlite3.Connection, new: sqlite3.Connection, tables: C
                 if _failed_with(error, UNAVAILABLE):
                     raise
                 _LOGGER.warning("Could not read all of the table %s", table)
-    for table in ("notification_users", "notification_archive"):
-        if table in tables:
-            # A new notification may get the rowid of one left out, and would be shown to its users.
-            new.execute(f"DELETE FROM {table} WHERE notification NOT IN (SELECT rowid FROM notifications)")
+    if "notification_archive" in tables:
+        # A new notification may get the rowid of one left out, and would be archived for its users.
+        new.execute("DELETE FROM notification_archive WHERE notification NOT IN (SELECT rowid FROM notifications)")
     return True
 
 
@@ -528,8 +558,10 @@ def _indexed(damaged: sqlite3.Connection) -> set[int]:
     trace."""
     rowids: set[int] = set()
     for query in (
-        "SELECT rowid FROM notifications INDEXED BY notifications_time",
-        "SELECT id FROM notifications_fts_docsize",
+        "SELECT _rowid_ FROM notifications INDEXED BY notifications_time ORDER BY time",
+        "SELECT _rowid_ FROM notifications INDEXED BY notifications_time ORDER BY time DESC",
+        "SELECT id FROM notifications_fts_docsize ORDER BY id",
+        "SELECT id FROM notifications_fts_docsize ORDER BY id DESC",
     ):
         try:
             rowids.update(rowid for (rowid,) in damaged.execute(query))
@@ -541,33 +573,46 @@ def _indexed(damaged: sqlite3.Connection) -> set[int]:
 
 
 def _notifications(damaged: sqlite3.Connection, known: set[int]) -> Iterator[tuple[Any, ...]]:
-    """Read the notifications, those behind a damaged page one by one by the known rowids and those a scan from the
-    end finds; add the rowids found to the known ones. Raise where there is nothing to read them by."""
-    # Not through the indexes, which may be damaged.
-    select = "SELECT * FROM notifications NOT INDEXED"
+    """Read the notifications, those behind a damaged page one by one by the rowids around the known ones and those a
+    scan from the end finds; add the rowids found to the known ones. Raise where there is nothing to read them by."""
+    # Not through the indexes, which may be damaged. By `_rowid_`, as a damaged schema can make `rowid` a column
+    # without a value.
+    select = "SELECT _rowid_, * FROM notifications NOT INDEXED"
     found: set[int] = set()
     try:
-        for row in damaged.execute(f"{select} ORDER BY rowid"):
-            found.add(row[0])
-            yield row
+        for rowid, _, *values in damaged.execute(f"{select} ORDER BY _rowid_"):
+            found.add(rowid)
+            yield rowid, *values
     except READ_ERRORS as error:
         if not _failed_with(error, DAMAGED):
             raise
         # The indexes may be damaged too, and not know how many are missing.
         _LOGGER.warning("Could not read all of the table notifications")
         # Only the rowids: rows inserted in falling order take nearly twice the space.
-        backwards = "SELECT rowid FROM notifications NOT INDEXED ORDER BY rowid DESC"
+        backwards = "SELECT _rowid_ FROM notifications NOT INDEXED ORDER BY _rowid_ DESC"
         known.update(rowid for (rowid,) in _until_damage(damaged, backwards))
-        for rowid in sorted(known - found):
-            yield from _until_damage(damaged, f"{select} WHERE rowid = {rowid}")
+        # Those found too: a misplaced page may have had other rows with their rowids.
+        for rowid in _rowids_around(known | found):
+            for _, _, *values in _until_damage(damaged, f"{select} WHERE _rowid_ = ?", rowid):
+                found.add(rowid)
+                yield rowid, *values
         if not (known or found):
             raise
     known |= found
 
 
-def _until_damage(damaged: sqlite3.Connection, query: str) -> Iterator[tuple[Any, ...]]:
+def _rowids_around(rowids: set[int]) -> Iterator[int]:
+    """Yield these rowids with those between them and next to them, which a damaged index may no longer have."""
+    done, end = -(2**63), 2**63
+    for rowid, following in pairwise([*sorted(rowids), end]):
+        first = max(done, rowid - ROWID_EDGE)
+        done = following if following - rowid <= ROWID_GAP else rowid + ROWID_EDGE
+        yield from range(first, done)
+
+
+def _until_damage(damaged: sqlite3.Connection, query: str, *values: Any) -> Iterator[tuple[Any, ...]]:
     try:
-        yield from damaged.execute(query)
+        yield from damaged.execute(query, values)
     except READ_ERRORS as error:
         if not _failed_with(error, DAMAGED):
             raise
@@ -1051,7 +1096,7 @@ class NotificationStore:
         uses it; an end older than `END_WINDOW` before the newest no failure can look for."""
 
     async def async_open(self) -> bool:
-        """Open the database and create the schema; return whether it was created, as on first setup."""
+        """Open the database and create the schema; return whether it was created, as on first setup or after damage."""
         self._loop = asyncio.get_running_loop()
         return await self._run(self._open)
 
@@ -1221,8 +1266,9 @@ class NotificationStore:
         """
         cutoff = (dt_util.utcnow() - timedelta(days=retention_days)).timestamp()
         counts_cutoff = min(cutoff, year_start(dt_util.now(), statistics_years).timestamp())
-        removed = await self._run(self._purge, cutoff, max_entries, counts_cutoff)
+        # First, as purging fails where the journal is damaged again.
         await self._run(self._remove_damaged, dt_util.now() - timedelta(days=retention_days))
+        removed = await self._run(self._purge, cutoff, max_entries, counts_cutoff)
         if removed:
             self._notify("reload", "")
         return removed

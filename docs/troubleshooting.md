@@ -12,6 +12,7 @@ Answers to common questions, each with a link to where it is explained in full.
 | **It was sent another way.** | Notifications sent outside Home Assistant, by an action the journal does not cover, or as a command to the Companion app are not recorded; see [What it does not record](how-it-records.md#what-it-does-not-record). |
 | **Its source or channel is turned off.** | A source turned off in the [configuration](configuration.md) records nothing more, and *Do not record* skips the channels listed there. |
 | **It is older than the integration.** | Anything sent before the setup is only there as far as the recorder still held it then; see [Import from the recorder](how-it-records.md#import-from-the-recorder). |
+| **The database was damaged.** | A rebuilt or new journal may lack notifications; see [Home Assistant reports that the journal's database was damaged](#home-assistant-reports-that-the-journals-database-was-damaged). |
 | **It was deleted.** | Old entries are deleted once a day: those older than *Keep for*, and the oldest beyond *At most*; see [Privacy](privacy.md#how-long-it-keeps-them). |
 | **It is not yours to see.** | Users without administrator rights see only the notifications sent to them, the bell and spoken announcements, and no Telegram chats; see [Who sees what](privacy.md#who-sees-what). |
 | **It is archived.** | Archived notifications are in the panel's tab *Archive*; see [Archive](using-the-panel.md#archive). |
@@ -63,7 +64,7 @@ Its address holds a hidden text, such as the password of a camera. See [Hidden t
 
 ## The origin shows as unknown
 
-What the first setup imports from the recorder shows as unknown when an integration sent it; see [Import from the recorder](how-it-records.md#import-from-the-recorder).
+What the journal imported from the recorder shows as unknown when an integration sent it; see [Import from the recorder](how-it-records.md#import-from-the-recorder).
 
 ## Home Assistant reports that the journal's database was damaged
 

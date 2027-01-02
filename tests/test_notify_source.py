@@ -82,6 +82,15 @@ async def _only(runtime: RuntimeData) -> NotificationRecord:
     return records[0]
 
 
+async def test_a_title_that_is_no_text_is_recorded_as_text(hass: HomeAssistant, phones: list) -> None:
+    """Home Assistant makes bytes of a template that renders to `b'…'`."""
+    runtime = await _setup(hass)
+
+    await hass.services.async_call("notify", "phone_ben", {"title": b"Garage", "message": "Door open"}, blocking=True)
+
+    assert (await _only(runtime)).title == "b'Garage'"
+
+
 async def test_direct_call_records_message_title_and_data(hass: HomeAssistant, phones: list) -> None:
     runtime = await _setup(hass)
 

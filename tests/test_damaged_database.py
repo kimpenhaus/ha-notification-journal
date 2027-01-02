@@ -6,7 +6,7 @@ import re
 import shutil
 import sqlite3
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import replace
 from datetime import timedelta
 from pathlib import Path
@@ -234,16 +234,26 @@ async def _counted(store: NotificationStore) -> int:
     return sum(row[2] for row in (await store.async_statistics(None, (0, 4e9), (0, 0))).rows)
 
 
-def _first_leaves(path: Path) -> list[slice]:
-    """Return where the first two pages with notifications are in the file."""
+def _leaves(path: Path, name: str) -> list[slice]:
+    """Return where the pages with the entries of a table or index are in the file, in their order."""
     connection = sqlite3.connect(path)
-    root = connection.execute("SELECT rootpage FROM sqlite_master WHERE name = 'notifications'").fetchone()[0]
+    root = connection.execute("SELECT rootpage FROM sqlite_master WHERE name = ?", (name,)).fetchone()[0]
     connection.close()
-    page = _read(path)[(root - 1) * PAGE :][:PAGE]
-    # The root page points to its children by cells, whose places follow its header of 12 bytes.
-    cells = [int.from_bytes(page[place : place + 2]) for place in (12, 14)]
-    children = [int.from_bytes(page[cell : cell + 4]) for cell in cells]
-    return [slice((child - 1) * PAGE, child * PAGE) for child in children]
+    content = _read(path)
+
+    def below(number: int) -> Iterator[slice]:
+        place = slice((number - 1) * PAGE, number * PAGE)
+        page = content[place]
+        # An inner page: its cells start with the number of a child, the last child is in its header.
+        if page[0] in (2, 5):
+            for at in range(12, 12 + 2 * int.from_bytes(page[3:5]), 2):
+                cell = int.from_bytes(page[at : at + 2])
+                yield from below(int.from_bytes(page[cell : cell + 4]))
+            yield from below(int.from_bytes(page[8:12]))
+        else:
+            yield place
+
+    return list(below(root))
 
 
 INDEXES = [
@@ -323,7 +333,6 @@ async def test_a_journal_whose_index_misses_a_row_is_rebuilt(path: Path) -> None
     [
         "message = CAST(x'ff' AS TEXT)",
         "error = CAST(x'ff' AS TEXT)",
-        "message = CAST(message AS BLOB)",
         "answers = '{'",
         "status = 'lost'",
         """origin = '{"kind": "unknown", "name": ["a"]}'""",
@@ -439,7 +448,7 @@ async def test_a_damaged_page_costs_only_its_own_notifications(
     path: Path, index: str | None, caplog: pytest.LogCaptureFixture
 ) -> None:
     await _archived_journal(path)
-    _garbage(path, _first_leaves(path)[1])
+    _garbage(path, _leaves(path, "notifications")[1])
     if index:
         _garbage_pages(path, index)
 
@@ -459,7 +468,7 @@ async def test_a_damaged_page_costs_only_its_own_notifications(
 
 async def test_notifications_lost_with_the_indexes_are_logged(path: Path, caplog: pytest.LogCaptureFixture) -> None:
     await _journal(path)
-    _garbage(path, _first_leaves(path)[1])
+    _garbage(path, _leaves(path, "notifications")[1])
     for index in ("notifications_time", "notifications_fts_docsize"):
         _garbage_pages(path, index)
 
@@ -485,6 +494,98 @@ async def test_a_journal_cut_short_keeps_what_is_left(path: Path) -> None:
     assert store_module._check(str(path)) is None
 
 
+@pytest.mark.parametrize("lost", [0, -1])
+async def test_notifications_between_damaged_pages_are_kept(path: Path, lost: int) -> None:
+    await _journal(path, 2000)
+    table = _leaves(path, "notifications")
+    places = [table[1], table[-2]]
+    # Of each index the first or last page and one in the middle, so neither direction reads past them.
+    for index in ("notifications_time", "notifications_fts_docsize"):
+        leaves = _leaves(path, index)
+        places += [leaves[lost], leaves[len(leaves) // 2]]
+    for place in places:
+        _garbage(path, place)
+
+    assert set_aside_damaged(str(path)).rebuilt
+
+    store = NotificationStore(str(path))
+    await store.async_open()
+    assert (await store.async_query(Query())).total >= 1980
+    await store.async_close()
+
+
+async def test_a_misplaced_page_does_not_hide_the_notifications_it_numbers(path: Path) -> None:
+    await _journal(path, 400)
+    table = _leaves(path, "notifications")
+    content = bytearray(_read(path))
+    # Entries of the search index with the same rowids, then a damaged page before the notifications themselves.
+    content[table[1]] = content[_leaves(path, "notifications_fts_docsize")[0]]
+    content[table[2]] = b"\xa5" * PAGE
+    _write(path, bytes(content))
+
+    assert set_aside_damaged(str(path)).rebuilt
+
+    store = NotificationStore(str(path))
+    await store.async_open()
+    assert (await store.async_query(Query())).total >= 380
+    await store.async_close()
+
+
+async def test_a_rowid_only_damage_can_cause_does_not_hold_the_rebuild(path: Path) -> None:
+    await _journal(path)
+    _change(
+        path,
+        "INSERT INTO notifications_fts (rowid, title) VALUES (9223372036854775807, 'x'), (-9223372036854775808, 'x')",
+    )
+    _garbage(path, _leaves(path, "notifications")[1])
+
+    async with asyncio.timeout(20):
+        assert (await asyncio.to_thread(set_aside_damaged, str(path))).rebuilt
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "message = CAST(x'ff' AS TEXT)",
+        "recipients = '[{'",
+        "origin = '{'",
+        "inner_calls = '{'",
+        "status_by = '{'",
+        "answers = '{'",
+        "replaces = '{'",
+    ],
+)
+async def test_a_damaged_text_is_found_although_the_database_is_sound(path: Path, value: str) -> None:
+    await _journal(path, 5)
+    _change(path, f"UPDATE notifications SET {value} WHERE id = 'r4'")
+
+    assert set_aside_damaged(str(path)).rebuilt
+
+    assert len(await _messages(path)) == 4
+    assert set_aside_damaged(str(path)) is None
+
+
+async def test_a_text_stored_as_a_blob_becomes_text(path: Path) -> None:
+    """Earlier versions stored a title given as bytes like this, and the panel could not show it."""
+    await _journal(path, 5)
+    _change(path, "UPDATE notifications SET title = CAST('Door' AS BLOB) WHERE id = 'r4'")
+
+    assert set_aside_damaged(str(path)).rebuilt
+
+    store = NotificationStore(str(path))
+    await store.async_open()
+    assert {record.title for record in (await store.async_query(Query())).records} == {"Garage", "Door"}
+    await store.async_close()
+    assert set_aside_damaged(str(path)) is None
+
+
+async def test_a_value_of_another_version_is_no_damage(path: Path) -> None:
+    await _journal(path, 5)
+    _change(path, "UPDATE notifications SET status = 'postponed' WHERE id = 'r4'")
+
+    assert set_aside_damaged(str(path)) is None
+
+
 async def _long_message(path: Path) -> int:
     """Fill a journal and return where a page is that holds nothing but a part of one long message."""
     await _journal(path, 150)
@@ -501,14 +602,26 @@ async def test_a_journal_cut_within_a_page_is_rebuilt(path: Path) -> None:
     assert await _messages(path)
 
 
-async def test_a_damaged_length_costs_only_its_page(path: Path) -> None:
+def _varint(value: int) -> bytes:
+    """Encode a number as SQLite stores lengths."""
+    groups = [value >> shift & 0x7F for shift in range(28, -1, -7)]
+    return bytes([*(group | 0x80 for group in groups[:-1]), groups[-1]])
+
+
+# SQLite reports the first as out of memory, and the second as over its limit for a text.
+@pytest.mark.parametrize(("length", "text"), [(2**32 - 1, None), (1_500_000_000, 1_400_000_000)])
+async def test_a_damaged_length_costs_only_its_page(path: Path, length: int, text: int | None) -> None:
     await _journal(path)
     content = bytearray(_read(path))
-    leaf = content[_first_leaves(path)[1]]
-    # A cell starts with the length of its row; this one SQLite reports as out of memory.
+    place = _leaves(path, "notifications")[1]
+    leaf = content[place]
+    # A row: its length, its rowid, the size of its header, and the types of its values, for a text with its length.
     cell = int.from_bytes(leaf[8:10])
-    leaf[cell : cell + 5] = b"\x8f\xff\xff\xff\x7f"
-    content[_first_leaves(path)[1]] = leaf
+    row = _varint(length)
+    if text:
+        row += leaf[cell + 2 : cell + 4] + bytes([0, 17, 7, 25, 39, 25]) + _varint(2 * text + 13)
+    leaf[cell : cell + len(row)] = row
+    content[place] = leaf
     _write(path, bytes(content))
 
     assert set_aside_damaged(str(path)).rebuilt
@@ -521,7 +634,7 @@ async def test_a_damaged_length_costs_only_its_page(path: Path) -> None:
 
 async def test_a_rebuilt_journal_is_not_larger_than_the_damaged_one(path: Path) -> None:
     await _journal(path, 1000)
-    _garbage(path, _first_leaves(path)[1])
+    _garbage(path, _leaves(path, "notifications")[1])
 
     damaged, _ = set_aside_damaged(str(path))
 
@@ -532,7 +645,7 @@ async def test_an_index_the_disk_does_not_give_costs_no_notification(
     path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     await _journal(path)
-    _garbage(path, _first_leaves(path)[1])
+    _garbage(path, _leaves(path, "notifications")[1])
     connect = sqlite3.connect
 
     class Failing(sqlite3.Connection):
@@ -571,7 +684,7 @@ async def test_a_damaged_row_does_not_take_a_sound_one_with_its_rowid(path: Path
     (docsize,) = connection.execute("SELECT rootpage FROM sqlite_master WHERE name = 'notifications_fts_docsize'")
     connection.close()
     content = bytearray(_read(path))
-    content[_first_leaves(path)[0]] = content[(docsize[0] - 1) * PAGE :][:PAGE]
+    content[_leaves(path, "notifications")[0]] = content[(docsize[0] - 1) * PAGE :][:PAGE]
     _write(path, bytes(content))
 
     assert set_aside_damaged(str(path)).rebuilt
@@ -586,7 +699,7 @@ async def test_a_damaged_row_does_not_give_its_users_to_a_sound_one(path: Path) 
     await _journal(path, 150)
     _change(path, """UPDATE notifications SET origin = '{"kind": "unknown", "name": "abcd"}'""")
     content = bytearray(_read(path))
-    first, second = _first_leaves(path)
+    first, second = _leaves(path, "notifications")[:2]
     # An older state of the second page in the first one's place, with the same rowids.
     content[first] = content[second].replace(b'"abcd"', b'["ab"]').replace(b"user-anna", b"user-evil")
     assert b"user-evil" in content[first]
@@ -615,6 +728,7 @@ async def test_a_search_index_of_an_unknown_format_is_rebuilt(path: Path) -> Non
     [
         (b"INDEX notification_counts_slot", b"INDEX n0tification_counts_slot"),
         (b"TABLE notification_archive", b"TABLE n0tification_archive"),
+        (b"rowid INTEGER PRIMARY KEY", b"rowid INTMGER PRIMARY KEY"),
         # SQLite quotes this one in an error Python cannot decode.
         (b"notification_archive", b"notification\xffarchive"),
     ],
@@ -630,8 +744,18 @@ async def test_a_damaged_schema_is_not_copied(path: Path, name: bytes, damaged: 
     assert _schema(path) == _schema(fresh)
     store = NotificationStore(str(path))
     await store.async_open()
-    assert (await store.async_query(Query())).total == 200
+    assert (await store.async_query(Query(user_id="user-anna"))).total == 200
     await store.async_close()
+
+
+async def test_a_damaged_schema_and_a_damaged_page_cost_only_that_page(path: Path) -> None:
+    await _journal(path)
+    _garbage(path, _leaves(path, "notifications")[1])
+    _write(path, _read(path).replace(b"rowid INTEGER PRIMARY KEY", b"rowid INTMGER PRIMARY KEY", 1))
+
+    assert set_aside_damaged(str(path)).rebuilt
+
+    assert await _messages(path)
 
 
 async def test_lost_notifications_are_logged(path: Path, caplog: pytest.LogCaptureFixture) -> None:
@@ -860,6 +984,23 @@ async def test_a_damaged_database_is_removed_after_the_retention(path: Path, fre
     assert _names(path.parent) == others
 
 
+async def test_a_failing_purge_does_not_keep_a_damaged_database(path: Path, freezer: FrozenDateTimeFactory) -> None:
+    await _journal(path)
+    _garbage_header(path)
+    name = set_aside_damaged(str(path)).file.name
+    await _journal(path)
+    _garbage_pages(path)
+    store = NotificationStore(str(path))
+    await store.async_open()
+
+    freezer.tick(timedelta(days=31))
+    with pytest.raises(sqlite3.DatabaseError):
+        await store.async_purge(30, 1000, 2)
+
+    await store.async_close()
+    assert name not in _names(path.parent)
+
+
 def _entry(hass: HomeAssistant) -> MockConfigEntry:
     entry = MockConfigEntry(domain=DOMAIN, options=DEFAULT_OPTIONS)
     entry.add_to_hass(hass)
@@ -1031,6 +1172,7 @@ async def test_removing_the_integration_removes_damaged_databases(
     entry = await _damaged_setup(hass, config_dir)
     assert await hass.config_entries.async_unload(entry.entry_id)
     _garbage_header(config_dir / DATABASE_FILE)
+    _write(config_dir / f"{DATABASE_FILE}.rebuilt", b"half")
 
     await hass.config_entries.async_remove(entry.entry_id)
 
@@ -1042,7 +1184,7 @@ async def test_removing_the_integration_while_it_rebuilds_leaves_no_report(
     hass: HomeAssistant, config_dir: Path, monkeypatch: pytest.MonkeyPatch, issue_registry: ir.IssueRegistry
 ) -> None:
     await _journal(config_dir / DATABASE_FILE, 1)
-    checking, removing = asyncio.Event(), threading.Event()
+    checking, removing, removed = asyncio.Event(), threading.Event(), threading.Event()
 
     def damaged(_: str) -> str:
         hass.loop.call_soon_threadsafe(checking.set)
@@ -1052,8 +1194,17 @@ async def test_removing_the_integration_while_it_rebuilds_leaves_no_report(
     def remove(path: str) -> None:
         removing.set()
         store_module.remove_database(path)
+        removed.set()
+
+    rebuild = store_module._rebuild
+
+    def slow_rebuild(*args: object) -> bool:
+        # A removal that did not wait would be done by now.
+        removed.wait(0.3)
+        return rebuild(*args)
 
     monkeypatch.setattr(store_module, "_damage", damaged)
+    monkeypatch.setattr(store_module, "_rebuild", slow_rebuild)
     monkeypatch.setattr("custom_components.notification_journal.remove_database", remove)
     entry = _entry(hass)
     setup = asyncio.create_task(async_setup_entry(hass, entry))
