@@ -22,7 +22,7 @@ A group's log line fails the member at the group's record. A member that made no
 
 ## Unconfirmed
 
-A line starting with `PUSH_TIMEOUT` means the push server did not answer in 10 seconds, though it may have sent the push. The call is marked `unconfirmed`, also when the timeout is raised by a call that reached a Companion app phone (`recipients.push_unconfirmed`). `tests/test_mobile_app_internals.py` checks the Companion app's text.
+A line starting with `PUSH_TIMEOUT` means the push server did not answer in 10 seconds, though it may have sent the push. The call is marked `unconfirmed`, also when the timeout is raised by a call that reached a Companion app phone (`recipients.push_unconfirmed`). `tests/test_mobile_app_internals.py` checks the Companion app's text, and `internals.py` does so on a user's installation.
 
 ## Raised errors
 

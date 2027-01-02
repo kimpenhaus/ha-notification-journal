@@ -40,6 +40,16 @@ body:
     validations:
       required: true
   - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics
+      description: >-
+        Drop the file from Settings → Devices & services → Notification Journal → ⋮ → Download diagnostics here.
+        It holds counts, options and versions, no texts, names or entity IDs of your notifications, but lists the custom integrations you have installed.
+        The menu offers it only while the journal runs; if it does not start, paste the message from Settings → System → Repairs instead.
+    validations:
+      required: true
+  - type: textarea
     id: logs
     attributes:
       label: Logs

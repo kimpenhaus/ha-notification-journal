@@ -144,6 +144,26 @@
           }
         }
       }
+    },
+    "unusable_database": {
+      "title": "Der Verlauf kann seine Datenbank nicht verwenden",
+      "description": "Der Benachrichtigungsverlauf startet nicht und zeichnet deshalb nichts auf:\n\n`{error}`\n\nDie Datei wurde nicht verändert. Vielleicht sperrt sie ein anderes Programm, der Datenträger ist voll oder defekt, oder Home Assistant darf die Datei nicht schreiben. Meist versucht es Home Assistant von selbst noch einmal. Kommt der Verlauf nicht zurück, lade die Integration neu, sobald die Ursache behoben ist.\n\nDiese Meldung verschwindet, sobald der Verlauf startet."
+    },
+    "newer_database": {
+      "title": "Die Datenbank des Verlaufs stammt aus einer neueren Version",
+      "description": "Der Benachrichtigungsverlauf startet nicht und zeichnet deshalb nichts auf:\n\n`{error}`\n\nInstalliere die Version des Benachrichtigungsverlaufs, die du vorher hattest, oder eine neuere. Die Datei wurde nicht verändert.\n\nDiese Meldung verschwindet, sobald der Verlauf startet."
+    },
+    "missing_traces": {
+      "title": "Der Verlauf kann die Traces nicht mehr lesen",
+      "description": "Home Assistant {version} speichert die Traces von Automationen und Skripten anders als bisher. Der Benachrichtigungsverlauf zeichnet weiter auf, aber bei manchen Benachrichtigungen fehlt die Automation oder das Skript als Herkunft, und manche fehlgeschlagenen erscheinen als gesendet.\n\nAktualisiere den Benachrichtigungsverlauf. Bleibt die Meldung bestehen, berichte auf GitHub davon und hänge die Diagnosedaten der Integration an; vielleicht ist das Problem dort schon bekannt."
+    },
+    "missing_notify_services": {
+      "title": "Der Verlauf kann die Benachrichtigungsgruppen und Telefone nicht mehr lesen",
+      "description": "Home Assistant {version} speichert seine notify-Aktionen anders als bisher. Der Benachrichtigungsverlauf zeichnet weiter auf, aber die Mitglieder von Benachrichtigungsgruppen und die Personen hinter den Telefonen können fehlen, und diese Personen sehen die Benachrichtigung dann womöglich nicht in ihrem Verlauf.\n\nAktualisiere den Benachrichtigungsverlauf. Bleibt die Meldung bestehen, berichte auf GitHub davon und hänge die Diagnosedaten der Integration an; vielleicht ist das Problem dort schon bekannt."
+    },
+    "missing_push_errors": {
+      "title": "Der Verlauf kann unbestätigte Pushes nicht mehr von fehlgeschlagenen unterscheiden",
+      "description": "Home Assistant {version} hat den Text geändert, mit dem die Companion-App meldet, dass ihr Push-Server nicht rechtzeitig antwortet. Der Benachrichtigungsverlauf zeichnet weiter auf, zeigt solche Benachrichtigungen aber als fehlgeschlagen statt als unbestätigt.\n\nAktualisiere den Benachrichtigungsverlauf. Bleibt die Meldung bestehen, berichte auf GitHub davon und hänge die Diagnosedaten der Integration an; vielleicht ist das Problem dort schon bekannt."
     }
   },
   "services": {

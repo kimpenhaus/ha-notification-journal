@@ -722,8 +722,29 @@ def _remove_files(files: list[Path], before: float | None = None) -> None:
         _LOGGER.debug("Removed %s", file)
 
 
+def _own_files(database: Path) -> list[Path]:
+    """Return the files of a journal: its database, WAL and SHM files, the copies made before migrations and what was
+    set aside."""
+    own = {database.name, f"{database.name}{REBUILT_SUFFIX}", *(f"{database.name}{suffix}" for suffix in COMPANIONS)}
+    kept = (_migration_copy(database), _damaged_file(database))
+    return [
+        file
+        for file in database.parent.iterdir()
+        if file.name in own or any(name.fullmatch(file.name) for name in kept)
+    ]
+
+
+def database_files(path: str) -> dict[str, int]:
+    """Return the size of the database in bytes, and of the files that belong to it."""
+    sizes = {}
+    for file in sorted(_own_files(Path(path))):
+        with suppress(OSError):
+            sizes[file.name] = file.stat().st_size
+    return sizes
+
+
 def remove_database(path: str) -> None:
-    """Delete a journal: its database, WAL and SHM files, the copies made before migrations and what was set aside.
+    """Delete a journal with every file that belongs to it.
 
     A database of a newer version, which setup refused, stays: it belongs to the version that wrote it.
     """
@@ -746,11 +767,8 @@ def _remove_database(database: Path) -> None:
         if newer:
             _LOGGER.warning("Kept %s: a newer version of Notification Journal wrote it", database)
             return
-    own = {database.name, f"{database.name}{REBUILT_SUFFIX}", *(f"{database.name}{suffix}" for suffix in COMPANIONS)}
-    kept = (_migration_copy(database), _damaged_file(database))
-    for file in database.parent.iterdir():
-        if file.name in own or any(name.fullmatch(file.name) for name in kept):
-            file.unlink(missing_ok=True)
+    for file in _own_files(database):
+        file.unlink(missing_ok=True)
 
 
 class StatusFilter(StrEnum):
@@ -1245,6 +1263,10 @@ class NotificationStore:
     async def async_get(self, record_id: str) -> NotificationRecord | None:
         """Return one record."""
         return await self._read(self._get, record_id)
+
+    async def async_summary(self) -> dict[str, Any]:
+        """Return what the journal holds in numbers, for the diagnostics, the notifications by source and status."""
+        return await self._read(self._summary)
 
     async def async_query(self, query: Query) -> Page:
         """Return the records that match a query."""
@@ -1938,6 +1960,21 @@ class NotificationStore:
             kept_since=db.execute("SELECT min(time) FROM notifications").fetchone()[0],
             names=self._stored_names("SELECT value AS key FROM json_each(?)", [json.dumps(keys)], user_id),
         )
+
+    def _summary(self) -> dict[str, Any]:
+        db = self._db()
+        counts = db.execute(
+            "SELECT source, status, count(*) FROM notifications GROUP BY source, status ORDER BY source, status"
+        )
+        oldest, newest = db.execute("SELECT min(time), max(time) FROM notifications").fetchone()
+        return {
+            "schema_version": _user_version(db),
+            "notifications": {(source, status): count for source, status, count in counts},
+            "oldest": None if oldest is None else dt_util.utc_from_timestamp(oldest).isoformat(),
+            "newest": None if newest is None else dt_util.utc_from_timestamp(newest).isoformat(),
+            "archived": db.execute("SELECT count(DISTINCT notification) FROM notification_archive").fetchone()[0],
+            "quarter_hours": db.execute("SELECT count(DISTINCT slot) FROM notification_counts").fetchone()[0],
+        }
 
     def _counts_since(self, slot: int) -> Counts:
         row = (

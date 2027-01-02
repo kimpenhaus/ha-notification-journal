@@ -1,6 +1,6 @@
 # Privacy
 
-Everything stays in your Home Assistant. This page lists who sees what, what the panel hides, what the journal stores, and how long.
+Everything stays in your Home Assistant. This page lists who sees what, what the panel hides, what the journal stores, what the diagnostics hold, and how long everything is kept.
 
 ## Who sees what
 
@@ -45,6 +45,18 @@ An export is a file on the device of whoever made it, with what they may see in 
 >       - notification_journal_unconfirmed
 >       - notification_journal_answered
 > ```
+
+## What the diagnostics hold
+
+An administrator can download the diagnostics of the integration for a [bug report](troubleshooting.md#reporting-a-bug). Nothing is sent by itself.
+
+| In the file | What |
+|-------------|------|
+| From the journal | Whether it runs, the options, how many notifications there are by source and status and how many are archived, the time of the oldest and the newest, how many quarter hours have statistics, the version of the database and of SQLite, the names and sizes of its files, whether the import from the recorder is still to come, how many notify entities there are, which integrations set up notify actions of their own, and whether the journal finds what it reads in Home Assistant. |
+| Only as a number, or as set or not | The sources under *Do not record*, the texts under *Also hide*, and the *Title* and *Icon* of the panel. |
+| Added by Home Assistant | Its version and system with the time zone, the custom integrations installed, the version and setup times of the journal, and which repair messages of the journal are or were open. |
+
+Titles, messages, names, entity IDs and addresses are left out.
 
 ## How long it keeps them
 

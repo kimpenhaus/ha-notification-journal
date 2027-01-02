@@ -32,7 +32,7 @@ People who run Home Assistant at home and installed the integration, or consider
 | `docs/statistics.md` | The statistics view. |
 | `docs/automations.md` | Events, the query action, the sensors, with examples. |
 | `docs/how-it-records.md` | Reference: sources, the rules every notify call is recorded by with their examples, import, failures, tags, what it cannot know and what it does not record. Edge cases live here. The rules and examples are the fixed target behaviour that `tests/test_recording_cases.py` runs: they change only for a reason the maintainer decided (`AGENTS.md`). |
-| `docs/privacy.md` | Who sees what, what is stored, how long. |
+| `docs/privacy.md` | Who sees what, what is stored, what the diagnostics hold, how long. |
 | `docs/troubleshooting.md` | Questions users ask, each answered in short with a link to the page that explains it. |
 | `DEVELOPMENT.md`, `docs/development/` | For developers, written with the skill `dev-docs`; not part of this skill except where they describe the screenshots. |
 

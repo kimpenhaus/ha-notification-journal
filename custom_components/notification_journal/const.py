@@ -8,6 +8,18 @@ TITLE: Final = "Notification Journal"
 DATABASE_FILE: Final = "notification_journal.db"
 ISSUE_DAMAGED_DATABASE: Final = "damaged_database"
 ISSUE_REBUILT_DATABASE: Final = "rebuilt_database"
+ISSUE_UNUSABLE_DATABASE: Final = "unusable_database"
+ISSUE_NEWER_DATABASE: Final = "newer_database"
+ISSUES_URL: Final = "https://github.com/kimpenhaus/ha-notification-journal/issues"
+INTERNAL_TRACES: Final = "traces"
+INTERNAL_NOTIFY: Final = "notify_services"
+INTERNAL_PUSH_ERRORS: Final = "push_errors"
+ISSUES_INTERNALS: Final = {
+    INTERNAL_TRACES: "missing_traces",
+    INTERNAL_NOTIFY: "missing_notify_services",
+    INTERNAL_PUSH_ERRORS: "missing_push_errors",
+}
+"""The repair issue for each of Home Assistant's internals (`internals.py`) an update changed."""
 SIGNAL_CHANGED: Final = "notification_journal_changed"
 SIGNAL_ARCHIVED: Final = "notification_journal_archived"
 """A user archived notifications or restored them: the user, the IDs, and whether they are archived now."""

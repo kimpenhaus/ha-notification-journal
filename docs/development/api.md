@@ -1,6 +1,6 @@
 # API
 
-The WebSocket commands the panel uses (`websocket_api.py`), and what automations get (`automations.py`, `sensor.py`). How users use them: [Automations](../automations.md).
+The WebSocket commands the panel uses (`websocket_api.py`), what automations get (`automations.py`, `sensor.py`), and the diagnostics. How users use them: [Automations](../automations.md).
 
 ## Who sees what
 
@@ -51,6 +51,10 @@ Each call runs at once in its own context, registered in `sources.sending_again`
 `_publish` in `__init__.py` fires the event `EVENTS` names for a change the store reports, with `automations.event_data`. The store passes the answer along, as another may have come before the record is read. The import fires nothing.
 
 *Notifications today* and *Failed today* come from a `DataUpdateCoordinator` (`today.py`) without interval: it reads after each reported change and at midnight. Its first read in `async_setup_entry` makes a failing read retry the setup.
+
+## Diagnostics
+
+`diagnostics.py` returns counts and states for a bug report. The file is posted in public: an option or field that may hold a text, a name or an entity ID goes in only as a number or as set or not, and a source or status a damaged database made up as `other`. Home Assistant's frontend offers the download only for a loaded entry. `tests/test_diagnostics.py` looks for the texts of a made-up home in the download.
 
 ---
 

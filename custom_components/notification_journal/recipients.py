@@ -68,20 +68,31 @@ def people_by_user(hass: HomeAssistant) -> dict[str, Recipient]:
     return people
 
 
-def _legacy_services(hass: HomeAssistant) -> Iterable[tuple[str, Any]]:
-    for platform, services in hass.data.get(NOTIFY_SERVICES_KEY, {}).items():
-        for service in services:
-            yield platform, service
+def legacy_services(hass: HomeAssistant) -> dict[str, list[Any]]:
+    """Return the legacy notify services by integration, those kept in another way left out: a Home Assistant update
+    may change this internal (`internals`), and a call is recorded nevertheless."""
+    platforms = hass.data.get(NOTIFY_SERVICES_KEY)
+    if not isinstance(platforms, dict):
+        return {}
+    return {platform: services for platform, services in platforms.items() if isinstance(services, list)}
+
+
+def _read[T](service: Any, attribute: str, kind: type[T]) -> T:
+    """Return an attribute of a legacy notify service, empty where it is missing or of another type."""
+    value = getattr(service, attribute, None)
+    return value if isinstance(value, kind) else kind()
 
 
 def legacy_group_entries(hass: HomeAssistant, service: str) -> list[tuple[str, dict[str, Any]]] | None:
     """Return the members of a legacy notify group with their configuration, or None if the action is no group."""
-    for platform, notify_service in _legacy_services(hass):
-        if platform != GROUP_PLATFORM or getattr(notify_service, "_service_name", None) != service:
+    for notify_service in legacy_services(hass).get(GROUP_PLATFORM, ()):
+        if _read(notify_service, "_service_name", str) != service:
             continue
         entries = []
-        for entry in getattr(notify_service, "entities", []):
-            if name := next((entry[key] for key in GROUP_MEMBER_KEYS if key in entry), None):
+        for entry in _read(notify_service, "entities", list):
+            if isinstance(entry, dict) and (
+                name := next((entry[key] for key in GROUP_MEMBER_KEYS if key in entry), None)
+            ):
                 entries.append((name, entry))
         return entries
     return None
@@ -143,20 +154,19 @@ def entity_recipient(hass: HomeAssistant, entity_id: str, kind: RecipientKind) -
 
 def _companion_targets(hass: HomeAssistant) -> Iterable[tuple[str, str]]:
     """Yield the Companion app's legacy notify actions, such as mobile_app_phone, with the webhook of each."""
-    for platform, notify_service in _legacy_services(hass):
-        if platform == MOBILE_APP_DOMAIN:
-            yield from getattr(notify_service, "registered_targets", {}).items()
+    for notify_service in legacy_services(hass).get(MOBILE_APP_DOMAIN, ()):
+        yield from _read(notify_service, "registered_targets", dict).items()
 
 
 def companion_broadcast(hass: HomeAssistant, service: str, data: dict[str, Any]) -> list[str] | None:
     """Return the legacy actions of the phones, such as mobile_app_phone, that the Companion app's own notify action,
     usually notify, sends a call to: every phone, or those whose webhooks its target names. None for any other
     action."""
-    for notify_service in hass.data.get(NOTIFY_SERVICES_KEY, {}).get(MOBILE_APP_DOMAIN, ()):
-        if getattr(notify_service, "_service_name", None) != service:
+    for notify_service in legacy_services(hass).get(MOBILE_APP_DOMAIN, ()):
+        if _read(notify_service, "_service_name", str) != service:
             continue
         wanted = as_list(data.get(ATTR_TARGET))
-        targets = getattr(notify_service, "registered_targets", {})
+        targets = _read(notify_service, "registered_targets", dict)
         return [target for target, webhook in targets.items() if not wanted or webhook in wanted] or None
     return None
 
@@ -217,8 +227,8 @@ def companion_phones(hass: HomeAssistant, service: str, data: dict[str, Any]) ->
 
 def companion_actions(hass: HomeAssistant) -> list[str]:
     """The Companion app's own legacy notify actions, usually notify."""
-    services = hass.data.get(NOTIFY_SERVICES_KEY, {}).get(MOBILE_APP_DOMAIN, ())
-    return [name for service in services if isinstance(name := getattr(service, "_service_name", None), str)]
+    services = legacy_services(hass).get(MOBILE_APP_DOMAIN, ())
+    return [name for service in services if (name := _read(service, "_service_name", str))]
 
 
 def companion_channels(hass: HomeAssistant) -> frozenset[str]:

@@ -11,7 +11,7 @@ Home Assistant keeps the running trace in a context variable. Since 2026.7 an ev
 `Runs` keeps the runs per context until the automation's or script's `current` attribute drops to 0. A call's run is the one the context variable names, else the latest of its context (`origin._run`). Without a followed run, `origin` looks among the traces Home Assistant keeps (`_untraced_run` for automations without `id`).
 
 > [!IMPORTANT]
-> These are internals of the trace integration. `tests/test_trace_internals.py` checks what `origin`, `runs` and `traces` read, so a Home Assistant update that changes them fails there.
+> These are internals of the trace integration. `tests/test_trace_internals.py` checks what `origin`, `runs` and `traces` read, so a Home Assistant update that changes them fails there. On a user's installation, a changed trace costs the origin, never the notification. `internals.py` checks the kept traces, apart from their steps, and the notify services `recipients` reads, and a repair issue names what changed.
 
 ## Integrations
 

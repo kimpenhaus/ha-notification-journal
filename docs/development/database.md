@@ -27,7 +27,9 @@ SQLite opens a damaged file without an error, so each setup checks it first (`st
 | `UNAVAILABLE` or an `OSError`, such as a lock or too little space to rebuild | Left alone, Home Assistant tries again (`ConfigEntryNotReady`) |
 | A newer version's database, or any other error, such as of a migration | Left alone, the setup fails: the file may be sound |
 
-The damage is seen only once, so the repair issue is persistent. Home Assistant saves it up to three minutes later; after a crash before that, only the log tells. The purge removes the file after the retention.
+Where the file is left alone, a repair issue names the error until a setup succeeds (`_report_unusable`).
+
+Damage is seen only once, so its repair issue is persistent. Home Assistant saves it up to three minutes later; after a crash before that, only the log tells. The purge removes the file after the retention.
 
 `tests/test_damaged_database.py` damages real files.
 

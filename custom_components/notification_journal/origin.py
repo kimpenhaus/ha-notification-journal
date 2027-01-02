@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from contextvars import ContextVar
 from dataclasses import replace
 from datetime import datetime
@@ -18,6 +19,8 @@ from homeassistant.loader import IntegrationNotLoaded, async_get_loaded_integrat
 from .const import DOMAIN, INTEGRATION_KEY_PREFIX
 from .models import Origin, OriginKind
 from .runs import Run, context_runs, run_context_id, untraced_variable
+
+_LOGGER = logging.getLogger(__name__)
 
 KINDS = {"automation": OriginKind.AUTOMATION, "script": OriginKind.SCRIPT}
 KIND_KEYS = frozenset(kind.value for kind in OriginKind)
@@ -40,7 +43,13 @@ def resolve_origin(hass: HomeAssistant, context: Context, fired: datetime | None
     """
     if (replayed := replayed_origins.get()) is not None:
         return _replayed_origin(replayed, context)
-    if (run := _run(hass, context, fired)) is not None:
+    try:
+        run = _run(hass, context, fired)
+    except AttributeError, LookupError, TypeError:
+        # An update of Home Assistant changed the traces (`internals` reports it); the call is recorded nevertheless.
+        _LOGGER.debug("Could not read the traces", exc_info=True)
+        run = None
+    if run is not None:
         state = hass.states.get(run.entity_id) if run.entity_id else None
         return Origin(
             kind=run.kind,
