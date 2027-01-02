@@ -72,7 +72,7 @@ A power cut or a failing disk or SD card can damage the database. The journal ch
 The report says what became of the journal:
 
 - **Damaged and rebuilt**: the rebuilt journal holds the notifications, the archive and the statistics, as far as they could still be read. The log says what is missing.
-- **Damaged**: a part of the file that holds the notifications could not be read, and a new journal was started.
+- **Damaged**: none of the notifications could be read, and a new journal was started.
 
 When a new journal was started:
 

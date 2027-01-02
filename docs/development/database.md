@@ -23,12 +23,13 @@ Setup runs `PRAGMA integrity_check` before it opens the database (`store.set_asi
 | Found | What happens |
 |-------|--------------|
 | `DAMAGED` or a failed check, also after the whole file could be read | The file, its WAL and SHM become `notification_journal.db.damaged-<time>` |
-| … and the notifications can be read, as when only an index is damaged | A database rebuilt from the tables, without what the panel could not read, takes its place (`store._rebuild`) |
-| … and they cannot be read, or the indexes know of some and none was found | A new database is created and the import runs again |
+| … and any notification can be read, or there was none | A database rebuilt from the tables, without what cannot be read, takes its place (`store._rebuild`) |
+| … and none can be read | A new database is created and the import runs again |
 | A newer version's database | Left alone, the setup fails |
 | `UNAVAILABLE`, such as locked, or an `OSError`, such as too little free space to rebuild | Left alone, Home Assistant tries again (`ConfigEntryNotReady`) |
 | An error of a migration, or any other of SQLite's, as for a file format it does not know | Left alone, the setup fails: the file may be sound, and each try of a migration would copy it again |
 
+- Behind a damaged page of `notifications`, the rows are read one by one, by the rowids in the indexes and those a scan from the end finds (`store._notifications`).
 - The rebuilt file is `notification_journal.db.rebuilt` until it takes its place; after a crash in between, the next setup puts it there.
 - The repair issue is persistent, as the damage is seen only once; Home Assistant's own step confirms it.
 - The purge removes the file after the retention, by the time in its name.

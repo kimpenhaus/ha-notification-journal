@@ -108,10 +108,6 @@ def _garbage_header(path: Path) -> None:
         file.write(b"garbage!" * 20)
 
 
-def _truncated(path: Path) -> None:
-    os.truncate(path, path.stat().st_size // 2)
-
-
 def _garbage_pages(path: Path, name: str = "notifications") -> None:
     """Overwrite a page of a table or index, which SQLite notices only when it reads it."""
     connection = sqlite3.connect(path)
@@ -122,14 +118,7 @@ def _garbage_pages(path: Path, name: str = "notifications") -> None:
         file.write(b"\xa5" * PAGE)
 
 
-def _garbage_schema(path: Path) -> None:
-    """Damage the name of a table, which SQLite then quotes in an error Python cannot decode."""
-    with path.open("r+b") as file:
-        file.seek(file.read(PAGE).index(b"notification_archive") + 12)
-        file.write(b"\xff")
-
-
-DAMAGES = [_garbage_header, _truncated, _garbage_pages, _garbage_schema]
+DAMAGES = [_garbage_header, _garbage_pages]
 
 
 def _small_disk(monkeypatch: pytest.MonkeyPatch, pages: int) -> None:
@@ -231,6 +220,13 @@ async def test_a_rebuilt_journal_waits_until_the_wal_is_gone(path: Path, monkeyp
 
     assert _names(path.parent) == {"journal.db", damaged, f"{damaged}-wal"}
     assert len(await _messages(path)) == 3
+
+
+def _schema(path: Path) -> set[tuple[str, str, str]]:
+    connection = sqlite3.connect(path)
+    objects = set(connection.execute("SELECT type, name, sql FROM sqlite_master"))
+    connection.close()
+    return objects
 
 
 async def _counted(store: NotificationStore) -> int:
@@ -432,6 +428,143 @@ async def test_a_notification_with_damaged_json_is_left_out(path: Path) -> None:
     assert len(await _messages(path)) == 2
 
 
+def _garbage(path: Path, place: slice) -> None:
+    content = bytearray(_read(path))
+    content[place] = b"\xa5" * PAGE
+    _write(path, bytes(content))
+
+
+@pytest.mark.parametrize("index", [None, "notifications_time", "notifications_fts_docsize"])
+async def test_a_damaged_page_costs_only_its_own_notifications(
+    path: Path, index: str | None, caplog: pytest.LogCaptureFixture
+) -> None:
+    await _archived_journal(path)
+    _garbage(path, _first_leaves(path)[1])
+    if index:
+        _garbage_pages(path, index)
+
+    assert set_aside_damaged(str(path)).rebuilt
+
+    store = NotificationStore(str(path))
+    await store.async_open()
+    everywhere = [Query(archive_user_id="sam", archived=archived) for archived in (False, True)]
+    kept, archived = [(await store.async_query(query)).total for query in everywhere]
+    assert archived == 1
+    assert 190 <= kept + archived < 200
+    assert f"Could read {kept + archived} of 200 notifications" in caplog.text
+    assert await _counted(store) == 200
+    await store.async_close()
+    assert store_module._check(str(path)) is None
+
+
+async def test_notifications_lost_with_the_indexes_are_logged(path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    await _journal(path)
+    _garbage(path, _first_leaves(path)[1])
+    for index in ("notifications_time", "notifications_fts_docsize"):
+        _garbage_pages(path, index)
+
+    assert set_aside_damaged(str(path)).rebuilt
+
+    store = NotificationStore(str(path))
+    await store.async_open()
+    assert 190 <= (await store.async_query(Query())).total < 200
+    await store.async_close()
+    assert "Could not read all of the table notifications" in caplog.text
+
+
+async def test_a_journal_cut_short_keeps_what_is_left(path: Path) -> None:
+    await _journal(path)
+    os.truncate(path, len(_read(path)) // 2)
+
+    assert set_aside_damaged(str(path)).rebuilt
+
+    store = NotificationStore(str(path))
+    assert not await store.async_open()
+    assert 0 < (await store.async_query(Query())).total < 200
+    await store.async_close()
+    assert store_module._check(str(path)) is None
+
+
+async def _long_message(path: Path) -> int:
+    """Fill a journal and return where a page is that holds nothing but a part of one long message."""
+    await _journal(path, 150)
+    _change(path, "UPDATE notifications SET message = printf('%.*c', 9000, 'y') WHERE id = 'r70'")
+    content = _read(path)
+    return next(at for at in range(0, len(content), PAGE) if content[at + 4 : at + PAGE] == b"y" * (PAGE - 4))
+
+
+async def test_a_journal_cut_within_a_page_is_rebuilt(path: Path) -> None:
+    os.truncate(path, await _long_message(path) + 100)
+
+    assert set_aside_damaged(str(path)).rebuilt
+
+    assert await _messages(path)
+
+
+async def test_a_damaged_length_costs_only_its_page(path: Path) -> None:
+    await _journal(path)
+    content = bytearray(_read(path))
+    leaf = content[_first_leaves(path)[1]]
+    # A cell starts with the length of its row; this one SQLite reports as out of memory.
+    cell = int.from_bytes(leaf[8:10])
+    leaf[cell : cell + 5] = b"\x8f\xff\xff\xff\x7f"
+    content[_first_leaves(path)[1]] = leaf
+    _write(path, bytes(content))
+
+    assert set_aside_damaged(str(path)).rebuilt
+
+    store = NotificationStore(str(path))
+    await store.async_open()
+    assert 190 <= (await store.async_query(Query())).total < 200
+    await store.async_close()
+
+
+async def test_a_rebuilt_journal_is_not_larger_than_the_damaged_one(path: Path) -> None:
+    await _journal(path, 1000)
+    _garbage(path, _first_leaves(path)[1])
+
+    damaged, _ = set_aside_damaged(str(path))
+
+    assert len(_read(path)) <= len(_read(damaged))
+
+
+async def test_an_index_the_disk_does_not_give_costs_no_notification(
+    path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await _journal(path)
+    _garbage(path, _first_leaves(path)[1])
+    connect = sqlite3.connect
+
+    class Failing(sqlite3.Connection):
+        def execute(self, sql: str, *args: object) -> sqlite3.Cursor:
+            if "INDEXED BY notifications_time" in sql:
+                error = sqlite3.OperationalError("disk I/O error")
+                error.sqlite_errorcode = sqlite3.SQLITE_IOERR
+                raise error
+            return super().execute(sql, *args)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(store_module.sqlite3, "connect", lambda *args: connect(*args, factory=Failing))
+        with pytest.raises(UnavailableError):
+            set_aside_damaged(str(path))
+
+    assert _names(path.parent) == {path.name}
+
+
+async def test_a_damaged_part_of_a_long_message_costs_only_that_notification(path: Path) -> None:
+    page = await _long_message(path)
+    _garbage(path, slice(page, page + PAGE))
+
+    assert set_aside_damaged(str(path)).rebuilt
+
+    messages = await _messages(path)
+    assert not any("y" in message for message in messages)
+    store = NotificationStore(str(path))
+    await store.async_open()
+    assert (await store.async_query(Query())).total == 149
+    await store.async_close()
+
+
 async def test_a_damaged_row_does_not_take_a_sound_one_with_its_rowid(path: Path) -> None:
     await _journal(path, 150)
     connection = sqlite3.connect(path)
@@ -477,17 +610,28 @@ async def test_a_search_index_of_an_unknown_format_is_rebuilt(path: Path) -> Non
     await _whole(path, 200)
 
 
-async def test_a_table_of_someone_else_does_not_stop_the_rebuild(path: Path) -> None:
-    await _archived_journal(path)
-    _change(path, 'CREATE TABLE "my ""notes" (note TEXT)', """INSERT INTO "my ""notes" VALUES ('mine')""")
-    _garbage_pages(path, "notifications_time")
+@pytest.mark.parametrize(
+    ("name", "damaged"),
+    [
+        (b"INDEX notification_counts_slot", b"INDEX n0tification_counts_slot"),
+        (b"TABLE notification_archive", b"TABLE n0tification_archive"),
+        # SQLite quotes this one in an error Python cannot decode.
+        (b"notification_archive", b"notification\xffarchive"),
+    ],
+)
+async def test_a_damaged_schema_is_not_copied(path: Path, name: bytes, damaged: bytes) -> None:
+    await _journal(path)
+    _write(path, _read(path).replace(name, damaged, 1))
 
     assert set_aside_damaged(str(path)).rebuilt
 
-    connection = sqlite3.connect(path)
-    assert connection.execute('SELECT note FROM "my ""notes"').fetchall() == [("mine",)]
-    connection.close()
-    await _whole(path, 200)
+    fresh = path.with_name("fresh.db")
+    await _journal(fresh, 0)
+    assert _schema(path) == _schema(fresh)
+    store = NotificationStore(str(path))
+    await store.async_open()
+    assert (await store.async_query(Query())).total == 200
+    await store.async_close()
 
 
 async def test_lost_notifications_are_logged(path: Path, caplog: pytest.LogCaptureFixture) -> None:
