@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.11.0](https://github.com/kimpenhaus/ha-notification-journal/compare/v0.10.0...v0.11.0) (2027-01-02)
+
+
+### New
+
+* **diagnostics:** add download and repair messages ([#409](https://github.com/kimpenhaus/ha-notification-journal/issues/409)) ([ec8d3f3](https://github.com/kimpenhaus/ha-notification-journal/commit/ec8d3f3ed93d5c3cda6b88f0ae3119b624f54520))
+* **store:** keep what a damaged journal still holds ([#407](https://github.com/kimpenhaus/ha-notification-journal/issues/407)) ([6325caa](https://github.com/kimpenhaus/ha-notification-journal/commit/6325caa53540fd88e09ce91d4d72c1ad0be73785))
+* **store:** rebuild a journal with a damaged index ([#406](https://github.com/kimpenhaus/ha-notification-journal/issues/406)) ([ac78dd2](https://github.com/kimpenhaus/ha-notification-journal/commit/ac78dd2cd0a9261f1ec00146103c27ec3353e53f))
+* **store:** recover from a damaged database ([#403](https://github.com/kimpenhaus/ha-notification-journal/issues/403)) ([a92dc1e](https://github.com/kimpenhaus/ha-notification-journal/commit/a92dc1ecb3cd98bb75e8f35f32347f250e8c3ad2))
+
+
+### Fixed
+
+* **deps:** update dependency marked to v18.4.5 ([#394](https://github.com/kimpenhaus/ha-notification-journal/issues/394)) ([eda983f](https://github.com/kimpenhaus/ha-notification-journal/commit/eda983f6ad28552aac3ab07c526bb482ad09c4a6))
+* **store:** rebuild more of a damaged journal ([#408](https://github.com/kimpenhaus/ha-notification-journal/issues/408)) ([0e7ffcc](https://github.com/kimpenhaus/ha-notification-journal/commit/0e7ffcc2762e43a0e19c395ce37666bae736ca67))
+
 ## [0.10.0](https://github.com/kimpenhaus/ha-notification-journal/compare/v0.9.1...v0.10.0) (2026-12-29)
 
 
