@@ -122,6 +122,50 @@
       "message": "Le Journal des notifications n’est pas configuré."
     }
   },
+  "issues": {
+    "damaged_database": {
+      "title": "La base de données du journal était endommagée",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "La base de données du journal était endommagée",
+            "description": "Le Journal des notifications ne pouvait plus lire sa base de données et en a créé une nouvelle. Le fichier endommagé s’appelle désormais `{file}` et se trouve à côté de `configuration.yaml`.\n\nLe nouveau journal contient ce que le Recorder de Home Assistant avait encore. Les notifications plus anciennes, ce qui était archivé et les statistiques antérieures manquent.\n\nLe fichier endommagé est supprimé après la durée définie sous *Conserver pendant*.\n\nConfirmer ferme ce message."
+          }
+        }
+      }
+    },
+    "rebuilt_database": {
+      "title": "La base de données du journal était endommagée et a été reconstruite",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "La base de données du journal était endommagée et a été reconstruite",
+            "description": "La base de données du Journal des notifications était endommagée. Le journal l’a reconstruite avec ses notifications, les archives et les statistiques, dans la mesure où elles étaient encore lisibles.\n\nLe fichier endommagé s’appelle désormais `{file}` et se trouve à côté de `configuration.yaml`. Il est supprimé après la durée définie sous *Conserver pendant*.\n\nSi cela se reproduit, vérifiez le disque ou la carte SD.\n\nConfirmer ferme ce message."
+          }
+        }
+      }
+    },
+    "unusable_database": {
+      "title": "Le journal ne peut pas utiliser sa base de données",
+      "description": "Le Journal des notifications ne démarre pas et n’enregistre donc rien :\n\n`{error}`\n\nLe fichier a été laissé tel quel. Un autre programme le verrouille peut-être, le disque est peut-être plein ou défectueux, ou Home Assistant n’a pas le droit d’écrire dans le fichier. En général, Home Assistant réessaie de lui-même ; si le journal ne redémarre pas, rechargez l’intégration une fois la cause résolue.\n\nCe message disparaît dès que le journal démarre."
+    },
+    "newer_database": {
+      "title": "La base de données du journal provient d’une version plus récente",
+      "description": "Le Journal des notifications ne démarre pas et n’enregistre donc rien :\n\n`{error}`\n\nInstallez la version du Journal des notifications que vous aviez auparavant, ou une version plus récente. Le fichier a été laissé tel quel.\n\nCe message disparaît dès que le journal démarre."
+    },
+    "missing_traces": {
+      "title": "Le journal ne peut plus lire les traces",
+      "description": "Home Assistant {version} a changé la façon dont il conserve les traces des automatisations et des scripts. Le Journal des notifications continue d’enregistrer, mais l’automatisation ou le script d’origine peut manquer pour certaines notifications, et certaines notifications échouées peuvent apparaître comme envoyées.\n\nMettez à jour le Journal des notifications. Si ce message persiste, signalez-le sur GitHub en joignant les diagnostics de l’intégration ; quelqu’un l’a peut-être déjà fait."
+    },
+    "missing_notify_services": {
+      "title": "Le journal ne peut plus lire les groupes notify ni les téléphones",
+      "description": "Home Assistant {version} a changé la façon dont il conserve ses actions notify. Le Journal des notifications continue d’enregistrer, mais les membres des groupes notify et les personnes à qui appartiennent les téléphones peuvent manquer, et ces personnes ne verront peut-être pas la notification dans leur journal.\n\nMettez à jour le Journal des notifications. Si ce message persiste, signalez-le sur GitHub en joignant les diagnostics de l’intégration ; quelqu’un l’a peut-être déjà fait."
+    },
+    "missing_push_errors": {
+      "title": "Le journal ne distingue plus les envois push non confirmés des échecs",
+      "description": "Home Assistant {version} a changé le texte de l’erreur que renvoie l’application Companion lorsque son serveur push ne répond pas à temps. Le Journal des notifications continue d’enregistrer, mais affiche ces notifications comme échouées au lieu de non confirmées.\n\nMettez à jour le Journal des notifications. Si ce message persiste, signalez-le sur GitHub en joignant les diagnostics de l’intégration ; quelqu’un l’a peut-être déjà fait."
+    }
+  },
   "services": {
     "query": {
       "name": "Interroger",

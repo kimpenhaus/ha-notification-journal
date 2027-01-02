@@ -122,6 +122,50 @@
       "message": "Il Diario delle notifiche non è configurato."
     }
   },
+  "issues": {
+    "damaged_database": {
+      "title": "Il database del diario era danneggiato",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Il database del diario era danneggiato",
+            "description": "Il Diario delle notifiche non riusciva più a leggere il suo database e ne ha creato uno nuovo. Il file danneggiato ora si chiama `{file}` e si trova accanto a `configuration.yaml`.\n\nIl nuovo diario contiene ciò che il Recorder di Home Assistant aveva ancora. Mancano le notifiche più vecchie, ciò che era archiviato e le statistiche precedenti.\n\nIl file danneggiato viene eliminato dopo il tempo impostato in *Conserva per*.\n\nLa conferma chiude questo messaggio."
+          }
+        }
+      }
+    },
+    "rebuilt_database": {
+      "title": "Il database del diario era danneggiato ed è stato ricostruito",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Il database del diario era danneggiato ed è stato ricostruito",
+            "description": "Il database del Diario delle notifiche era danneggiato. Il diario lo ha ricostruito con le notifiche, l'archivio e le statistiche, nella misura in cui erano ancora leggibili.\n\nIl file danneggiato ora si chiama `{file}` e si trova accanto a `configuration.yaml`. Viene eliminato dopo il tempo impostato in *Conserva per*.\n\nSe succede di nuovo, controlla il disco o la scheda SD.\n\nLa conferma chiude questo messaggio."
+          }
+        }
+      }
+    },
+    "unusable_database": {
+      "title": "Il diario non può usare il suo database",
+      "description": "Il Diario delle notifiche non si avvia e quindi non registra nulla:\n\n`{error}`\n\nIl file è stato lasciato com'era. Un altro programma potrebbe bloccarlo, il disco potrebbe essere pieno o guasto, oppure Home Assistant non ha il permesso di scrivere nel file. Di solito Home Assistant riprova da solo; se il diario non riparte, ricarica l'integrazione una volta risolta la causa.\n\nQuesto messaggio scompare non appena il diario si avvia."
+    },
+    "newer_database": {
+      "title": "Il database del diario proviene da una versione più recente",
+      "description": "Il Diario delle notifiche non si avvia e quindi non registra nulla:\n\n`{error}`\n\nInstalla la versione del Diario delle notifiche che avevi prima, o una più recente. Il file è stato lasciato com'era.\n\nQuesto messaggio scompare non appena il diario si avvia."
+    },
+    "missing_traces": {
+      "title": "Il diario non riesce più a leggere le tracce",
+      "description": "Home Assistant {version} ha cambiato il modo in cui conserva le tracce di automazioni e script. Il Diario delle notifiche continua a registrare, ma per alcune notifiche può mancare l'automazione o lo script di origine, e alcune notifiche fallite possono risultare inviate.\n\nAggiorna il Diario delle notifiche. Se questo messaggio resta, segnalalo su GitHub allegando la diagnostica dell'integrazione; qualcuno potrebbe averlo già fatto."
+    },
+    "missing_notify_services": {
+      "title": "Il diario non riesce più a leggere i gruppi notify né i telefoni",
+      "description": "Home Assistant {version} ha cambiato il modo in cui conserva le sue azioni notify. Il Diario delle notifiche continua a registrare, ma possono mancare i membri dei gruppi notify e le persone a cui appartengono i telefoni, e queste persone potrebbero non vedere la notifica nel loro diario.\n\nAggiorna il Diario delle notifiche. Se questo messaggio resta, segnalalo su GitHub allegando la diagnostica dell'integrazione; qualcuno potrebbe averlo già fatto."
+    },
+    "missing_push_errors": {
+      "title": "Il diario non distingue più le notifiche push non confermate da quelle fallite",
+      "description": "Home Assistant {version} ha cambiato il testo dell'errore che l'app Companion restituisce quando il suo server push non risponde in tempo. Il Diario delle notifiche continua a registrare, ma mostra queste notifiche come fallite anziché non confermate.\n\nAggiorna il Diario delle notifiche. Se questo messaggio resta, segnalalo su GitHub allegando la diagnostica dell'integrazione; qualcuno potrebbe averlo già fatto."
+    }
+  },
   "services": {
     "query": {
       "name": "Interroga",
