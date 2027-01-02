@@ -43,6 +43,7 @@ from .const import (
     EVENT_RECORDED,
     EVENT_UNCONFIRMED,
     ISSUE_DAMAGED_DATABASE,
+    ISSUE_REBUILT_DATABASE,
     SIGNAL_CHANGED,
     Visibility,
 )
@@ -58,7 +59,7 @@ from .sources.notify import NotifySource
 from .sources.persistent import PersistentNotificationSource
 from .sources.speech import SpeechSource
 from .sources.telegram import TelegramSource
-from .store import NewerSchemaError, NotificationStore, UnavailableError, remove_database, set_aside_damaged
+from .store import NewerSchemaError, NotificationStore, SetAside, UnavailableError, remove_database, set_aside_damaged
 from .today import TodayCounts
 from .traces import RunWatcher
 from .websocket_api import async_register
@@ -170,24 +171,25 @@ async def async_setup_entry(hass: HomeAssistant, entry: NotificationJournalConfi
 def _set_aside_damaged(hass: HomeAssistant, database: str) -> None:
     """Set a damaged database aside and report it from here: a setup cancelled meanwhile would not, and the next one
     finds no damage."""
-    if (file := set_aside_damaged(database)) is not None:
-        hass.loop.call_soon_threadsafe(_report_damage, hass, file.name)
+    if (damaged := set_aside_damaged(database)) is not None:
+        hass.loop.call_soon_threadsafe(_report_damage, hass, damaged)
 
 
 @callback
-def _report_damage(hass: HomeAssistant, file: str) -> None:
-    """Tell in the repairs that a new journal replaced a damaged one, until someone confirms it."""
+def _report_damage(hass: HomeAssistant, damaged: SetAside) -> None:
+    """Tell in the repairs that a rebuilt or a new journal replaced a damaged one, until someone confirms it."""
+    issue = ISSUE_REBUILT_DATABASE if damaged.rebuilt else ISSUE_DAMAGED_DATABASE
     # An ignored issue would stay ignored when the next damage reports it again.
-    ir.async_delete_issue(hass, DOMAIN, ISSUE_DAMAGED_DATABASE)
+    ir.async_delete_issue(hass, DOMAIN, issue)
     ir.async_create_issue(
         hass,
         DOMAIN,
-        ISSUE_DAMAGED_DATABASE,
+        issue,
         is_fixable=True,
         is_persistent=True,
         severity=ir.IssueSeverity.WARNING,
-        translation_key=ISSUE_DAMAGED_DATABASE,
-        translation_placeholders={"file": file},
+        translation_key=issue,
+        translation_placeholders={"file": damaged.file.name},
     )
 
 
@@ -212,8 +214,10 @@ async def async_unload_entry(hass: HomeAssistant, entry: NotificationJournalConf
 
 async def async_remove_entry(hass: HomeAssistant, entry: NotificationJournalConfigEntry) -> None:
     """Remove the journal with the integration, so a new setup starts empty and imports from the recorder again."""
-    ir.async_delete_issue(hass, DOMAIN, ISSUE_DAMAGED_DATABASE)
     await hass.async_add_executor_job(remove_database, hass.config.path(DATABASE_FILE))
+    # Only now: it waits for a cancelled setup, which may still report damage.
+    for issue in (ISSUE_DAMAGED_DATABASE, ISSUE_REBUILT_DATABASE):
+        ir.async_delete_issue(hass, DOMAIN, issue)
 
 
 async def _import(

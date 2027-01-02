@@ -18,15 +18,18 @@ The worker writes the WAL into the file and then holds every write until the bac
 
 ## Damage
 
-Setup runs `PRAGMA quick_check` before it opens the database (`store.set_aside_damaged`): SQLite opens a file with damaged pages without an error.
+Setup runs `PRAGMA integrity_check` before it opens the database (`store.set_aside_damaged`): SQLite opens a file with damaged pages without an error.
 
 | Found | What happens |
 |-------|--------------|
-| `DAMAGED` or a failed check, also after the whole file could be read | The file, its WAL and SHM become `notification_journal.db.damaged-<time>`; a new database is created and the import runs again |
+| `DAMAGED` or a failed check, also after the whole file could be read | The file, its WAL and SHM become `notification_journal.db.damaged-<time>` |
+| … and the notifications can be read, as when only an index is damaged | A database rebuilt from the tables, without what the panel could not read, takes its place (`store._rebuild`) |
+| … and they cannot be read, or the indexes know of some and none was found | A new database is created and the import runs again |
 | A newer version's database | Left alone, the setup fails |
-| `UNAVAILABLE`, such as locked, or an `OSError` | Left alone, Home Assistant tries again (`ConfigEntryNotReady`) |
+| `UNAVAILABLE`, such as locked, or an `OSError`, such as too little free space to rebuild | Left alone, Home Assistant tries again (`ConfigEntryNotReady`) |
 | An error of a migration, or any other of SQLite's, as for a file format it does not know | Left alone, the setup fails: the file may be sound, and each try of a migration would copy it again |
 
+- The rebuilt file is `notification_journal.db.rebuilt` until it takes its place; after a crash in between, the next setup puts it there.
 - The repair issue is persistent, as the damage is seen only once; Home Assistant's own step confirms it.
 - The purge removes the file after the retention, by the time in its name.
 
@@ -34,7 +37,7 @@ Setup runs `PRAGMA quick_check` before it opens the database (`store.set_aside_d
 
 ## Migrations
 
-`SCHEMA` is the state of a new database. A change raises `SCHEMA_VERSION` and adds a step to `MIGRATIONS`, with a test in `tests/test_migrations.py`. Before migrating, the store copies the database to `notification_journal.db.bak-v<version>`; it keeps the latest copy for `MIGRATION_COPY_DAYS`, as each copy weighs as much as the journal in every backup. A database of a newer version is left alone and the setup fails.
+`SCHEMA` is the state of a new database. A change raises `SCHEMA_VERSION` and adds a step to `MIGRATIONS`, with a test in `tests/test_migrations.py`. A new column of `notifications` goes at the end, and its default into `ADDED_COLUMNS`, for rebuilding an older database. Before migrating, the store copies the database to `notification_journal.db.bak-v<version>`; it keeps the latest copy for `MIGRATION_COPY_DAYS`, as each copy weighs as much as the journal in every backup. A database of a newer version is left alone and the setup fails.
 
 | Version | Step |
 |---------|------|

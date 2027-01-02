@@ -133,6 +133,17 @@
           }
         }
       }
+    },
+    "rebuilt_database": {
+      "title": "Die Datenbank des Verlaufs war beschädigt und wurde neu aufgebaut",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Die Datenbank des Verlaufs war beschädigt und wurde neu aufgebaut",
+            "description": "Die Datenbank des Benachrichtigungsverlaufs war beschädigt. Der Verlauf hat sie mit seinen Benachrichtigungen, dem Archiv und der Statistik neu aufgebaut, soweit sie noch lesbar waren.\n\nDie beschädigte Datei heißt jetzt `{file}` und liegt neben `configuration.yaml`. Sie wird nach der unter *Aufbewahren für* eingestellten Zeit gelöscht.\n\nPassiert das noch einmal, prüfe die Festplatte oder SD-Karte.\n\nDas Bestätigen schließt diese Meldung."
+          }
+        }
+      }
     }
   },
   "services": {
