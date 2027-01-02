@@ -5,7 +5,7 @@ The options are under *Settings → Devices & services → Notification Journal 
 [![Open Notification Journal in your Home Assistant.](https://my.home-assistant.io/badges/integration.svg)](https://my.home-assistant.io/redirect/integration/?domain=notification_journal)
 
 > [!TIP]
-> Changes apply when saved, without a restart.
+> Changes apply when saved, without a restart. The integration reloads for it, and a large journal records nothing for a few seconds meanwhile.
 
 ## Sources
 

@@ -80,10 +80,12 @@ def new_record(
 
     `fields` are the remaining fields of the record: source, channel, message, recipients and optionally title, group.
     """
-    fields.setdefault("title", None)
+    title = fields.pop("title", None)
     record = NotificationRecord(
         id=ulid_now(),
         time=event.time_fired,
+        # A template that renders to `b'…'` gives bytes.
+        title=None if title is None else str(title),
         data=plain(data) if data else None,
         origin=resolve_origin(hass, event.context, event.time_fired),
         context_id=event.context.id,

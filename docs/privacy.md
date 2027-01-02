@@ -15,7 +15,7 @@ With the option *Access* set to nothing, the panel is for administrators only (s
 
 The panel shows the values in your `secrets.yaml`, and the texts you name in the [options](configuration.md#hidden-texts), as •••• until someone asks for them on a card; only then does Home Assistant send them to the browser. They stay as they were sent in:
 
-- the database and every backup, until the retention removes the notification,
+- the database and every backup, until the retention removes the notification, and a [damaged database](#how-long-it-keeps-them) until it is deleted,
 - the [events and the query action](automations.md), as automations need them,
 - what others keep: the phones, the traces of automations and the recorder.
 

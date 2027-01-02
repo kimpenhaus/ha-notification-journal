@@ -1,4 +1,4 @@
-"""Import, once on first setup, the notifications the recorder still holds.
+"""Import, once into a new journal, the notifications the recorder still holds.
 
 The recorder keeps the events of the last days (10 by default), service calls among them. Replaying the calls of
 notify actions, spoken announcements and Telegram, and the answers to buttons, through the same listeners that
