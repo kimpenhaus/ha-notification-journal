@@ -9,8 +9,9 @@ from typing import Any
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
-from homeassistant.exceptions import ConfigEntryError
+from homeassistant.exceptions import ConfigEntryError, ConfigEntryNotReady
 from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.start import async_at_started
@@ -41,6 +42,7 @@ from .const import (
     EVENT_FAILED,
     EVENT_RECORDED,
     EVENT_UNCONFIRMED,
+    ISSUE_DAMAGED_DATABASE,
     SIGNAL_CHANGED,
     Visibility,
 )
@@ -56,7 +58,7 @@ from .sources.notify import NotifySource
 from .sources.persistent import PersistentNotificationSource
 from .sources.speech import SpeechSource
 from .sources.telegram import TelegramSource
-from .store import NewerSchemaError, NotificationStore, remove_database
+from .store import NewerSchemaError, NotificationStore, UnavailableError, remove_database, set_aside_damaged
 from .today import TodayCounts
 from .traces import RunWatcher
 from .websocket_api import async_register
@@ -72,7 +74,8 @@ EVENTS = {
 update."""
 PURGE_INTERVAL = timedelta(days=1)
 IMPORT_BEFORE = "import_before"
-"""Kept in the entry's data from first setup until the import from the recorder is done: up to when it reads."""
+"""Kept in the entry's data from when the database is created until the import from the recorder is done: up to when it
+reads."""
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 
@@ -105,12 +108,18 @@ async def async_setup_entry(hass: HomeAssistant, entry: NotificationJournalConfi
     title = options.get(CONF_PANEL_TITLE) or await async_panel_title(hass)
     again = HIDDEN_TEXTS in hass.data
     hass.data[HIDDEN_TEXTS] = await hass.async_add_executor_job(_load_hidden_texts, hass, options)
-    store = NotificationStore(hass.config.path(DATABASE_FILE))
+    database = hass.config.path(DATABASE_FILE)
+    store = NotificationStore(database)
     try:
+        await hass.async_add_executor_job(_set_aside_damaged, hass, database)
         created = await store.async_open()
-    except NewerSchemaError as err:
+    except Exception as err:
         await store.async_close()
-        raise ConfigEntryError(str(err)) from err
+        if isinstance(err, NewerSchemaError):
+            raise ConfigEntryError(str(err)) from err
+        if isinstance(err, UnavailableError):
+            raise ConfigEntryNotReady(str(err)) from err
+        raise
     if created:
         hass.config_entries.async_update_entry(entry, data={**entry.data, IMPORT_BEFORE: dt_util.utcnow().timestamp()})
     runtime = RuntimeData(store=store, counts=TodayCounts(hass, entry, store))
@@ -158,6 +167,30 @@ async def async_setup_entry(hass: HomeAssistant, entry: NotificationJournalConfi
     return True
 
 
+def _set_aside_damaged(hass: HomeAssistant, database: str) -> None:
+    """Set a damaged database aside and report it from here: a setup cancelled meanwhile would not, and the next one
+    finds no damage."""
+    if (file := set_aside_damaged(database)) is not None:
+        hass.loop.call_soon_threadsafe(_report_damage, hass, file.name)
+
+
+@callback
+def _report_damage(hass: HomeAssistant, file: str) -> None:
+    """Tell in the repairs that a new journal replaced a damaged one, until someone confirms it."""
+    # An ignored issue would stay ignored when the next damage reports it again.
+    ir.async_delete_issue(hass, DOMAIN, ISSUE_DAMAGED_DATABASE)
+    ir.async_create_issue(
+        hass,
+        DOMAIN,
+        ISSUE_DAMAGED_DATABASE,
+        is_fixable=True,
+        is_persistent=True,
+        severity=ir.IssueSeverity.WARNING,
+        translation_key=ISSUE_DAMAGED_DATABASE,
+        translation_placeholders={"file": file},
+    )
+
+
 def _load_hidden_texts(hass: HomeAssistant, options: dict[str, Any]) -> HiddenTexts:
     """Read the texts the panel hides, from the options and `secrets.yaml`."""
     own = [url for url in (hass.config.internal_url, hass.config.external_url) if url]
@@ -179,6 +212,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: NotificationJournalConf
 
 async def async_remove_entry(hass: HomeAssistant, entry: NotificationJournalConfigEntry) -> None:
     """Remove the journal with the integration, so a new setup starts empty and imports from the recorder again."""
+    ir.async_delete_issue(hass, DOMAIN, ISSUE_DAMAGED_DATABASE)
     await hass.async_add_executor_job(remove_database, hass.config.path(DATABASE_FILE))
 
 

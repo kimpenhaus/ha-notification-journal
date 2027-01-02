@@ -1,6 +1,6 @@
 # Import from the recorder
 
-What the first setup imports (`importer.py`). What users see: [Import from the recorder](../how-it-records.md#import-from-the-recorder).
+What a new database gets from the recorder (`importer.py`), on first setup or in place of a [damaged one](database.md#damage). What users see: [Import from the recorder](../how-it-records.md#import-from-the-recorder).
 
 - **When**: once, when opening the store creates the database, after Home Assistant has started (`async_at_started`), so the entities an old call named exist again. `import_before` in the entry marks the time before the sources started; an import cut short deletes what it imported and starts over.
 - **What**: the recorder's `call_service` events of the recorded domains, the answers, and the run events of the same contexts, read-only (`recorder.session_scope`). The query finds calls by their compact JSON and uses `UNION ALL`, so each part uses an index in SQLite, MariaDB and PostgreSQL.
@@ -11,7 +11,7 @@ What the first setup imports (`importer.py`). What users see: [Import from the r
 > [!WARNING]
 > The recorder's tables are not Home Assistant's API. If they change, the import logs a warning and the journal starts empty.
 
-Removing the integration deletes the database, its WAL and SHM files and the migration copies (`store.remove_database`), so a new setup imports again.
+Removing the integration deletes the database, its WAL and SHM files, the migration copies and damaged databases set aside (`store.remove_database`), so a new setup imports again.
 
 ---
 

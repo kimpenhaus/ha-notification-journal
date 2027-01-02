@@ -122,6 +122,19 @@
       "message": "Der Benachrichtigungsverlauf ist nicht eingerichtet."
     }
   },
+  "issues": {
+    "damaged_database": {
+      "title": "Die Datenbank des Verlaufs war beschädigt",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Die Datenbank des Verlaufs war beschädigt",
+            "description": "Der Benachrichtigungsverlauf konnte seine Datenbank nicht mehr lesen und hat eine neue angelegt. Die beschädigte Datei heißt jetzt `{file}` und liegt neben `configuration.yaml`.\n\nDer neue Verlauf enthält, was der Recorder von Home Assistant noch hatte. Ältere Benachrichtigungen, das Archivierte und die bisherige Statistik fehlen.\n\nDie beschädigte Datei wird nach der unter *Aufbewahren für* eingestellten Zeit gelöscht.\n\nDas Bestätigen schließt diese Meldung."
+          }
+        }
+      }
+    }
+  },
   "services": {
     "query": {
       "name": "Abfragen",

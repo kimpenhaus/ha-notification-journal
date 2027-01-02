@@ -1,6 +1,6 @@
 # Database
 
-The journal's own database: file, backups, migrations, data model and statistics (`store.py`, `statistics.py`).
+The journal's own database: file, backups, damage, migrations, data model and statistics (`store.py`, `statistics.py`).
 
 ## The file
 
@@ -15,6 +15,22 @@ The worker writes the WAL into the file and then holds every write until the bac
 - A pause replaced by a newer one cannot end it (`_end_pause`).
 - No pause starts once `async_close` has begun: the post-backup skips an entry being unloaded and would never end it.
 - `async_close` closes the read-only connection first, so the main one writes the WAL back.
+
+## Damage
+
+Setup runs `PRAGMA quick_check` before it opens the database (`store.set_aside_damaged`): SQLite opens a file with damaged pages without an error.
+
+| Found | What happens |
+|-------|--------------|
+| `DAMAGED` or a failed check, also after the whole file could be read | The file, its WAL and SHM become `notification_journal.db.damaged-<time>`; a new database is created and the import runs again |
+| A newer version's database | Left alone, the setup fails |
+| `UNAVAILABLE`, such as locked, or an `OSError` | Left alone, Home Assistant tries again (`ConfigEntryNotReady`) |
+| An error of a migration, or any other of SQLite's, as for a file format it does not know | Left alone, the setup fails: the file may be sound, and each try of a migration would copy it again |
+
+- The repair issue is persistent, as the damage is seen only once; Home Assistant's own step confirms it.
+- The purge removes the file after the retention, by the time in its name.
+
+`tests/test_damaged_database.py` damages real files.
 
 ## Migrations
 

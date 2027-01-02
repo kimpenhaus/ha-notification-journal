@@ -53,7 +53,8 @@ An export is a file on the device of whoever made it, with what they may see in 
 | Notifications | Old entries are deleted once a day, as *Keep for* and *At most* under *Retention* say. |
 | Counts of the statistics | As long as *Keep statistics for (years)* says, also after the notifications are deleted. |
 | Backups | The database is part of every Home Assistant backup; while one is created, the journal records nothing new, for 30 minutes at most, and then catches up; see [During a backup](using-the-panel.md#during-a-backup). |
-| Removing the integration | Deletes the database with it; setting it up again starts a new journal. |
+| A damaged database | Set aside as a file of its own, which backups include, and deleted after the time under *Keep for*, counted from that day; see [Troubleshooting](troubleshooting.md#home-assistant-reports-that-the-journals-database-was-damaged). |
+| Removing the integration | Deletes the database with it, a damaged one set aside included; setting it up again starts a new journal. |
 
 ---
 

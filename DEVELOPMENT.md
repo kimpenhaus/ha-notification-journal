@@ -25,7 +25,7 @@ A test that checks events, sensors or panel updates calls `hass.async_block_till
 | [Failures and status](docs/development/failures-and-status.md) | Failed and unconfirmed calls, the status of a notification |
 | [Tags](docs/development/tags.md) | Replaced and withdrawn notifications |
 | [Origin](docs/development/origin.md) | Which run, user or integration made a call |
-| [Import from the recorder](docs/development/import.md) | The first setup's import |
+| [Import from the recorder](docs/development/import.md) | The import into a new database |
 | [Recording tests](docs/development/recording-tests.md) | Cases, combinations, deviations |
 | [Database](docs/development/database.md) | File, backups, migrations, data model, statistics |
 | [API](docs/development/api.md) | WebSocket commands, query action, events, sensors |

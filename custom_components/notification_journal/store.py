@@ -10,9 +10,9 @@ import sqlite3
 import threading
 import time
 from collections import Counter, defaultdict
-from collections.abc import AsyncIterator, Callable, Collection
+from collections.abc import AsyncIterator, Callable, Collection, Iterator
 from concurrent.futures import Future, ThreadPoolExecutor, wait
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, closing, contextmanager, suppress
 from contextvars import ContextVar
 from dataclasses import asdict, dataclass, field, replace
 from datetime import date, datetime, timedelta, tzinfo
@@ -294,18 +294,142 @@ MIGRATIONS: dict[int, tuple[Migration, ...]] = {
 
 COPY_SUFFIX = ".bak-v"
 """The suffix of a copy made before a migration, followed by the version it was."""
+COMPANIONS = ("-wal", "-shm")
+"""The suffixes of the files SQLite keeps beside a database."""
+DAMAGED_SUFFIX = ".damaged-"
+"""The suffix of a damaged database set aside, followed by when that was (`DAMAGED_TIME`)."""
+DAMAGED_TIME = "%Y%m%d-%H%M%S"
+"""In local time; as text, an earlier time sorts before a later one."""
+DAMAGED = {sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB}
+UNAVAILABLE = {
+    sqlite3.SQLITE_BUSY,
+    sqlite3.SQLITE_CANTOPEN,
+    sqlite3.SQLITE_FULL,
+    sqlite3.SQLITE_IOERR,
+    sqlite3.SQLITE_LOCKED,
+    sqlite3.SQLITE_PERM,
+    sqlite3.SQLITE_READONLY,
+}
+"""What keeps SQLite from using a database whose content may be fine."""
 
 
 def _migration_copy(database: Path) -> re.Pattern[str]:
     return re.compile(rf"{re.escape(database.name)}{re.escape(COPY_SUFFIX)}(\d+)")
 
 
+def _damaged_file(database: Path) -> re.Pattern[str]:
+    """Match a damaged database set aside, with the WAL and SHM files that went with it."""
+    return re.compile(
+        rf"{re.escape(database.name)}{re.escape(DAMAGED_SUFFIX)}(\d{{8}}-\d{{6}})(?:{'|'.join(COMPANIONS)})?"
+    )
+
+
 def _user_version(connection: sqlite3.Connection) -> int:
     return int(connection.execute("PRAGMA user_version").fetchone()[0])
 
 
+def _failed_with(error: sqlite3.Error, codes: set[int]) -> bool:
+    """Return whether SQLite reported one of these primary result codes; Python's own errors carry none."""
+    return getattr(error, "sqlite_errorcode", 0) & 0xFF in codes
+
+
+@contextmanager
+def _trying(path: str) -> Iterator[None]:
+    """Raise `UnavailableError` for what may work on the next try."""
+    try:
+        yield
+    except (sqlite3.OperationalError, OSError) as error:
+        if isinstance(error, OSError) or _failed_with(error, UNAVAILABLE):
+            raise UnavailableError(f"{path} cannot be used: {error}") from error
+        raise
+
+
+def _check(path: str) -> str | None:
+    """Return what SQLite finds wrong in a database, None where nothing is or a newer version wrote it.
+
+    On a connection of its own: one that ran the check can refuse the checkpoint before a backup as locked. Not
+    `integrity_check`, which also compares the indexes: a newer SQLite may evaluate the expression of `TAG_INDEX`
+    otherwise, and a sound journal would count as damaged.
+    """
+    try:
+        with closing(sqlite3.connect(path)) as connection:
+            connection.text_factory = lambda text: text.decode(errors="replace")
+            if _user_version(connection) > SCHEMA_VERSION:
+                return None
+            result = str(connection.execute("PRAGMA quick_check(1)").fetchone()[0])
+    except UnicodeDecodeError as error:
+        # SQLite's message quotes a damaged name of the schema, which Python cannot decode.
+        return str(error)
+    except sqlite3.DatabaseError as error:
+        if _failed_with(error, DAMAGED):
+            return str(error)
+        raise
+    return None if result == "ok" else result
+
+
+def _read_through(path: str) -> None:
+    """Read a database and its WAL to the end; raise where the disk does not give them."""
+    for file in (Path(path), Path(f"{path}-wal")):
+        with suppress(FileNotFoundError), file.open("rb") as content:
+            while content.read(1 << 20):
+                pass
+
+
+def _damage(path: str) -> str | None:
+    """Return what is damaged in a database, None where nothing is.
+
+    The check reports a page the disk did not give like a damaged one, so it counts only once the whole file could be
+    read.
+    """
+    if _check(path) is None:
+        return None
+    _read_through(path)
+    return _check(path)
+
+
+def set_aside_damaged(path: str) -> Path | None:
+    """Rename a damaged database, so opening creates a new one; return where it went, None where nothing is damaged.
+
+    Its WAL and SHM files go with it under the names SQLite looks for. One that cannot be renamed does no harm: SQLite
+    drops a WAL without its database.
+    """
+    with _trying(path):
+        if (damage := _damage(path)) is None:
+            return None
+        target = Path(f"{path}{DAMAGED_SUFFIX}{dt_util.now().strftime(DAMAGED_TIME)}")
+        Path(path).rename(target)
+    for suffix in COMPANIONS:
+        with suppress(OSError):
+            Path(f"{path}{suffix}").rename(f"{target}{suffix}")
+    _LOGGER.warning("%s is damaged (%s); moved it to %s, starting a new journal", path, damage, target)
+    return target
+
+
+def _files_named(database: Path, name: Callable[[Path], re.Pattern[str]]) -> list[tuple[re.Match[str], Path]]:
+    """Return the files beside a database whose name matches what `name` makes of it, with the match."""
+    pattern = name(database)
+    try:
+        return [(match, file) for file in database.parent.iterdir() if (match := pattern.fullmatch(file.name))]
+    except OSError as error:
+        _LOGGER.warning("Could not look for old copies of %s: %s", database, error)
+        return []
+
+
+def _remove_files(files: list[Path], before: float | None = None) -> None:
+    """Remove files, with `before` only those last changed until then; one that cannot be removed is skipped."""
+    for file in files:
+        try:
+            if before is not None and file.stat().st_mtime > before:
+                continue
+            file.unlink()
+        except OSError as error:
+            _LOGGER.warning("Could not remove %s: %s", file, error)
+            continue
+        _LOGGER.debug("Removed %s", file)
+
+
 def remove_database(path: str) -> None:
-    """Delete a journal: its database, WAL and SHM files and the copies made before migrations.
+    """Delete a journal: its database, WAL and SHM files, the copies made before migrations and what was set aside.
 
     A database of a newer version, which setup refused, stays: it belongs to the version that wrote it.
     """
@@ -314,14 +438,19 @@ def remove_database(path: str) -> None:
         connection = sqlite3.connect(f"file:{database}?mode=ro", uri=True)
         try:
             newer = _user_version(connection) > SCHEMA_VERSION
+        except sqlite3.DatabaseError as error:
+            if not _failed_with(error, DAMAGED):
+                raise
+            newer = False
         finally:
             connection.close()
         if newer:
             _LOGGER.warning("Kept %s: a newer version of Notification Journal wrote it", database)
             return
-    copy = _migration_copy(database)
+    own = {database.name, *(f"{database.name}{suffix}" for suffix in COMPANIONS)}
+    kept = (_migration_copy(database), _damaged_file(database))
     for file in database.parent.iterdir():
-        if file.name in (database.name, f"{database.name}-wal", f"{database.name}-shm") or copy.fullmatch(file.name):
+        if file.name in own or any(name.fullmatch(file.name) for name in kept):
             file.unlink(missing_ok=True)
 
 
@@ -358,6 +487,10 @@ class TagClose:
 
 class NewerSchemaError(RuntimeError):
     """The database was written by a newer version of the integration."""
+
+
+class UnavailableError(RuntimeError):
+    """The database cannot be used right now, as while another program locks it; its content may be fine."""
 
 
 @dataclass(slots=True, kw_only=True)
@@ -829,11 +962,13 @@ class NotificationStore:
     async def async_purge(self, retention_days: int, max_entries: int, statistics_years: int) -> int:
         """Delete records older than the retention and beyond the maximum number; return how many.
 
+        A damaged database goes once it was set aside for as long as the retention: its records would be gone by then.
         The counts are kept for statistics_years calendar years, and never shorter than the records.
         """
         cutoff = (dt_util.utcnow() - timedelta(days=retention_days)).timestamp()
         counts_cutoff = min(cutoff, year_start(dt_util.now(), statistics_years).timestamp())
         removed = await self._run(self._purge, cutoff, max_entries, counts_cutoff)
+        await self._run(self._remove_damaged, dt_util.now() - timedelta(days=retention_days))
         if removed:
             self._notify("reload", "")
         return removed
@@ -910,11 +1045,15 @@ class NotificationStore:
     def _open(self) -> bool:
         connection = sqlite3.connect(self._path, check_same_thread=False)
         try:
-            created = self._migrate(connection)
-            connection.execute("PRAGMA journal_mode = WAL")
-            # Safe with WAL and much faster, as Home Assistant's recorder sets it for SQLite.
-            connection.execute("PRAGMA synchronous = NORMAL")
-            connection.execute("PRAGMA foreign_keys = ON")
+            with _trying(self._path):
+                created = self._create(connection)
+            # Not tried again by itself: each try would copy the whole database first.
+            self._migrate(connection)
+            with _trying(self._path):
+                connection.execute("PRAGMA journal_mode = WAL")
+                # Safe with WAL and much faster, as Home Assistant's recorder sets it for SQLite.
+                connection.execute("PRAGMA synchronous = NORMAL")
+                connection.execute("PRAGMA foreign_keys = ON")
         except BaseException:
             connection.close()
             raise
@@ -922,46 +1061,39 @@ class NotificationStore:
         self._remove_migration_copies()
         return created
 
+    def _remove_damaged(self, before: datetime) -> None:
+        """Remove the damaged databases set aside before a local time."""
+        expired = before.strftime(DAMAGED_TIME)
+        files = _files_named(Path(self._path), _damaged_file)
+        _remove_files([file for match, file in files if match[1] < expired])
+
     def _remove_migration_copies(self) -> None:
         """Remove the copies made before migrations: all but the latest, and that one after MIGRATION_COPY_DAYS."""
-        database = Path(self._path)
-        name = _migration_copy(database)
-        try:
-            copies = sorted(
-                (int(match[1]), path) for path in database.parent.iterdir() if (match := name.fullmatch(path.name))
-            )
-        except OSError as error:
-            _LOGGER.warning("Could not look for old copies of %s: %s", database, error)
-            return
+        copies = sorted((int(match[1]), file) for match, file in _files_named(Path(self._path), _migration_copy))
         expired = time.time() - MIGRATION_COPY_DAYS * 86400
-        for index, (_, copy) in enumerate(copies):
-            try:
-                if index == len(copies) - 1 and copy.stat().st_mtime > expired:
-                    continue
-                copy.unlink()
-            except OSError as error:
-                _LOGGER.warning("Could not remove %s: %s", copy, error)
-                continue
-            _LOGGER.debug("Removed %s, a copy made before a schema migration", copy)
+        _remove_files([file for _, file in copies[:-1]])
+        _remove_files([file for _, file in copies[-1:]], before=expired)
 
-    def _migrate(self, connection: sqlite3.Connection) -> bool:
-        """Create a new database, or bring an older one to SCHEMA_VERSION step by step after a backup.
-
-        Return whether the database was created.
-        """
-        version = _user_version(connection)
+    def _create(self, connection: sqlite3.Connection) -> bool:
+        """Create the schema of a new database; return whether it was one. Raise where a newer version wrote it."""
         if connection.execute("SELECT 1 FROM sqlite_master WHERE name = 'notifications'").fetchone() is None:
-            connection.executescript(SCHEMA)
-            connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+            # The commit is the last step that can fail, so the next try finds no database half made, nor a finished
+            # one whose import nobody started.
+            connection.execute("PRAGMA journal_mode = WAL")
+            connection.executescript(f"BEGIN;{SCHEMA};PRAGMA user_version = {SCHEMA_VERSION};COMMIT;")
             return True
-        if version > SCHEMA_VERSION:
+        if (version := _user_version(connection)) > SCHEMA_VERSION:
             raise NewerSchemaError(
                 f"{self._path} has schema version {version}, this version of the integration knows "
                 f"{SCHEMA_VERSION}; it was left untouched"
             )
-        version = max(version, 1)
+        return False
+
+    def _migrate(self, connection: sqlite3.Connection) -> None:
+        """Bring an older database to SCHEMA_VERSION step by step after a backup."""
+        version = max(_user_version(connection), 1)
         if version == SCHEMA_VERSION:
-            return False
+            return
         backup = sqlite3.connect(f"{self._path}{COPY_SUFFIX}{version}")
         with backup:
             connection.backup(backup)
@@ -981,7 +1113,6 @@ class NotificationStore:
                 raise
             _LOGGER.info("Migrated %s to schema version %s", self._path, step)
         connection.executescript(SCHEMA)
-        return False
 
     def _close(self) -> None:
         if self._connection is not None:
