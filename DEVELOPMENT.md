@@ -28,7 +28,7 @@ A test that checks events, sensors or panel updates calls `hass.async_block_till
 | [Import from the recorder](docs/development/import.md) | The import into a new database |
 | [Recording tests](docs/development/recording-tests.md) | Cases, combinations, deviations |
 | [Database](docs/development/database.md) | File, backups, migrations, data model, statistics |
-| [API](docs/development/api.md) | WebSocket commands, query action, events, sensors |
+| [API](docs/development/api.md) | WebSocket commands, query action, events, sensors, diagnostics |
 | [Panel](docs/development/panel.md) | Build, texts, *Send to …*, icon, screenshots |
 | [CI and releases](docs/development/ci-and-releases.md) | CI, Renovate, HACS, Crowdin, issues, releases, betas |
 

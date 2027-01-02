@@ -144,6 +144,26 @@
           }
         }
       }
+    },
+    "unusable_database": {
+      "title": "The journal cannot use its database",
+      "description": "Notification Journal does not start, so it records nothing:\n\n`{error}`\n\nThe file was left as it is. Another program may lock it, the disk may be full or broken, or Home Assistant is not allowed to write the file. Usually Home Assistant tries again by itself; if the journal does not come back, reload the integration once the cause is solved.\n\nThis message goes away once the journal starts."
+    },
+    "newer_database": {
+      "title": "The journal's database is from a newer version",
+      "description": "Notification Journal does not start, so it records nothing:\n\n`{error}`\n\nInstall the version of Notification Journal you had before, or a newer one. The file was left as it is.\n\nThis message goes away once the journal starts."
+    },
+    "missing_traces": {
+      "title": "The journal cannot read the traces any more",
+      "description": "Home Assistant {version} changed how it keeps the traces of automations and scripts. Notification Journal still records, but some notifications may show no automation or script as their origin, and some failed ones may show as sent.\n\nUpdate Notification Journal. If this message stays, report it with the diagnostics of the integration; someone may have done so already."
+    },
+    "missing_notify_services": {
+      "title": "The journal cannot read the notify groups and phones any more",
+      "description": "Home Assistant {version} changed how it keeps its notify actions. Notification Journal still records, but the members of notify groups and the people behind the phones may be missing, and these people may not see the notification in their journal.\n\nUpdate Notification Journal. If this message stays, report it with the diagnostics of the integration; someone may have done so already."
+    },
+    "missing_push_errors": {
+      "title": "The journal cannot tell unconfirmed pushes from failed ones any more",
+      "description": "Home Assistant {version} changed the text of the Companion app's error when its push server does not answer in time. Notification Journal still records, but shows such notifications as failed instead of unconfirmed.\n\nUpdate Notification Journal. If this message stays, report it with the diagnostics of the integration; someone may have done so already."
     }
   },
   "services": {

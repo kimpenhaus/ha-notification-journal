@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import sqlite3
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
+from functools import partial
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
+from homeassistant.const import __version__ as HA_VERSION
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryError, ConfigEntryNotReady
 from homeassistant.helpers import config_validation as cv
@@ -43,13 +46,18 @@ from .const import (
     EVENT_RECORDED,
     EVENT_UNCONFIRMED,
     ISSUE_DAMAGED_DATABASE,
+    ISSUE_NEWER_DATABASE,
     ISSUE_REBUILT_DATABASE,
+    ISSUE_UNUSABLE_DATABASE,
+    ISSUES_INTERNALS,
+    ISSUES_URL,
     SIGNAL_CHANGED,
     Visibility,
 )
 from .failures import watch_failures
 from .hidden import HIDDEN_TEXTS, HiddenTexts, load_hidden_texts
 from .importer import async_import
+from .internals import check_internals
 from .models import Answer
 from .panel import async_panel_title, async_register_frontend, async_register_panel, async_remove_panel
 from .recipients import qualify_channel
@@ -116,6 +124,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: NotificationJournalConfi
         created = await store.async_open()
     except Exception as err:
         await store.async_close()
+        _report_unusable(hass, entry, err)
         if isinstance(err, NewerSchemaError):
             raise ConfigEntryError(str(err)) from err
         if isinstance(err, UnavailableError):
@@ -130,10 +139,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: NotificationJournalConfi
             runtime.stop.append(await PersistentNotificationSource(hass, store).async_start())
         await runtime.counts.async_config_entry_first_refresh()
         runtime.stop.extend(runtime.counts.follow())
-    except Exception:
+    except Exception as err:
         _stop(runtime)
         await store.async_close()
+        # The first refresh raises its own error from that of the database.
+        if isinstance(error := err.__cause__ or err, sqlite3.Error):
+            _report_unusable(hass, entry, error)
         raise
+    for issue in (ISSUE_NEWER_DATABASE, ISSUE_UNUSABLE_DATABASE):
+        ir.async_delete_issue(hass, DOMAIN, issue)
     entry.runtime_data = runtime
     if (before := entry.data.get(IMPORT_BEFORE)) is not None:
 
@@ -193,6 +207,51 @@ def _report_damage(hass: HomeAssistant, damaged: SetAside) -> None:
     )
 
 
+@callback
+def _report_unusable(hass: HomeAssistant, entry: NotificationJournalConfigEntry, error: BaseException) -> None:
+    """Tell in the repairs why the journal does not start, until it does."""
+    issue, other = ISSUE_UNUSABLE_DATABASE, ISSUE_NEWER_DATABASE
+    if isinstance(error, NewerSchemaError):
+        issue, other = other, issue
+    ir.async_delete_issue(hass, DOMAIN, other)
+    # Every user can read it: no text of another error, which may quote a notification, and no folder.
+    ours = isinstance(error, (NewerSchemaError, UnavailableError, sqlite3.Error))
+    text = str(error).replace(hass.config.path(""), "") if ours else type(error).__name__
+    ir.async_create_issue(
+        hass,
+        DOMAIN,
+        issue,
+        config_entry_id=entry.entry_id,
+        is_fixable=False,
+        severity=ir.IssueSeverity.ERROR,
+        translation_key=issue,
+        translation_placeholders={"error": text},
+    )
+
+
+@callback
+def _report_internals(entry: NotificationJournalConfigEntry, hass: HomeAssistant, _now: datetime | None = None) -> None:
+    """Tell in the repairs what the journal no longer finds in Home Assistant, until it does."""
+    for name, found in check_internals(hass).items():
+        issue = ISSUES_INTERNALS[name]
+        if found:
+            ir.async_delete_issue(hass, DOMAIN, issue)
+        if found is not False:
+            continue
+        ir.async_create_issue(
+            hass,
+            DOMAIN,
+            issue,
+            # Home Assistant hides the issue while the entry is disabled, and removes it with the entry.
+            config_entry_id=entry.entry_id,
+            is_fixable=False,
+            severity=ir.IssueSeverity.WARNING,
+            learn_more_url=ISSUES_URL,
+            translation_key=issue,
+            translation_placeholders={"version": HA_VERSION},
+        )
+
+
 def _load_hidden_texts(hass: HomeAssistant, options: dict[str, Any]) -> HiddenTexts:
     """Read the texts the panel hides, from the options and `secrets.yaml`."""
     own = [url for url in (hass.config.internal_url, hass.config.external_url) if url]
@@ -214,10 +273,12 @@ async def async_unload_entry(hass: HomeAssistant, entry: NotificationJournalConf
 
 async def async_remove_entry(hass: HomeAssistant, entry: NotificationJournalConfigEntry) -> None:
     """Remove the journal with the integration, so a new setup starts empty and imports from the recorder again."""
-    await hass.async_add_executor_job(remove_database, hass.config.path(DATABASE_FILE))
-    # Only now: it waits for a cancelled setup, which may still report damage.
-    for issue in (ISSUE_DAMAGED_DATABASE, ISSUE_REBUILT_DATABASE):
-        ir.async_delete_issue(hass, DOMAIN, issue)
+    try:
+        await hass.async_add_executor_job(remove_database, hass.config.path(DATABASE_FILE))
+    finally:
+        # Only now: it waits for a cancelled setup, which may still report damage.
+        for issue in (ISSUE_DAMAGED_DATABASE, ISSUE_REBUILT_DATABASE):
+            ir.async_delete_issue(hass, DOMAIN, issue)
 
 
 async def _import(
@@ -280,6 +341,9 @@ def _start(
     stop.append(store.async_add_listener(_changed))
     _purge()
     stop.append(async_track_time_interval(hass, _purge, PURGE_INTERVAL))
+    # Once everything is set up, and again for the phones, groups and runs that come later.
+    stop.append(async_at_started(hass, partial(_report_internals, entry)))
+    stop.append(async_track_time_interval(hass, partial(_report_internals, entry, hass), PURGE_INTERVAL))
     excluded = {qualify_channel(channel) for channel in options[CONF_EXCLUDED_CHANNELS]}
     if options[CONF_RECORD_NOTIFY]:
         stop.append(watch_failures(hass, store, excluded))

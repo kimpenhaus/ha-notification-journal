@@ -3,7 +3,7 @@
 Answers to common questions, each with a link to where it is explained in full.
 
 > [!TIP]
-> For anything else, ask in the [discussions](https://github.com/kimpenhaus/ha-notification-journal/discussions/categories/q-a).
+> For anything else, ask in the [discussions](https://github.com/kimpenhaus/ha-notification-journal/discussions/categories/q-a), or [report a bug](#reporting-a-bug).
 
 ## A notification is missing
 
@@ -89,11 +89,38 @@ The journal looks for damage only when it starts. When the log says *Could not s
 
 ## The integration does not start: the database cannot be used
 
-Another program locks `notification_journal.db`, the disk is full or cannot be read, or Home Assistant may not write the file. The journal leaves the file as it is, and mostly Home Assistant tries again by itself. Replacing a damaged database needs as much free space as the file is large. Close the other program, free some space or correct the permissions; if the journal does not come back, reload the integration.
+*Settings → System → Repairs* names the error, and the message goes away once the journal starts.
+
+Another program locks `notification_journal.db`, the disk is full or cannot be read, or Home Assistant is not allowed to write the file. The journal leaves the file as it is, and usually Home Assistant tries again by itself. Replacing a damaged database needs as much free space as the file is large. Close the other program, free some space or correct the permissions; if the journal does not come back, reload the integration.
+
+When the message says that the database is from a newer version, install the version of Notification Journal you had before, or a newer one.
+
+## Home Assistant reports that the journal cannot read something any more
+
+The journal reads some things that Home Assistant offers no official way to, and an update can change them. It still records, but without what the message names:
+
+| The journal cannot … | What you may notice |
+|----------------------|---------------------|
+| **read the traces** | The origin is missing, or a failed notification shows as *Sent*. |
+| **read the notify groups and phones** | The members of a group or the people behind the phones are missing, and these people may not see the notification in their journal. |
+| **tell unconfirmed pushes from failed ones** | A push the push server did not confirm shows as *Failed* instead of *Unconfirmed*. |
+
+Update Notification Journal. If the message stays, [report it](#reporting-a-bug).
 
 ## The panel is not in the sidebar
 
 The option *Show in the sidebar* may be off; the panel stays reachable under `/notification-journal`. For users without administrator rights, *Access* may be set to nothing. See [Configuration](configuration.md).
+
+## Reporting a bug
+
+1. Go to *Settings → Devices & services → Notification Journal*.
+2. Open the menu *⋮* of the entry and choose *Download diagnostics*.
+3. Open a [bug report](https://github.com/kimpenhaus/ha-notification-journal/issues/new?template=bug_report.yml) and drop the file into *Diagnostics*.
+
+The file holds no texts, names or entity IDs of your notifications; [Privacy](privacy.md#what-the-diagnostics-hold) lists what it does hold.
+
+> [!NOTE]
+> Home Assistant offers the download only while the journal runs. When it does not start, paste the message from *Settings → System → Repairs* into *Diagnostics* instead.
 
 ---
 

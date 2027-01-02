@@ -45,6 +45,7 @@ jobs:
             sources
             origin
             backup
+            diagnostics
             automations
             i18n
             readme

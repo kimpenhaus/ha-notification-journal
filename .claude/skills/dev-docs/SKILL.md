@@ -28,7 +28,7 @@ Developers and agents who change this repository. They read Python, TypeScript a
 | `docs/development/import.md` | The import from the recorder. |
 | `docs/development/recording-tests.md` | The recording cases and combinations, and the made-up home they run in. |
 | `docs/development/database.md` | The database file, backups, migrations, the data model and the statistics tables. |
-| `docs/development/api.md` | The WebSocket commands, the query action, the events and the sensors. |
+| `docs/development/api.md` | The WebSocket commands, the query action, the events, the sensors and the diagnostics. |
 | `docs/development/panel.md` | The panel: build, theme, texts, export, subscription, media, *Send to …*, icon, screenshots. |
 | `docs/development/ci-and-releases.md` | CI, Renovate, HACS, Crowdin, issues, releases and betas. |
 
