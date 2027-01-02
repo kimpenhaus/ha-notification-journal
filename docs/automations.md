@@ -39,7 +39,7 @@ Both lists name every device in that state when the event fires, not only the la
 Titles, messages and answers are as they were sent, also what the panel [hides](using-the-panel.md#hidden-texts).
 
 > [!NOTE]
-> Nothing is fired for what is imported from the recorder, on first setup or after a damaged database; a notification sent while it imports fires as usual.
+> Nothing is fired for what is imported from the recorder, on first setup or when a damaged database made the journal start anew; a notification sent while it imports fires as usual.
 
 Send a failed notification another way:
 

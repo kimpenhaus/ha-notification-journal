@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import asyncio
+import errno
 import json
 import logging
 import re
+import shutil
 import sqlite3
 import threading
 import time
@@ -290,6 +292,22 @@ MIGRATIONS: dict[int, tuple[Migration, ...]] = {
     11: ("ALTER TABLE notifications ADD COLUMN replaces TEXT NOT NULL DEFAULT '[]'",),
 }
 """The steps from the previous schema version to each version; a new version adds its step here."""
+FIRST_COLUMNS = 17
+"""How many columns `notifications` had in version 1; the later ones were each added at the end."""
+ADDED_COLUMNS = (None, None, None, "[]", "", None, 0, None, "[]")
+"""What a row of an older version has in the columns added since, for `_copy_rows`."""
+STATUS_COLUMN = 13
+UNREADABLE = (
+    ArithmeticError,
+    AttributeError,
+    LookupError,
+    OSError,
+    TypeError,
+    ValueError,
+    sqlite3.InterfaceError,
+    sqlite3.ProgrammingError,
+)
+"""What copying a row with damaged values may raise."""
 
 
 COPY_SUFFIX = ".bak-v"
@@ -300,6 +318,8 @@ DAMAGED_SUFFIX = ".damaged-"
 """The suffix of a damaged database set aside, followed by when that was (`DAMAGED_TIME`)."""
 DAMAGED_TIME = "%Y%m%d-%H%M%S"
 """In local time; as text, an earlier time sorts before a later one."""
+REBUILT_SUFFIX = ".rebuilt"
+"""The suffix of the database rebuilt from a damaged one until it takes its place."""
 DAMAGED = {sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB}
 UNAVAILABLE = {
     sqlite3.SQLITE_BUSY,
@@ -348,15 +368,22 @@ def _check(path: str) -> str | None:
     """Return what SQLite finds wrong in a database, None where nothing is or a newer version wrote it.
 
     On a connection of its own: one that ran the check can refuse the checkpoint before a backup as locked. Not
-    `integrity_check`, which also compares the indexes: a newer SQLite may evaluate the expression of `TAG_INDEX`
-    otherwise, and a sound journal would count as damaged.
+    `quick_check`, which misses an index that does not match its table, where writes then fail.
     """
     try:
         with closing(sqlite3.connect(path)) as connection:
             connection.text_factory = lambda text: text.decode(errors="replace")
             if _user_version(connection) > SCHEMA_VERSION:
                 return None
-            result = str(connection.execute("PRAGMA quick_check(1)").fetchone()[0])
+            try:
+                result = connection.execute("PRAGMA integrity_check(1)").fetchone()[0]
+            except sqlite3.OperationalError as error:
+                if not _failed_with(error, {sqlite3.SQLITE_ERROR}):
+                    raise
+                # So fail `TAG_INDEX` on a row whose JSON is damaged and a damaged version of the search index. A file
+                # format this SQLite does not know fails here too, and is no damage.
+                connection.execute("SELECT count(*) FROM notifications NOT INDEXED").fetchone()
+                result = str(error)
     except UnicodeDecodeError as error:
         # SQLite's message quotes a damaged name of the schema, which Python cannot decode.
         return str(error)
@@ -364,7 +391,7 @@ def _check(path: str) -> str | None:
         if _failed_with(error, DAMAGED):
             return str(error)
         raise
-    return None if result == "ok" else result
+    return None if result == "ok" else str(result)
 
 
 def _read_through(path: str) -> None:
@@ -387,22 +414,184 @@ def _damage(path: str) -> str | None:
     return _check(path)
 
 
-def set_aside_damaged(path: str) -> Path | None:
-    """Rename a damaged database, so opening creates a new one; return where it went, None where nothing is damaged.
+class SetAside(NamedTuple):
+    """What became of a damaged database."""
 
-    Its WAL and SHM files go with it under the names SQLite looks for. One that cannot be renamed does no harm: SQLite
-    drops a WAL without its database.
+    file: Path
+    """Where the damaged file went."""
+    rebuilt: bool
+    """Whether its tables are in a new database in its place, or opening has to create an empty one."""
+
+
+class _Text(bytes):
+    """A stored text not decoded yet, as sqlite3 ends the whole query at a damaged one; a BLOB stays `bytes`."""
+
+
+def _decoded(value: Any) -> Any:
+    """Return a stored value, its text decoded; raise for a BLOB, which only damage puts into the journal."""
+    if isinstance(value, _Text):
+        return value.decode()
+    if isinstance(value, bytes):
+        raise TypeError("a BLOB")
+    return value
+
+
+def _rebuild(path: str, rebuilt: Path) -> bool:
+    """Copy the tables of a damaged database into a new one and build every index and the search index from them, as
+    SQLite can neither drop nor rebuild an index with a damaged page; return whether the notifications could be read.
+
+    What is damaged in the other tables is left out. Works with every schema version, so a migration can follow. Not
+    with `ATTACH`: a connection that read a damaged page may refuse to write, also to another database.
     """
-    with _trying(path):
+    done = False
+    try:
+        with closing(sqlite3.connect(path)) as damaged, closing(sqlite3.connect(rebuilt)) as new:
+            objects = damaged.execute(
+                """SELECT type, name, sql FROM sqlite_master
+                   WHERE sql IS NOT NULL AND name NOT GLOB 'sqlite_*' AND name NOT GLOB 'notifications_fts_*'"""
+            ).fetchall()
+            tables = {name: sql for kind, name, sql in objects if kind == "table"}
+            damaged.text_factory = _Text
+            # A journal file would be left by a crash.
+            new.execute("PRAGMA journal_mode = MEMORY")
+            new.execute("BEGIN")
+            for sql in tables.values():
+                new.execute(sql)
+            if _copy_tables(damaged, new, tables.keys()):
+                for kind, _, sql in objects:
+                    if kind != "table":
+                        new.execute(sql)
+                new.execute(f"PRAGMA user_version = {_user_version(damaged)}")
+                new.commit()
+                done = True
+    except (sqlite3.Error, UnicodeDecodeError) as error:
+        if isinstance(error, sqlite3.Error) and _failed_with(error, UNAVAILABLE):
+            raise
+        # Not the error itself, which may quote a notification.
+        _LOGGER.debug("The notifications of %s cannot be read either (%s)", path, type(error).__name__)
+    finally:
+        if not done:
+            rebuilt.unlink(missing_ok=True)
+    return done
+
+
+def _copy_tables(damaged: sqlite3.Connection, new: sqlite3.Connection, tables: Collection[str]) -> bool:
+    """Copy the rows of all tables; return whether any notification could be read, or there was none. Raise where
+    reading the notifications fails, while of the other tables what can be read is enough."""
+    copied, expected = _copy_rows(damaged, new, "notifications"), _indexed(damaged)
+    if copied < expected:
+        _LOGGER.warning("Could read %s of %s notifications", copied, expected)
+    if expected and not copied:
+        return False
+    for table in tables:
+        # Copying the notifications fills these.
+        if table not in ("notifications", "notification_users", "notifications_fts"):
+            try:
+                _copy_rows(damaged, new, table)
+            except sqlite3.DatabaseError as error:
+                if not _failed_with(error, DAMAGED):
+                    raise
+                _LOGGER.warning("Could not read all of the table %s", table)
+    for table in ("notification_users", "notification_archive"):
+        if table in tables:
+            # A new notification may get the rowid of one left out, and would be shown to its users.
+            new.execute(f"DELETE FROM {table} WHERE notification NOT IN (SELECT rowid FROM notifications)")
+    return True
+
+
+def _indexed(damaged: sqlite3.Connection) -> int:
+    """Return how many notifications there have to be by what the indexes hold: a page lost from the table may leave
+    no other trace."""
+    counts = [0]
+    for index in ("notifications INDEXED BY notifications_time", "notifications_fts_docsize"):
+        with suppress(sqlite3.DatabaseError):
+            counts.append(damaged.execute(f"SELECT count(*) FROM {index}").fetchone()[0])
+    return max(counts)
+
+
+def _copy_rows(damaged: sqlite3.Connection, new: sqlite3.Connection, table: str) -> int:
+    """Copy the rows of a table, a notification with its users and into the search index; leave out those the panel
+    could not read, and return how many were copied."""
+    copied = left_out = 0
+    # Someone may have added a table of their own.
+    quoted = '"' + table.replace('"', '""') + '"'
+    # Not through the indexes, which may be damaged.
+    rows = damaged.execute(f"SELECT * FROM {quoted} NOT INDEXED ORDER BY 1")
+    # A damaged unique index may have let a row in twice.
+    insert = f"INSERT OR IGNORE INTO {quoted} VALUES ({_marks(rows.description)})"
+    for row in rows:
+        added = 0
+        try:
+            values = [_decoded(value) for value in row]
+            added = new.execute(insert, values).rowcount
+            if added and table == "notifications":
+                values += ADDED_COLUMNS[len(row) - FIRST_COLUMNS :]
+                if values[STATUS_COLUMN] == "partial":
+                    # Until version 9.
+                    values[STATUS_COLUMN] = Status.MIXED
+                NotificationStore._index(new, row[0], NotificationStore._from_row(tuple(values)))
+            copied += added
+        except UNREADABLE:
+            left_out += 1
+            if added:
+                # Only what this row added, and all of it: a damaged page may repeat the rowid of a sound one.
+                new.execute("DELETE FROM notifications WHERE rowid = ?", (row[0],))
+                new.execute("DELETE FROM notification_users WHERE notification = ?", (row[0],))
+    if left_out:
+        _LOGGER.warning("Left out %s damaged rows of the table %s", left_out, table)
+    return copied
+
+
+_setting_aside = threading.Lock()
+"""Held while a damaged database is replaced: a cancelled setup leaves its thread at it when the next one starts."""
+
+
+def set_aside_damaged(path: str) -> SetAside | None:
+    """Rename a damaged database and put one rebuilt from its tables in its place, or none where they are damaged too,
+    so opening creates a new one; return None where nothing is damaged."""
+    database, rebuilt = Path(path), Path(f"{path}{REBUILT_SUFFIX}")
+    with _setting_aside, _trying(path):
+        # A crash or an error may have come after the damaged one was renamed.
+        if not database.exists() and rebuilt.exists() and rebuilt.stat().st_size and _damage(str(rebuilt)) is None:
+            times = [match[1] for match, _ in _files_named(database, _damaged_file)]
+            damaged = Path(f"{path}{DAMAGED_SUFFIX}{max(times)}") if times else None
+            _put_in_place(database, rebuilt, damaged)
+            return SetAside(damaged, True) if damaged else None
+        rebuilt.unlink(missing_ok=True)
         if (damage := _damage(path)) is None:
             return None
+        if shutil.disk_usage(database.parent).free < (size := database.stat().st_size):
+            raise OSError(errno.ENOSPC, f"it is damaged, and rebuilding it needs {size >> 20} MB of free space")
+        complete = _rebuild(path, rebuilt)
         target = Path(f"{path}{DAMAGED_SUFFIX}{dt_util.now().strftime(DAMAGED_TIME)}")
-        Path(path).rename(target)
+        database.rename(target)
+        _LOGGER.warning("%s is damaged (%s); moved it to %s", path, damage, target)
+        if complete:
+            _put_in_place(database, rebuilt, target)
+        else:
+            # One that cannot be moved does no harm here: SQLite drops a WAL without its database.
+            with suppress(OSError):
+                _move_companions(database, target)
+        return SetAside(target, complete)
+
+
+def _put_in_place(database: Path, rebuilt: Path, damaged: Path | None) -> None:
+    """Put a rebuilt database in the place of the damaged one, whose WAL has to go first: SQLite would apply it."""
+    _move_companions(database, damaged)
+    rebuilt.rename(database)
+    _LOGGER.warning("Rebuilt %s from the tables of the damaged one", database)
+
+
+def _move_companions(database: Path, target: Path | None) -> None:
+    """Move the WAL and SHM files of a renamed database after it, under the names SQLite looks for, or remove them
+    where it is gone."""
     for suffix in COMPANIONS:
-        with suppress(OSError):
-            Path(f"{path}{suffix}").rename(f"{target}{suffix}")
-    _LOGGER.warning("%s is damaged (%s); moved it to %s, starting a new journal", path, damage, target)
-    return target
+        file = Path(f"{database}{suffix}")
+        if target is None:
+            file.unlink(missing_ok=True)
+        else:
+            with suppress(FileNotFoundError):
+                file.rename(f"{target}{suffix}")
 
 
 def _files_named(database: Path, name: Callable[[Path], re.Pattern[str]]) -> list[tuple[re.Match[str], Path]]:
@@ -433,7 +622,12 @@ def remove_database(path: str) -> None:
 
     A database of a newer version, which setup refused, stays: it belongs to the version that wrote it.
     """
-    database = Path(path)
+    # A cancelled setup may still be rebuilding.
+    with _setting_aside:
+        _remove_database(Path(path))
+
+
+def _remove_database(database: Path) -> None:
     if database.exists():
         connection = sqlite3.connect(f"file:{database}?mode=ro", uri=True)
         try:
@@ -447,7 +641,7 @@ def remove_database(path: str) -> None:
         if newer:
             _LOGGER.warning("Kept %s: a newer version of Notification Journal wrote it", database)
             return
-    own = {database.name, *(f"{database.name}{suffix}" for suffix in COMPANIONS)}
+    own = {database.name, f"{database.name}{REBUILT_SUFFIX}", *(f"{database.name}{suffix}" for suffix in COMPANIONS)}
     kept = (_migration_copy(database), _damaged_file(database))
     for file in database.parent.iterdir():
         if file.name in own or any(name.fullmatch(file.name) for name in kept):

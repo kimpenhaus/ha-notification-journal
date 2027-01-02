@@ -133,6 +133,17 @@
           }
         }
       }
+    },
+    "rebuilt_database": {
+      "title": "The journal's database was damaged and rebuilt",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "The journal's database was damaged and rebuilt",
+            "description": "Notification Journal's database was damaged. The journal rebuilt it with its notifications, the archive and the statistics, as far as they could still be read.\n\nThe damaged file is now `{file}`, next to `configuration.yaml`. It is deleted after the time set under *Keep for*.\n\nWhen this happens again, check the disk or SD card.\n\nConfirming closes this message."
+          }
+        }
+      }
     }
   },
   "services": {
